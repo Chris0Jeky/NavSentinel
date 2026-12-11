@@ -223,6 +223,13 @@ Answer these in the estate cockpit or in chat. Each record is `agent-hq/decision
   (31.5 -> 32.5 KB) caps so queued isolated-world detections can land? Waiting on it: #1183 (fullscreen-locker
   exit, reverted by #1194 after it and #1152 together overran the research-profile capture cap), #1182, #1195,
   and the #1142/#1149/#1189 follow-ups.
+- **AI-104 — approve and publish the public landing and privacy pages** (`hosting-public-demos`, option c;
+  the hosting manifest's "separate static-site publication approval" gate). `site/` holds the pages; look at the
+  screenshots in `docs/assets/site/` or preview with `py -3 -m http.server 8080 --directory site`, then follow
+  "Publish (owner)" in [`docs/PUBLIC_SITE.md`](docs/PUBLIC_SITE.md): enable Pages with source GitHub Actions and
+  run the manual **Publish site** workflow. Reply `AI-104 published at <URL>` or say what to change.
+- Answered 2026-12-11: `navsentinel-clipboard-neutralize-default-20261030` (owner: "On by default
+  (Recommended)"). Already shipped by #1191 and #1245; no further action.
 
 ### Retroactive Gate-3 checks (AI-48 onward)
 

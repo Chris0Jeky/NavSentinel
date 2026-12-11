@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Privacy · Heedline</title>
+  <meta name="description" content="What the Heedline browser extension reads, what it keeps on your computer, and what it never does. It has no servers and makes no network requests.">
+  <meta name="theme-color" content="#08070a">
+  <link rel="icon" href="assets/heedline.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="assets/heedline.svg" alt="" width="30" height="30">Heedline</a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./#watches" class="hide-sm">What it watches</a>
+        <a href="./#install">Install</a>
+        <a href="privacy.html" aria-current="page">Privacy</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap prose-hero">
+      <div class="prose">
+        <p class="eyebrow">Privacy</p>
+        <h1>Nothing leaves <em>your browser.</em></h1>
+        <p class="lede">Heedline has no servers. The extension makes no network requests, so there is nowhere for your data to go. This page explains what it looks at, what it keeps on your own computer, and how to remove it.</p>
+        <p class="meta">Last updated 11 December 2026 · applies to the current pre-release build</p>
+
+        <ul class="summary">
+          <li><b>No telemetry</b>No analytics, crash reports, usage pings or background sync.</li>
+          <li><b>No account</b>Nothing to sign up for, and no cloud scoring or remote lookups.</li>
+          <li><b>No passwords stored</b>It checks where a password is going, never what it is.</li>
+          <li><b>No clipboard kept</b>Clipboard text is classified in the moment and dropped.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <article class="prose">
+        <h2>What it looks at while you browse</h2>
+        <p>To judge a risky moment, Heedline briefly examines parts of the page you are on: bounded page text and markup, the page title, form and image signals, and properties of the element you clicked. This happens inside the page, at the moment it matters, and the raw content is <strong>not stored, exported or transmitted</strong>.</p>
+        <h3>The clipboard</h3>
+        <p>When a page writes to your clipboard, Heedline looks at that text inside the page only long enough to work out two things: how long it is and whether it looks like a command. Only those two facts are passed on. If a page swaps out what you selected during a copy (a trick called pastejacking), the extension reads the swapped-in text for the same two facts and drops it at once. Ordinary copies, where the page leaves your selection alone, are not read at all.</p>
+        <p>On a high-confidence fake-CAPTCHA detection in Smart or Strict mode, Heedline overwrites the clipboard with a fixed warning sentence so that pasting runs nothing. It does not read the clipboard to do this.</p>
+
+        <h2>What it keeps on your computer</h2>
+        <p>Everything below lives in Chrome's own storage for the extension, on your device. None of it is sent to the developer or anyone else.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Data</th><th scope="col">How much, how long</th></tr></thead>
+            <tbody>
+              <tr><td>Settings</td><td>Until you change them or remove the extension.</td></tr>
+              <tr><td>Trusted sites and allowlist</td><td>Sites you chose to trust for passwords, and navigations you allowed. Kept until you remove them.</td></tr>
+              <tr><td>Event journal</td><td>What Heedline did and why. 300 entries by default (you can set 50 to 5,000); the oldest drop off.</td></tr>
+              <tr><td>Prompt outcomes</td><td>Your answers to its prompts, by site name only. The latest 500.</td></tr>
+              <tr><td>Per-site scores and profiles</td><td>Adaptive scores for up to 200 sites and behaviour profiles for up to 500, which decay over time.</td></tr>
+              <tr><td>Short-term counters</td><td>Navigation-category counts and 24-hour cooldowns that inform its scoring and allowlist suggestions.</td></tr>
+              <tr><td>Session state</td><td>Short-lived per-tab safety state, such as the exact address to roll back to, which can include a sign-in callback address. Cleared when the browser closes.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Journal entries can include times, site names, the outcome, risk scores, reason codes and simple details about the element you clicked. Where an entry records a page address, it keeps only the site and path: the query string and anything after <code>#</code> are dropped, and path segments that look like secrets are redacted. A path can still show which page you were on.</p>
+
+        <h2>What it never does</h2>
+        <ul>
+          <li>Send anything over the network: no telemetry, sync, cloud scoring, or remote allow- or block-list lookups.</li>
+          <li>Store, export or transmit what you type into a password field.</li>
+          <li>Store, export or transmit your clipboard contents.</li>
+          <li>Sell, share or use your data for advertising, credit decisions or anything unrelated to protecting you in the browser.</li>
+        </ul>
+        <p>The release build bundles one read-only data file, a snapshot of the Public Suffix List used to tell a site's registrable domain. It is never updated over the network.</p>
+
+        <h2>Your controls</h2>
+        <ul>
+          <li><strong>Clear behavioural data</strong> (Options → Analytics) erases the journal, prompt outcomes, per-site scores and site profiles in one step. It keeps your settings, trusted sites and allowlist, because erasing choices you made on purpose would be data loss.</li>
+          <li>Narrower controls clear just the journal, just the statistics, or just the site profiles.</li>
+          <li><strong>Export and import</strong> let you save your settings, lists, journal, prompt outcomes and per-site scores to a JSON file on your computer. Treat that file with care: it can reveal browsing-related history.</li>
+          <li><strong>Removing the extension</strong> deletes everything it stored.</li>
+        </ul>
+        <h3>Known gaps</h3>
+        <p>We would rather tell you than have you find out. The short-term navigation-category counts and 24-hour cooldowns are not covered by <strong>Clear behavioural data</strong> and have no clear button of their own yet; removing the extension clears them. A site-profile write that is already in progress when you press the reset can survive it; pressing it again clears that.</p>
+
+        <h2>Permissions</h2>
+        <p>Heedline asks Chrome for access to all sites (its checks run inside every page and frame), <code>tabs</code> (to relate a pop-up to the page that opened it), <code>webNavigation</code> (to notice redirects and roll the main tab back) and <code>storage</code> (for the data above). It uses them only for the protection described on this site.</p>
+
+        <h2>This website</h2>
+        <p>This site is a few static pages. It sets no cookies, runs no scripts and loads nothing from any other server: no fonts, analytics or embeds. It is served by GitHub Pages, which, like any web host, may record technical details of requests such as your IP address; see <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
+
+        <h2>Changes and questions</h2>
+        <p>This page summarises the full, more technical <a href="https://github.com/Chris0Jeky/NavSentinel/blob/main/PRIVACY.md">privacy document in the source repository</a>, which is the reference if the two ever differ. If a future version ever adds a network service, both will be updated before it ships. Questions are welcome as <a href="https://github.com/Chris0Jeky/NavSentinel/issues">GitHub issues</a>; report security problems privately through <a href="https://github.com/Chris0Jeky/NavSentinel/security/advisories/new">a vulnerability report</a>.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Heedline is open-source software under the GNU GPL v3. “Heedline” is a working name; the project was formerly called NavSentinel. This site has no cookies, no scripts and no trackers.</p>
+      <nav aria-label="Footer">
+        <a href="./">Home</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel/releases">Releases</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

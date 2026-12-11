@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Heedline: a local check on the clicks, copies and passwords that matter</title>
+  <meta name="description" content="Heedline is an open-source Chrome extension that steps in when a page turns a click, a clipboard write or a password submit into something risky. It runs entirely in your browser and makes no network requests.">
+  <meta property="og:title" content="Heedline">
+  <meta property="og:description" content="A local check on the clicks, copies and passwords that matter. Open source, no telemetry, no network requests.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#08070a">
+  <link rel="icon" href="assets/heedline.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="assets/heedline.svg" alt="" width="30" height="30">Heedline</a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#watches" class="hide-sm">What it watches</a>
+        <a href="#limits" class="hide-sm">Limits</a>
+        <a href="#install">Install</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div>
+          <p class="eyebrow">Chrome extension · open source · pre-alpha</p>
+          <h1 id="hero-title">A second look at the moment <em>a page acts on your behalf.</em></h1>
+          <p class="lede">Heedline watches the instant a website turns your click, a copy to your clipboard or a password you type into something consequential, and steps in before it lands. It explains why. It runs entirely in your browser and sends nothing anywhere.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="#install">Install the pre-release</a>
+            <a class="btn btn-ghost" href="https://github.com/Chris0Jeky/NavSentinel">Read the source</a>
+          </div>
+          <p class="fineprint">Free and GPL-3.0 licensed. Not yet in the Chrome Web Store, not independently audited. See the <a href="#limits">honest limits</a>.</p>
+        </div>
+
+        <figure class="specimen" aria-labelledby="specimen-cap">
+          <p class="specimen-label" id="specimen-cap">A fake CAPTCHA, as Heedline sees it</p>
+          <div class="page-mock">
+            <div class="chrome" aria-hidden="true"><span></span><span></span><span></span><div class="url">verify-human.example</div></div>
+            <div class="body">
+              <div class="lure">
+                <strong>Verify you are human</strong>
+                <ol>
+                  <li>Press Windows + R</li>
+                  <li>Press Ctrl + V</li>
+                  <li>Press Enter</li>
+                </ol>
+              </div>
+              <div class="toast" role="note">
+                <span class="dot" aria-hidden="true"></span>
+                <div><small>Warning</small>Heedline saw this page copy a command next to fake verification or Run-box steps. Do NOT paste it into Run, Terminal or File Explorer</div>
+              </div>
+              <div class="toast replaced" role="note">
+                <span class="dot" aria-hidden="true"></span>
+                <div><small>Clipboard replaced</small>Heedline replaced the command this page copied with a warning. Do NOT paste website commands into Run or Terminal.</div>
+              </div>
+            </div>
+          </div>
+          <figcaption class="specimen-note">Both messages are the extension's own wording. The page is an illustration; no real command is shown.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="rule" aria-labelledby="gap-title">
+      <div class="wrap gap-grid">
+        <div>
+          <p class="eyebrow">Where it sits</p>
+          <h2 id="gap-title">Your browser checks the address. <em>Heedline checks the gesture.</em></h2>
+          <p class="section-intro">Safe Browsing, HTTPS and your password manager already do a lot, and Heedline is meant to sit alongside them, not replace them. They judge where you are. None of them watches what a page does with the click you just made. That is the gap these attacks live in:</p>
+        </div>
+        <ol class="gap-list">
+          <li><span class="n">01</span><span>An invisible layer over a button that sends your click somewhere else.</span></li>
+          <li><span class="n">02</span><span>A second click that lands on a control the page slid under your cursor.</span></li>
+          <li><span class="n">03</span><span>A sign-in form whose destination changes after you start typing.</span></li>
+          <li><span class="n">04</span><span>A “verify you are human” box that has already put a command on your clipboard.</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="watches" class="rule" aria-labelledby="watches-title">
+      <div class="wrap">
+        <p class="eyebrow">What it watches</p>
+        <h2 id="watches-title">Six kinds of browser trickery, scored locally.</h2>
+        <p class="section-intro">Each check runs inside the page and in the extension's own background worker. When something crosses the line it warns, asks you, blocks, or puts things back. Every intervention carries a plain reason you can read.</p>
+
+        <div class="cards">
+          <article class="card">
+            <span class="tag">ClickFix</span>
+            <h3>Fake CAPTCHAs that load your clipboard</h3>
+            <p>When a page writes a command to your clipboard alongside fake verification, Run-box or “paste this” instructions, Heedline warns you. On a high-confidence match it also replaces the copied command with a harmless warning sentence, so a paste runs nothing. It never reads your clipboard to do this.</p>
+            <span class="default">On in Smart and Strict</span>
+          </article>
+          <article class="card">
+            <span class="tag">DoubleClickjacking</span>
+            <h3>The swap between two clicks</h3>
+            <p>Some attacks open a window, wait for the first click, then move a sensitive button under the second one. Heedline correlates the timing across the page, the new tab and its opener, and warns or blocks the flow.</p>
+            <span class="default">On in Smart and Strict</span>
+          </article>
+          <article class="card">
+            <span class="tag">Navigation</span>
+            <h3>Clicks that go somewhere you didn't choose</h3>
+            <p>Hidden overlays, retargeted clicks, pop-unders, delayed redirects and scripted pop-ups. Heedline scores the click and the destination, and can roll back some cross-site page loads after they happen.</p>
+            <span class="default">On in Smart and Strict</span>
+          </article>
+          <article class="card">
+            <span class="tag">Passwords</span>
+            <h3>Password submits to the wrong place</h3>
+            <p>Before a password leaves the page, Heedline checks for insecure HTTP posts, look-alike or punycode domains, IP-address hosts, untrusted destinations and forms that post to another site. You decide which sites you trust.</p>
+            <span class="default">On in Smart and Strict</span>
+          </article>
+          <article class="card">
+            <span class="tag">Redirects &amp; sign-in pop-ups</span>
+            <h3>Bounces and callback tricks</h3>
+            <p>It follows redirect chains and the pop-up and callback behaviour of likely OAuth sign-ins, and raises its risk score when the shape looks wrong. It does not judge which app you are signing in to or what it asks for.</p>
+            <span class="default">On in Smart and Strict</span>
+          </article>
+          <article class="card">
+            <span class="tag">Overlays</span>
+            <h3>Hiding the layer that's in the way</h3>
+            <p>Optionally, Heedline hides high-severity overlays its classifier has already flagged, with a single Undo. It never replays a click on your behalf.</p>
+            <span class="default off">Off by default · turn on in Options</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="rule" aria-labelledby="decide-title">
+      <div class="wrap">
+        <p class="eyebrow">How it decides</p>
+        <h2 id="decide-title">Four outcomes, and always a reason.</h2>
+        <p class="section-intro">Heedline weighs how the click happened (a Click Deception Score) and where it leads (a Navigation Risk Score). The result is one of four outcomes, each logged with reason codes you can inspect in its local Protection Center.</p>
+
+        <div class="decide">
+          <div class="k-allow"><b>Allow</b><span>Ordinary browsing passes straight through.</span></div>
+          <div class="k-prompt"><b>Ask</b><span>A prompt explains the risk and lets you choose.</span></div>
+          <div class="k-block"><b>Block</b><span>Clear deception is stopped before it happens.</span></div>
+          <div class="k-roll"><b>Roll back</b><span>Some cross-site page loads in the main tab are undone after the fact.</span></div>
+        </div>
+
+        <div class="two-col">
+          <div>
+            <h3>Three modes, set separately</h3>
+            <p class="section-intro">Navigation and password protection each have their own mode. Changing one leaves the other alone.</p>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th scope="col">Mode</th><th scope="col">What it does</th></tr></thead>
+                <tbody>
+                  <tr><td>Smart</td><td>The default. Blocks clear deception, leaves ordinary navigation alone.</td></tr>
+                  <tr><td>Strict</td><td>Lower thresholds, so it steps in more often.</td></tr>
+                  <tr><td>Off</td><td>No intervention from that guard, including no clipboard replacement when navigation protection is off.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3>Yours to inspect</h3>
+            <p class="section-intro">Every detection heuristic, score weight and threshold is in the public repository. A bounded local journal (300 entries by default) records what Heedline did and why, and you can export it, clear it, or wipe most behavioural data in one step from Options.</p>
+            <p class="callout">The whole extension makes no network requests at runtime. There is no account, no sync, no analytics and no cloud scoring. <a href="privacy.html">The privacy page</a> lists exactly what it keeps.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="limits" class="rule" aria-labelledby="limits-title">
+      <div class="wrap">
+        <p class="eyebrow">Honest limits</p>
+        <h2 id="limits-title">What Heedline is not, yet.</h2>
+        <p class="section-intro">It is early software built in the open. Please read this before relying on it.</p>
+        <ul class="limits">
+          <li><strong>Pre-alpha.</strong> Its detections have not been measured for effectiveness or false alarms on the open web, and nobody independent has audited it.</li>
+          <li><strong>Not a sole security control.</strong> Keep your browser's own protections and a password manager. Heedline adds a check; it does not replace them.</li>
+          <li><strong>Some redirects can't be stopped in advance.</strong> Chrome does not let extensions intercept every kind of scripted navigation. For those, Heedline can only roll the main tab back afterwards, and only under specific conditions.</li>
+          <li><strong>It doesn't vet sign-in apps.</strong> It watches the shape of OAuth redirects and pop-ups, not which app you are granting access to or what it asks for.</li>
+          <li><strong>A hostile page shares the room.</strong> The link between the page and the extension is not yet authenticated against hostile code on the same page, and some approvals still appear inside the page rather than in the extension's own window. Both are open work before a beta.</li>
+          <li><strong>False positives happen.</strong> A legitimate page that copies a command next to similar wording may have that copy replaced; you can copy it again by hand.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="install" class="rule" aria-labelledby="install-title">
+      <div class="wrap two-col flush">
+        <div>
+          <p class="eyebrow">Install</p>
+          <h2 id="install-title">Try the pre-release.</h2>
+          <p class="section-intro">Heedline is not in the Chrome Web Store yet. You load it yourself in Chrome's developer mode. It needs Chrome 119 or newer.</p>
+          <ol class="steps">
+            <li><span><strong>Download</strong> the latest zip from <a href="https://github.com/Chris0Jeky/NavSentinel/releases">GitHub Releases</a> and unzip it into a folder you will keep. Chrome runs the extension from that folder.</span></li>
+            <li><span><strong>Open</strong> <code>chrome://extensions</code> and switch on <strong>Developer mode</strong>.</span></li>
+            <li><span><strong>Click Load unpacked</strong> and choose the unzipped folder.</span></li>
+            <li><span><strong>To upgrade</strong> later, unzip the new version over the same folder and press <strong>Reload</strong> on the extension's card. Your settings and history stay.</span></li>
+          </ol>
+          <p class="callout">The project was renamed from NavSentinel to Heedline in September 2026, and the current pre-release (v0.5.0) predates that, so it still appears as NavSentinel in Chrome. To run the latest code instead, build it from source with <code>npm install</code> and <code>npm run build</code>, then load <code>extension/dist</code>.</p>
+        </div>
+        <div>
+          <h3 class="offset">What it asks Chrome for, and why</h3>
+          <p class="section-intro">Chrome will show these when you load it.</p>
+          <dl class="perm">
+            <dt>All sites</dt><dd>The checks run inside every page and frame, so they can see the click, the form or the clipboard write as it happens.</dd>
+            <dt>tabs</dt><dd>To relate a new tab or pop-up to the page that opened it, which DoubleClickjacking and pop-under checks depend on.</dd>
+            <dt>webNavigation</dt><dd>To notice redirects and cross-site page loads, and roll the main tab back when that is the safe call.</dd>
+            <dt>storage</dt><dd>To keep your settings, trusted sites and the local journal in Chrome's own extension storage.</dd>
+          </dl>
+          <p class="callout">Found a security problem? Please use a <a href="https://github.com/Chris0Jeky/NavSentinel/security/advisories/new">private vulnerability report</a> rather than a public issue.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Heedline is open-source software under the GNU GPL v3. “Heedline” is a working name; the project was formerly called NavSentinel. This site has no cookies, no scripts and no trackers.</p>
+      <nav aria-label="Footer">
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel/releases">Releases</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
