@@ -439,6 +439,56 @@ describe("computeCredentialRisk enhanced detection", () => {
     expect(risk.reasons.map((r) => r.code)).toContain("IP_HOST");
   });
 
+  it("fires IP_ACTION_HOST for an IPv4-literal form action on a domain page", () => {
+    const risk = computeCredentialRisk({
+      pageUrl: "https://example.com/login",
+      actionUrl: "https://1.2.3.4/collect",
+      trustedDomains: [],
+      config: baseConfig
+    });
+    const codes = risk.reasons.map((r) => r.code);
+    expect(codes).toContain("IP_ACTION_HOST");
+    expect(codes).not.toContain("IP_HOST");
+    expect(risk.score).toBe(63);
+    expect(risk.severity).toBe("medium");
+  });
+
+  it("fires IP_ACTION_HOST for an IPv6-literal form action on a domain page", () => {
+    const risk = computeCredentialRisk({
+      pageUrl: "https://example.com/login",
+      actionUrl: "https://[2001:db8::1]/collect",
+      trustedDomains: [],
+      config: baseConfig
+    });
+    expect(risk.reasons.map((r) => r.code)).toContain("IP_ACTION_HOST");
+    expect(risk.score).toBe(63);
+    expect(risk.severity).toBe("medium");
+  });
+
+  it("keeps domain-hosted actions and IP-literal pages scored as before", () => {
+    const domainAction = computeCredentialRisk({
+      pageUrl: "https://example.com/login",
+      actionUrl: "https://collector.example/collect",
+      trustedDomains: [],
+      config: baseConfig
+    });
+    expect(domainAction.reasons.map((r) => r.code)).not.toContain("IP_ACTION_HOST");
+    expect(domainAction.reasons.map((r) => r.code)).not.toContain("IP_HOST");
+    expect(domainAction.score).toBe(28);
+    expect(domainAction.severity).toBe("low");
+
+    const ipPage = computeCredentialRisk({
+      pageUrl: "https://1.2.3.4/login",
+      actionUrl: "https://1.2.3.4/post",
+      trustedDomains: [],
+      config: baseConfig
+    });
+    const ipPageCodes = ipPage.reasons.map((r) => r.code);
+    expect(ipPageCodes).toContain("IP_HOST");
+    expect(ipPageCodes).not.toContain("IP_ACTION_HOST");
+    expect(ipPage.score).toBe(45);
+  });
+
   it("flags paypal.login.example.com with SUBDOMAIN_STUFFING", () => {
     const risk = computeCredentialRisk({
       pageUrl: "https://paypal.login.example.com/login",
