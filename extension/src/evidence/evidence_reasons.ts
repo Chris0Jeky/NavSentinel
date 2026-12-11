@@ -18,6 +18,7 @@ const JOURNAL_ONLY_EXPLANATIONS: Readonly<Record<string, string>> = {
   NON_HTTPS_ACTION: "The form sends its data without HTTPS",
   USERINFO_IN_URL: "The web address used the user@host trick to disguise the real site",
   IP_HOST: "The page address is a raw IP number, unusual for a real sign-in page",
+  IP_ACTION_HOST: "The form sends to a raw IP address, unusual for a real sign-in destination",
   PUNYCODE_HOST: "The site name uses encoded characters (xn--) that can imitate another site",
   MIXED_SCRIPT_HOST: "The site name mixes alphabets, which can imitate another site",
   DEEP_SUBDOMAIN: "The site name has an unusually long chain of subdomains",
