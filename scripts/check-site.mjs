@@ -19,7 +19,8 @@ const BANNED = [
   [/<script\b/i, "script element"],
   [/\son[a-z]+\s*=/i, "inline event handler"],
   [/\bstyle\s*=\s*["']|<style\b/i, "inline style (blocked by the page CSP)"],
-  [/&#x?[0-9a-f]+;/i, "numeric character reference (could hide a URL from this scan)"],
+  [/&(?!amp;)(#x?[0-9a-f]+|[a-z][a-z0-9]*);/i, "character reference other than &amp; (could hide a URL from this scan)"],
+  [/\b(?:href|src)\s*=\s*'/i, "single-quoted href/src (this scan reads double-quoted ones)"],
   [/@import\b/i, "CSS @import"],
   [/(?<![A-Za-z])[A-Za-z]:\\/, "Windows path"],
   [/[A-Za-z]:\/(Users|cc-wt|Windows|Program)/i, "Windows path"],
@@ -51,8 +52,12 @@ for (const file of files) {
   for (const [re, what] of BANNED) {
     if (re.test(text)) problems.push(`${rel}: ${what}`);
   }
-  for (const m of text.matchAll(/(?:https?:\/\/|(?<![:\w])\/\/)[^\s"'<>)]+/g)) {
+  for (const m of text.matchAll(/(?:https?:\/\/|(?<![:\w])\/\/)[^\s"'<>)]+/gi)) {
     const url = m[0];
+    if (/\/\.\.?(?:[/?#]|$)/.test(url.replace(/^https?:\/\//, ""))) {
+      problems.push(`${rel}: dot segment in URL (escapes the allowlisted path): ${url}`);
+      continue;
+    }
     if (!ALLOWED_URLS.some((re) => re.test(url))) problems.push(`${rel}: external URL not allowlisted: ${url}`);
   }
   if (extname(file) === ".html") {

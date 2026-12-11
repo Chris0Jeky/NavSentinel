@@ -124,11 +124,13 @@ These are read-only. They are never updated at runtime and require no network ca
   The credential content script also reads the text of every trusted paste or
   drop on a page; while credential protection is not Off it checks the first
   4,096 characters for a sign-in authorization code pasted onto the wrong site
-  (ConsentFix). The text is kept in memory only; a blocked paste logs the page
-  address and a reason code, never the text.
+  (ConsentFix). The text is never stored or sent; a blocked paste logs the page
+  address and a reason code, never the text, and an "allow once" choice keeps the
+  blocked text in page memory until the matching paste or page teardown.
   On a high-confidence ClickFix detection (a command-like page write together
   with fake-verification, Run-dialog or paste-instruction text) in Smart or Strict mode,
-  Heedline overwrites the clipboard with a fixed warning sentence; it never reads the
+  Heedline tries to overwrite the clipboard with a fixed warning sentence (a
+  write Chrome refuses leaves the warning toast as the only protection); it never reads the
   clipboard to do so.
 
 ## Import And Export
