@@ -32,13 +32,13 @@
         <p class="eyebrow">Privacy</p>
         <h1>Nothing leaves <em>your browser.</em></h1>
         <p class="lede">Heedline has no servers. The extension makes no network requests, so there is nowhere for your data to go. This page explains what it looks at, what it keeps on your own computer, and how to remove it.</p>
-        <p class="meta">Last updated 11 December 2026 · applies to the current pre-release build</p>
+        <p class="meta">Last updated 11 December 2026 · describes the current code (see the note on v0.5.0 below)</p>
 
         <ul class="summary">
           <li><b>No telemetry</b>No analytics, crash reports, usage pings or background sync.</li>
           <li><b>No account</b>Nothing to sign up for, and no cloud scoring or remote lookups.</li>
           <li><b>No passwords stored</b>It checks where a password is going, never what it is.</li>
-          <li><b>No clipboard kept</b>Clipboard text is classified in the moment and dropped.</li>
+          <li><b>No clipboard kept</b>Copied and pasted text is checked in the moment and dropped.</li>
         </ul>
       </div>
     </div>
@@ -49,7 +49,8 @@
         <p>To judge a risky moment, Heedline briefly examines parts of the page you are on: bounded page text and markup, the page title, form and image signals, and properties of the element you clicked. This happens inside the page, at the moment it matters, and the raw content is <strong>not stored, exported or transmitted</strong>.</p>
         <h3>The clipboard</h3>
         <p>When a page writes to your clipboard, Heedline looks at that text inside the page only long enough to work out two things: how long it is and whether it looks like a command. Only those two facts are passed on. If a page swaps out what you selected during a copy (a trick called pastejacking), the extension reads the swapped-in text for the same two facts and drops it at once. Ordinary copies, where the page leaves your selection alone, are not read at all.</p>
-        <p>On a high-confidence fake-CAPTCHA detection in Smart or Strict mode, Heedline overwrites the clipboard with a fixed warning sentence so that pasting runs nothing. It does not read the clipboard to do this.</p>
+        <p>Pasting and dropping text is different. Heedline reads the text of each paste or drop into a page, and while password protection is on it checks whether that text is a sign-in authorization code being handed to the wrong site, a known account-takeover trick. It examines at most the first 4,096 characters, in memory, and keeps none of it; if it blocks the paste, the journal records the page address, not the text.</p>
+        <p>On a high-confidence fake-CAPTCHA detection in Smart or Strict mode, Heedline tries to overwrite the clipboard with a fixed warning sentence so that pasting runs nothing. It does not read the clipboard to do this.</p>
 
         <h2>What it keeps on your computer</h2>
         <p>Everything below lives in Chrome's own storage for the extension, on your device. None of it is sent to the developer or anyone else.</p>
@@ -68,6 +69,7 @@
           </table>
         </div>
         <p>Journal entries can include times, site names, the outcome, risk scores, reason codes and simple details about the element you clicked. Where an entry records a page address, it keeps only the site and path: the query string and anything after <code>#</code> are dropped, and path segments that look like secrets are redacted. A path can still show which page you were on.</p>
+        <p><strong>Note on the v0.5.0 zip.</strong> The older pre-built release from September 2026 predates some of this. Its page-change alerts could still keep full form-submission and cross-site frame addresses, query strings included, and it has no clipboard replacement. A build of the current code does not have that gap.</p>
 
         <h2>What it never does</h2>
         <ul>

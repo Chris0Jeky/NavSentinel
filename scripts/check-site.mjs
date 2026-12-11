@@ -8,17 +8,21 @@ import { join, relative, dirname, extname, resolve } from "node:path";
 
 const root = resolve(process.argv[2] ?? "site");
 const ALLOWED_EXT = new Set([".html", ".css", ".svg"]);
-const ALLOWED_URL_PREFIXES = [
-  "https://github.com/Chris0Jeky/NavSentinel",
-  "https://docs.github.com/en/site-policy/",
-  "http://www.w3.org/2000/svg", // SVG namespace, not a request
+// Each entry must match up to a URL boundary, so a sibling repository whose name
+// merely starts with NavSentinel does not pass.
+const ALLOWED_URLS = [
+  /^https:\/\/github\.com\/Chris0Jeky\/NavSentinel(?:[/?#]|$)/,
+  /^https:\/\/docs\.github\.com\/en\/site-policy\//,
+  /^http:\/\/www\.w3\.org\/2000\/svg$/, // SVG namespace, not a request
 ];
 const BANNED = [
   [/<script\b/i, "script element"],
   [/\son[a-z]+\s*=/i, "inline event handler"],
-  [/\bstyle\s*=\s*"/i, "inline style (blocked by the page CSP)"],
+  [/\bstyle\s*=\s*["']|<style\b/i, "inline style (blocked by the page CSP)"],
+  [/&#x?[0-9a-f]+;/i, "numeric character reference (could hide a URL from this scan)"],
   [/@import\b/i, "CSS @import"],
-  [/[A-Za-z]:[\\/](Users|cc-wt|Windows)\b/i, "Windows path"],
+  [/(?<![A-Za-z])[A-Za-z]:\\/, "Windows path"],
+  [/[A-Za-z]:\/(Users|cc-wt|Windows|Program)/i, "Windows path"],
   [/\/(home|Users)\/[a-z0-9._-]+\//i, "home-directory path"],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, "e-mail address"],
   [/\b(ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{10,}/, "GitHub token"],
@@ -49,12 +53,16 @@ for (const file of files) {
   }
   for (const m of text.matchAll(/(?:https?:\/\/|(?<![:\w])\/\/)[^\s"'<>)]+/g)) {
     const url = m[0];
-    if (!ALLOWED_URL_PREFIXES.some((p) => url.startsWith(p))) problems.push(`${rel}: external URL not allowlisted: ${url}`);
+    if (!ALLOWED_URLS.some((re) => re.test(url))) problems.push(`${rel}: external URL not allowlisted: ${url}`);
   }
   if (extname(file) === ".html") {
     for (const m of text.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
       const target = m[1];
-      if (/^(https?:|#|mailto:)/.test(target)) continue;
+      if (/^(https?:|#)/.test(target)) continue;
+      if (target.startsWith("/")) {
+        problems.push(`${rel}: root-relative link ${target} breaks under the /NavSentinel/ project path`);
+        continue;
+      }
       const path = target.split("#")[0];
       const resolved = join(dirname(file), path === "./" || path === "" ? "index.html" : path);
       if (!existsSync(resolved)) problems.push(`${rel}: broken local link ${target}`);

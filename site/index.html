@@ -38,7 +38,7 @@
           <h1 id="hero-title">A second look at the moment <em>a page acts on your behalf.</em></h1>
           <p class="lede">Heedline watches the instant a website turns your click, a copy to your clipboard or a password you type into something consequential, and steps in before it lands. It explains why. It runs entirely in your browser and sends nothing anywhere.</p>
           <div class="actions">
-            <a class="btn btn-primary" href="#install">Install the pre-release</a>
+            <a class="btn btn-primary" href="#install">Install it yourself</a>
             <a class="btn btn-ghost" href="https://github.com/Chris0Jeky/NavSentinel">Read the source</a>
           </div>
           <p class="fineprint">Free and GPL-3.0 licensed. Not yet in the Chrome Web Store, not independently audited. See the <a href="#limits">honest limits</a>.</p>
@@ -98,7 +98,7 @@
           <article class="card">
             <span class="tag">ClickFix</span>
             <h3>Fake CAPTCHAs that load your clipboard</h3>
-            <p>When a page writes a command to your clipboard alongside fake verification, Run-box or “paste this” instructions, Heedline warns you. On a high-confidence match it also replaces the copied command with a harmless warning sentence, so a paste runs nothing. It never reads your clipboard to do this.</p>
+            <p>When a page writes a command to your clipboard alongside fake verification, Run-box or “paste this” instructions, Heedline warns you. On a high-confidence match it also tries to replace the copied command with a harmless warning sentence, so a paste runs nothing; if Chrome refuses that write, the warning still stands. It never reads your clipboard to do this.</p>
             <span class="default">On in Smart and Strict</span>
           </article>
           <article class="card">
@@ -139,7 +139,7 @@
       <div class="wrap">
         <p class="eyebrow">How it decides</p>
         <h2 id="decide-title">Four outcomes, and always a reason.</h2>
-        <p class="section-intro">Heedline weighs how the click happened (a Click Deception Score) and where it leads (a Navigation Risk Score). The result is one of four outcomes, each logged with reason codes you can inspect in its local Protection Center.</p>
+        <p class="section-intro">Heedline weighs how the click happened (a Click Deception Score) and where it leads (a Navigation Risk Score). The result is one of four outcomes. Interventions are recorded with reason codes you can inspect in its local Protection Center.</p>
 
         <div class="decide">
           <div class="k-allow"><b>Allow</b><span>Ordinary browsing passes straight through.</span></div>
@@ -192,15 +192,15 @@
       <div class="wrap two-col flush">
         <div>
           <p class="eyebrow">Install</p>
-          <h2 id="install-title">Try the pre-release.</h2>
-          <p class="section-intro">Heedline is not in the Chrome Web Store yet. You load it yourself in Chrome's developer mode. It needs Chrome 119 or newer.</p>
+          <h2 id="install-title">Build it and load it.</h2>
+          <p class="section-intro">Heedline is not in the Chrome Web Store yet. You load it yourself in Chrome's developer mode. This page describes the current code, and building it is the way to get exactly that. You need Chrome 119 or newer, Git and Node.js (20.19+, 22.13+ or 24+).</p>
           <ol class="steps">
-            <li><span><strong>Download</strong> the latest zip from <a href="https://github.com/Chris0Jeky/NavSentinel/releases">GitHub Releases</a> and unzip it into a folder you will keep. Chrome runs the extension from that folder.</span></li>
+            <li><span><strong>Get the code</strong> from the <a href="https://github.com/Chris0Jeky/NavSentinel">source repository</a> and, in its folder, run <code>npm install</code> then <code>npm run build</code>. The build lands in <code>extension/dist</code>.</span></li>
             <li><span><strong>Open</strong> <code>chrome://extensions</code> and switch on <strong>Developer mode</strong>.</span></li>
-            <li><span><strong>Click Load unpacked</strong> and choose the unzipped folder.</span></li>
-            <li><span><strong>To upgrade</strong> later, unzip the new version over the same folder and press <strong>Reload</strong> on the extension's card. Your settings and history stay.</span></li>
+            <li><span><strong>Click Load unpacked</strong> and choose the <code>extension/dist</code> folder.</span></li>
+            <li><span><strong>To update</strong>, pull the new code, build again and press <strong>Reload</strong> on the extension's card before reloading open tabs. Your settings and history stay.</span></li>
           </ol>
-          <p class="callout">The project was renamed from NavSentinel to Heedline in September 2026, and the current pre-release (v0.5.0) predates that, so it still appears as NavSentinel in Chrome. To run the latest code instead, build it from source with <code>npm install</code> and <code>npm run build</code>, then load <code>extension/dist</code>.</p>
+          <p class="callout">There is also an older pre-built zip, v0.5.0 from September 2026, on <a href="https://github.com/Chris0Jeky/NavSentinel/releases">GitHub Releases</a>. It predates the rename, so it appears as NavSentinel, and it lacks later work described here: it has no clipboard replacement, and its alert details could still keep full form and frame addresses. Prefer a build from source.</p>
         </div>
         <div>
           <h3 class="offset">What it asks Chrome for, and why</h3>

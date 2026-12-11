@@ -17,9 +17,9 @@ public until the owner runs the steps below.
 | What it watches, modes, outcomes | `README.md` "What the current build does" and "Modes"; `extension/src/shared/storage_impl.ts` defaults (Smart for both guards, overlay suppression off, log limit 300) |
 | ClickFix messages | `extension/src/content/clickfix_detector.ts` (warning) and `extension/src/content/clipboard_neutralizer.ts` (`CLIPBOARD_REPLACED_TOAST`, on by default, never in Off) |
 | Permissions | `extension/manifest.json`; Chrome 119 from `minimum_chrome_version` |
-| Install and the NavSentinel-named v0.5.0 zip | GitHub release `v0.5.0` notes; README "Quickstart" |
+| Install (build from source) and the v0.5.0 zip caveat | README "Quickstart"; `package.json` engines; GitHub release `v0.5.0` notes; `git ls-tree v0.5.0` has no `clipboard_neutralizer.ts`; `CHANGELOG.md` and `PRIVACY.md` on the #902/#910 alert URLs |
 | Limits | README pre-alpha note, OAuth and `[LegacyUnforgeable]` notes, bridge and RI-01 notes |
-| Privacy page | `PRIVACY.md` (the reference if the two differ) |
+| Privacy page | `PRIVACY.md` (the reference if the two differ); paste and drop reading from `extension/src/content/credential_guard.ts` and `consentfix.ts` |
 
 When a product change alters one of these facts, update the page in the same PR.
 
@@ -45,8 +45,8 @@ Screenshots at 1440 px and 390 px are in `docs/assets/site/`.
 ## Publish (owner)
 
 1. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. **Actions → Publish site → Run workflow** on `main`. It scans `site/`, then
-   deploys it.
+2. **Actions → Publish site → Run workflow** on `main`. It runs only for the
+   repository owner on `main`, scans `site/`, then deploys it.
 3. The site appears at `https://chris0jeky.github.io/NavSentinel/`.
 
 To take it down: **Settings → Pages → Unpublish site** (or set the source back
