@@ -10,6 +10,31 @@ acting. `docs/Project_Roadmap.md` holds execution work; archive material is
 provenance only. Detailed retired procedures moved to
 [`docs/archive/ACTION_ITEMS_HISTORY_2026-08-12.md`](docs/archive/ACTION_ITEMS_HISTORY_2026-08-12.md).
 
+## Owner inbox
+
+Generated from the agent-hq decision inbox, the only source for these items. Answer in the estate cockpit or in chat; agents regenerate the list with `py -3 scripts/decisions.py render --write <this file> --repo <id>` in agent-hq, never by hand.
+
+<!-- owner-inbox:begin (generated from agent-hq decisions; do not edit) -->
+- [ ] **navsentinel-public-site-publish-20261211: Look at the Heedline landing and privacy pages and, if you approve, publish them on GitHub Pages**
+  - (a) Done (published) (recommended): An agent checks the live URL against site/ on main and records it on hosting-public-demos and AI-104.
+  - (b) Change first: An agent makes the changes you name in a new PR and re-poses this action.
+  - (c) Not now: site/ stays unpublished; AI-104 stays open as deferred.
+  - Steps:
+    1. Look at the screenshots: https://github.com/Chris0Jeky/NavSentinel/tree/main/docs/assets/site (landing and privacy, 1440 px and 390 px).
+    2. Optional live preview from your NavSentinel checkout on main:
+       ```powershell
+       py -3 -m http.server 8080 --directory site
+       ```
+       then open http://localhost:8080/ and http://localhost:8080/privacy.html.
+    3. To publish: GitHub, NavSentinel repository, Settings > Pages > Build and deployment > Source: GitHub Actions.
+    4. Actions > Publish site > Run workflow on main. It runs only for you and only on main; it scans site/ and then deploys.
+    5. The site appears at https://chris0jeky.github.io/NavSentinel/ . Answer Done, or Change with what you want different.
+  - Verify: https://chris0jeky.github.io/NavSentinel/ and /privacy.html return 200 and match site/ on main; the latest Publish site run succeeded.
+  - Why: The pages are sourced, reviewed and scanned; publishing is a two-click, reversible step (Settings > Pages > Unpublish).
+  - Why an agent may not decide: Publishing makes content public, which is the owner's choice (hosting manifest gate: separate static-site publication approval).
+  - Source: `decisions/navsentinel-public-site-publish-20261211.json`
+<!-- owner-inbox:end -->
+
 ## Current snapshot
 
 **2026-09-27 ([`D-2026-09-27-S`](docs/agentic/DECISIONS.md)):** Chris waived the
