@@ -510,6 +510,17 @@ export function computeCredentialRisk(params: {
     });
   }
 
+  // An IP-literal form destination is as unusual as an IP-literal page, so
+  // it carries the same weight. Skipped when the page host is already an IP
+  // literal: that case already scored IP_HOST above and must not change.
+  if (actionHost && isIPAddress(actionHost) && !(pageHost && isIPAddress(pageHost))) {
+    score += 35;
+    reasons.push({
+      code: "IP_ACTION_HOST",
+      label: "Form action hostname is an IP address (unusual for real login destinations)."
+    });
+  }
+
   if (pageHost && containsPunycode(pageHost)) {
     score += 25;
     reasons.push({
