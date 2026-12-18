@@ -39,7 +39,7 @@ Mention these explicitly when they apply:
 
 ## PR Review Follow-Through
 
-Not restated here — run the `review-and-ship` skill (global laws 2 and 11). This skill closes
+Not restated here — run the `review-and-ship` skill (global laws 3 and 8). This skill closes
 out verification and handoff only.
 
 ## Handoff Shape
