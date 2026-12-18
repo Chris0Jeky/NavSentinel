@@ -48,7 +48,7 @@ Only update roadmap, docs, or agent index when their truth changed.
 
 ### 6. Review Follow-Through
 
-Not restated here — run the `review-and-ship` skill (global laws 2 and 11). NavSentinel is T2:
+Not restated here — run the `review-and-ship` skill (global laws 3 and 8). NavSentinel is T2:
 merge on green proving checks at the reviewed head plus one triage pass over every comment.
 
 ### 7. Handoff

@@ -42,7 +42,7 @@ Add targeted E2E for browser-only attack paths.
 
 ## PR Review Follow-Through
 
-Not restated here — run the `review-and-ship` skill (global laws 2 and 11). This skill supplies
+Not restated here — run the `review-and-ship` skill (global laws 3 and 8). This skill supplies
 the security *lens*; the pipeline that decides what is fixed versus tracked is global.
 
 ## Output
