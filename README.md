@@ -117,10 +117,11 @@ Trusted domains and the navigation allowlist are separate controls. Trusting a s
 
 ## Quickstart
 
-Requires Node `^20.19.0 || ^22.13.0 || >=24`. CI pins Node 20.
+Requires Chrome 119 or newer ([extension manifest](extension/manifest.json)) and Node
+`^20.19.0 || ^22.13.0 || >=24`. CI pins Node 20. Install from the committed lockfile:
 
 ```bash
-npm install
+npm ci
 npm run build
 ```
 
@@ -144,7 +145,7 @@ Deterministic Gym (Vite, port 5173):
 npm run gym:serve
 ```
 
-Then open the served index. It covers navigation levels, real-world and stress scenarios, ClickFix, DoubleClickjacking, redirect chains, content fingerprinting, DOM mutation, pushState abuse, OAuth fixtures, evasion composites, CSP/SRI, history traversal, URL userinfo models, and contained identity URL models. Fixtures are local and inert; ClickFix pages use a sentinel clipboard value, not a runnable command.
+Start with the served index in a test profile. You do not need a real account or real credentials to try the local fixtures. It covers navigation levels, real-world and stress scenarios, ClickFix, DoubleClickjacking, redirect chains, content fingerprinting, DOM mutation, pushState abuse, OAuth fixtures, evasion composites, CSP/SRI, history traversal, URL userinfo models, and contained identity URL models. Fixtures are local and inert; ClickFix pages use a sentinel clipboard value, not a runnable command.
 
 The following is local research only and produces a **non-release** artifact:
 
