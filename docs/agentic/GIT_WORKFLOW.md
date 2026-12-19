@@ -71,7 +71,9 @@ attached to its pre-retarget merge ref, against the old base. The widened branch
 filter does not help here.
 
 The child's head SHA does not change on a retarget either, so nothing about the
-check list looks stale. To get a real run against the new base, change the head:
+check list looks stale. Since #1285 that list can also be green without any browser
+test: a child that changes only docs or unit tests skips them, even when A changed the
+extension. To get a real run against the new base, change the head:
 
 ```bash
 git switch <B> && git merge main && git push    # -> synchronize -> real run
