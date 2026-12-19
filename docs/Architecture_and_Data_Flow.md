@@ -63,7 +63,8 @@ This is the main user-facing navigation decision surface.
 
 `extension/src/content/main_guard.ts` runs in the page's main world so it can patch browser-facing primitives that isolated-world code cannot safely override:
 
-- `window.open` and `Window.prototype.open`
+- `window.open`
+- `HTMLElement.prototype.click` and `EventTarget.prototype.dispatchEvent` (only clicks on links outside the document that would open a window)
 - `HTMLFormElement.prototype.submit`
 - `HTMLFormElement.prototype.requestSubmit`
 - `History.prototype.pushState` / `History.prototype.replaceState` (observational only)
@@ -254,11 +255,13 @@ It computes risk through `extension/src/shared/domain.ts` and uses `extension/sr
 
 ## Main/isolated bridge
 
-The main/isolated bridge is intentionally split into three phases:
+The bridge opens in three steps:
 
-1. isolated world generates a per-document bridge session nonce and transfers a `MessagePort` to the main world via `window.postMessage`
-2. main world sends a random challenge nonce back through the `MessagePort`; isolated world echoes it — only then is the bridge considered verified
-3. steady-state traffic flows over the verified `MessagePort`
+1. the isolated world's `document_start` loader listens once for `ns-main-port` on `window`
+2. the page guard, one synchronous `document_start` script that runs next, creates a `MessageChannel` and dispatches `ns-main-port` with one port. The event is delivered and finished before any page script exists
+3. `capture_isolated.ts` loads and sends `ns-bridge-open` with a random per-document session over that port. The guard answers `ns-bridge-ready` and sends what it had queued
+
+Until step 3 the guard holds popups and queues its messages. It keeps the first session for the life of the document.
 
 The implemented constraints are:
 
@@ -266,16 +269,17 @@ The implemented constraints are:
 - messages must match the current protocol version
 - messages must match the current per-document session nonce
 - only a narrow allowlist of bridge message types is accepted
-- the challenge-response handshake verifies liveness/possession of the selected port
-- a generation counter in the isolated world prevents stale retry timers from closing successfully-established connections
+- the guard has no window listener for a port, so a page cannot offer one, replace one or replay a session (#186)
+- the build fails unless the manifest lists the isolated loader before the page guard
+- a document without a guard is reported as unguarded; the isolated world never looks for a port in the page
 
-Steady-state traffic is narrower than the old page-visible `window.postMessage`
-fallback, but the setup/session material is page-visible and the challenge is
-echoable. The handshake does **not** authenticate an isolated-world identity
-against hostile same-page code. `document_start` ordering is a mitigation, not
-a security boundary. Issues #175/#186 are unlisted-beta gates; a fresh external
-review of the exact package remains a separate public-launch gate. Do not
-describe the bridge as unspoofable before they are resolved.
+The session is never visible to the page. The bridge rests on two browser
+properties: Chrome runs `document_start` scripts before page script, and the
+guard uses natives captured at that moment. A frame that is still loading has
+no extension script yet, so a page can take unguarded functions from it.
+Recovery after an extension reload (#175) is an unlisted-beta gate, and a fresh
+external review of the exact package is a separate public-launch gate. Do not
+describe the bridge as unspoofable.
 
 ## JavaScript behavior instrumentation (beta capability, off)
 

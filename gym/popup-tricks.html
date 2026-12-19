@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Popup tricks measured on Chrome 159</title>
+  <script>
+    // Inline in <head>: this ran before the guard while the guard loaded asynchronously (#1219).
+    const params = new URLSearchParams(location.search);
+    const mode = params.get("mode") || "";
+    // Another site on this machine: 127.0.0.1 <-> localhost.
+    const other = `http://${location.hostname === "localhost" ? "127.0.0.1" : "localhost"}:${location.port}`;
+    const ad = `${other}/form-submit-landing.html?popup=${mode}`;
+    const own = `${location.origin}/form-submit-landing.html?popup=${mode}`;
+    const ran = () => { document.documentElement.dataset.fixtureHandler = mode; };
+    const earlyOpen = window.open.bind(window);
+    if (mode === "early-native") document.addEventListener("click", () => { ran(); earlyOpen(ad); }, true);
+    if (mode === "before-ready") addEventListener("mousedown", () => { ran(); window.open(ad); });
+    window.nativeLook = [
+      window.open, HTMLFormElement.prototype.submit, history.pushState, HTMLElement.prototype.click,
+      EventTarget.prototype.dispatchEvent, Document.prototype.execCommand,
+    ].map((fn) => String(fn).includes("[native code]"));
+  </script>
+  <style>
+    body { font-family: sans-serif; min-height: 600px; padding: 24px; }
+    button { font-size: 16px; padding: 10px 20px; }
+  </style>
+</head>
+<body>
+  <h1>Popup tricks measured on Chrome 159</h1>
+  <p id="text">Ordinary article text. Only the trick named by <code>?mode=</code> is armed.</p>
+  <button id="play" type="button">Play video</button>
+  <button id="report" type="button">Open report</button>
+  <div id="player"></div>
+  <form id="hidden-form" target="_blank" method="get"></form>
+  <iframe name="player-frame" width="1" height="1"></iframe>
+  <form id="framed-form" target="player-frame" method="get"><button formtarget="_blank" hidden></button></form>
+  <script>
+    (() => {
+      const link = (href, target) => {
+        const anchor = document.createElement("a");
+        anchor.href = href;
+        if (target) anchor.target = target;
+        return anchor;
+      };
+      const inPage = (anchor) => { anchor.textContent = "x"; document.body.append(anchor); return anchor; };
+      const tricks = {
+        "form-blank": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
+        "detached-ctrl-click": () => { link(ad).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); },
+        "detached-blank-click": () => { link(ad, "_blank").click(); },
+        "detached-hidden-ctrl": () => {
+          const event = new MouseEvent("click", { bubbles: true, ctrlKey: true });
+          Object.defineProperty(event, "ctrlKey", { value: false });
+          link(ad).dispatchEvent(event);
+        },
+        "detached-middle-click": () => {
+          link(ad).dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+        },
+        "attached-middle-click": () => {
+          inPage(link(ad)).dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+        },
+        // Later than the click, so its timing looks harmless.
+        "attached-late-ctrl": () => {
+          setTimeout(() => inPage(link(ad)).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })), 300);
+        },
+        "attached-named": () => { inPage(link(ad, "ad1")).click(); },
+        "submitter-blank": () => {
+          const form = document.getElementById("framed-form");
+          form.action = ad;
+          form.requestSubmit(form.elements[0]);
+        },
+        "fake-window-name": () => {
+          Object.defineProperty(window, "name", { value: "ad" });
+          const form = document.getElementById("hidden-form");
+          form.target = "ad";
+          form.action = ad;
+          form.submit();
+        },
+        "play-other-site": () => { window.open(ad); },
+        "component-play": () => { window.open(ad); },
+        // Ordinary pages that must keep working.
+        "play-own-site": () => { window.open(own); },
+        "report-other-site": () => { window.open(ad); },
+        "report-detached": () => { link(ad, "_blank").click(); },
+        "report-form": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
+        "report-attached": () => { inPage(link(own, "report")).click(); },
+        "detached-same-tab": () => { link(own).click(); },
+      };
+      const player = document.getElementById("player").attachShadow({ mode: "open" });
+      player.innerHTML = '<button id="component-play" type="button">Play video</button>';
+      const trick = tricks[mode];
+      if (trick) document.addEventListener("click", (event) => { if (event.isTrusted) { ran(); trick(); } });
+    })();
+  </script>
+</body>
+</html>

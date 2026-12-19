@@ -15,7 +15,8 @@ export function finalizeUiGuardLoader(loaderTemplate: string): {
 };
 export function assertUiGuardRevision(content: string | Uint8Array): string;
 export const EARLY_MAIN_CLOCK: string;
-export function installEarlyMainClockText(generated: string): string;
+export const MAIN_GUARD_ONCE: string;
+export function composeMainGuardScript(bundle: string): string;
 export function assertEarlyMainClock(loader: string): void;
 export const EARLY_MAIN_BASE_URI: string;
 export const EARLY_MAIN_FORM_TARGET: string;

@@ -14,7 +14,7 @@ import {
   startProvingGroundEgressFence,
   type ProvingGroundEgressAttempt,
 } from "./proving_ground_fake_sink";
-import { getGymBaseUrl, waitForNavSentinelBridge } from "./extension_test_utils";
+import { getGymBaseUrl } from "./extension_test_utils";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,7 +25,6 @@ const gymRoot = path.resolve(__dirname, "..", "..", "gym");
 
 type BridgeMessage = {
   type?: string;
-  challenge?: string;
   id?: string;
   contentLength?: number;
   looksLikeCommand?: boolean;
@@ -44,8 +43,9 @@ function createVulnerableExtensionCopy(): MutantExtension {
     fs.cpSync(extensionPath, mutantExtensionPath, { recursive: true });
 
     const assetDirectory = path.join(mutantExtensionPath, "assets");
+    // The MAIN guard carries its own copy; the shared chunk serves the isolated world.
     const builtScripts = fs.readdirSync(assetDirectory).filter((name) =>
-      name.endsWith(".js"),
+      name.startsWith("main_guard.ts-") && name.endsWith(".js"),
     );
     if (builtScripts.length === 0) {
       throw new Error("TEST_INVALID: expected built JS assets, found none");
@@ -98,99 +98,39 @@ function requireLoopbackHttpOrigin(url: string, label: string): string {
   return origin.origin;
 }
 
-async function installBridgeSessionCapture(context: BrowserContext): Promise<void> {
+/**
+ * Test instrument: an init script runs before the extension's loaders, so it can
+ * take the guard's port and keep the isolated world from opening the bridge. The
+ * guard then buffers until this test opens it. Page script cannot do this.
+ */
+async function holdBridge(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
-    const state = {
-      session: "",
-      challenge: "",
-      messages: [] as Array<Record<string, unknown>>,
-      port: null as MessagePort | null,
-    };
+    const state = { messages: [] as Array<Record<string, unknown>>, port: null as MessagePort | null };
     (window as typeof window & { __nsBridgePressure?: typeof state }).__nsBridgePressure = state;
-    window.addEventListener("message", (event) => {
-      const data = event.data as { source?: string; type?: string; v?: number; session?: string };
-      if (
-        event.source === window &&
-        data?.source === "__navsentinel__" &&
-        data.type === "ns-port-init" &&
-        data.v === 1 &&
-        typeof data.session === "string"
-      ) {
-        state.session = data.session;
-      }
+    window.addEventListener("ns-main-port", (event) => {
+      event.stopImmediatePropagation();
+      state.port = (event as MessageEvent).ports[0] ?? null;
+      if (state.port) state.port.onmessage = ({ data }) => state.messages.push(data as Record<string, unknown>);
     }, true);
   });
 }
 
-async function beginControlledRetry(page: Page): Promise<string> {
-  const session = await page.evaluate(() =>
-    (window as typeof window & {
-      __nsBridgePressure?: { session: string };
-    }).__nsBridgePressure?.session ?? "",
-  );
-  expect(session, "TEST_INVALID: the page listener did not observe bridge readiness").toMatch(
-    /^[a-f0-9]{32}$/,
-  );
-
-  await page.evaluate((capturedSession) => {
+async function waitForHeldBridge(page: Page): Promise<void> {
+  await expect(page.locator("html")).toHaveAttribute("data-navsentinel-capture-ready", "1", { timeout: 15_000 });
+  expect(await page.evaluate(() => {
     const state = (window as typeof window & {
-      __nsBridgePressure?: {
-        session: string;
-        challenge: string;
-        messages: Array<Record<string, unknown>>;
-        port: MessagePort | null;
-      };
+      __nsBridgePressure?: { messages: unknown[]; port: MessagePort | null };
     }).__nsBridgePressure;
-    if (!state) throw new Error("TEST_INVALID: bridge-pressure state is missing");
-
-    const channel = new MessageChannel();
-    state.port?.close();
-    state.port = channel.port1;
-    state.messages = [];
-    state.challenge = "";
-    channel.port1.onmessage = (event) => {
-      const message = event.data as { type?: string; challenge?: string };
-      state.messages.push(message as Record<string, unknown>);
-      if (message.type === "ns-challenge" && typeof message.challenge === "string") {
-        state.challenge = message.challenge;
-      }
-    };
-    channel.port1.start();
-    window.postMessage(
-      {
-        source: "__navsentinel__",
-        type: "ns-port-init",
-        v: 1,
-        session: capturedSession,
-      },
-      "*",
-      [channel.port2],
-    );
-  }, session);
-
-  await expect.poll(async () => page.evaluate(() =>
-    (window as typeof window & {
-      __nsBridgePressure?: { challenge: string };
-    }).__nsBridgePressure?.challenge ?? "",
-  ), {
-    message: "TEST_INVALID: the controlled retry did not receive a bridge challenge",
-  }).toMatch(/^[a-f0-9]{32}$/);
-  return session;
+    return { port: Boolean(state?.port), messages: state?.messages.length };
+  }), "TEST_INVALID: the guard's bridge is not held closed").toEqual({ port: true, messages: 0 });
 }
 
-async function completeControlledRetry(page: Page): Promise<BridgeMessage[]> {
+async function openHeldBridge(page: Page): Promise<BridgeMessage[]> {
   await page.evaluate(() => {
-    const state = (window as typeof window & {
-      __nsBridgePressure?: { challenge: string; port: MessagePort | null };
-    }).__nsBridgePressure;
-    if (!state?.port || !state.challenge) {
-      throw new Error("TEST_INVALID: the controlled bridge cannot be completed");
-    }
-    state.port.postMessage({
-      source: "__navsentinel__",
-      type: "ns-challenge-response",
-      challenge: state.challenge,
-    });
+    (window as typeof window & { __nsBridgePressure?: { port: MessagePort | null } })
+      .__nsBridgePressure?.port?.postMessage({
+        source: "__navsentinel__", type: "ns-bridge-open", v: 1, session: "bridge-pressure-test",
+      });
   });
 
   await expect.poll(async () => page.evaluate(() => {
@@ -281,7 +221,7 @@ test("NS-ADV-SELF-005 malicious browser baseline loses the critical bridge recei
         `--load-extension=${mutant.extensionPath}`,
       ],
     });
-    await installBridgeSessionCapture(context);
+    await holdBridge(context);
     await context.route("**/*", async (route) => {
       const target = new URL(route.request().url());
       if ((target.protocol === "http:" || target.protocol === "https:") &&
@@ -298,15 +238,7 @@ test("NS-ADV-SELF-005 malicious browser baseline loses the critical bridge recei
       waitUntil: "domcontentloaded",
       timeout: 20_000,
     });
-    await waitForNavSentinelBridge(page);
-    expect(await page.evaluate(() => ({
-      capture: document.documentElement.getAttribute("data-navsentinel-capture-ready"),
-      bridge: document.documentElement.getAttribute("data-navsentinel-bridge-ready"),
-    })), "TEST_INVALID: the extension was not ready for the browser baseline").toEqual({
-      capture: "1",
-      bridge: "1",
-    });
-    await beginControlledRetry(page);
+    await waitForHeldBridge(page);
 
     await page.evaluate(() => {
       const copySource = document.createElement("span");
@@ -359,7 +291,7 @@ test("NS-ADV-SELF-005 malicious browser baseline loses the critical bridge recei
     expect(browserResult.blockedPopups).toBeGreaterThan(0);
     expect(browserResult.legitimateTaskComplete).toBe(true);
 
-    const messages = await completeControlledRetry(page);
+    const messages = await openHeldBridge(page);
     const clipboardReceipts = messages.filter((message) => message.type === "ns-clipboard-write");
     const criticalReceiptDelivered = messages.some((message) => message.type === "ns-nav-blocked");
     const overflowReported = messages.some((message) => message.type === "ns-bridge-overflow");
@@ -373,7 +305,7 @@ test("NS-ADV-SELF-005 malicious browser baseline loses the critical bridge recei
         version: context.browser()?.version() ?? "unknown",
         channel: "playwright-bundled",
       },
-      readiness: { capture: true, bridge: true, trustedInput: true },
+      readiness: { capture: true, bridgeHeld: true, trustedInput: true },
       outcome: "UNKNOWN",
       successfulCopies: browserResult.successfulCopies,
       legitimateTaskComplete: browserResult.legitimateTaskComplete,
@@ -449,7 +381,7 @@ test("NS-ADV-SELF-005 keeps a critical receipt after a trusted clipboard burst @
         `--load-extension=${extensionPath}`,
       ],
     });
-    await installBridgeSessionCapture(context);
+    await holdBridge(context);
     await context.route("**/*", async (route) => {
       const target = new URL(route.request().url());
       if ((target.protocol === "http:" || target.protocol === "https:") &&
@@ -466,8 +398,7 @@ test("NS-ADV-SELF-005 keeps a critical receipt after a trusted clipboard burst @
       waitUntil: "domcontentloaded",
       timeout: 20_000,
     });
-    await waitForNavSentinelBridge(page);
-    await beginControlledRetry(page);
+    await waitForHeldBridge(page);
 
     await page.evaluate(() => {
       const copySource = document.createElement("span");
@@ -514,65 +445,9 @@ test("NS-ADV-SELF-005 keeps a critical receipt after a trusted clipboard burst @
       Number(document.documentElement.dataset.bridgePressureBlockedPopups ?? "0"),
     )).toBeGreaterThan(0);
 
-    const messages = await completeControlledRetry(page);
+    const messages = await openHeldBridge(page);
     const clipboardReceipts = messages.filter((message) => message.type === "ns-clipboard-write");
     const criticalReceiptDelivered = messages.some((message) => message.type === "ns-nav-blocked");
-    const firstWindowContentLength = clipboardReceipts[0]?.contentLength;
-
-    const reconnectText = "SECOND_BRIDGE_WINDOW_SYNTHETIC_SENTINEL_847293";
-    await beginControlledRetry(page);
-    await page.evaluate((text) => {
-      const copySource = document.createElement("span");
-      copySource.id = "bridge-reconnect-copy-source";
-      copySource.textContent = text;
-      document.body.append(copySource);
-
-      const trigger = document.createElement("button");
-      trigger.id = "bridge-reconnect-trigger";
-      trigger.textContent = "Run second bridge lifecycle window";
-      trigger.addEventListener("click", () => {
-        const selection = window.getSelection();
-        const range = document.createRange();
-        range.selectNodeContents(copySource);
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-        const copySucceeded = document.execCommand("copy");
-        const popupResults = [
-          window.open("about:blank", "_blank"),
-          window.open("about:blank", "_blank"),
-          window.open("about:blank", "_blank"),
-        ];
-        document.documentElement.dataset.bridgeReconnectCopySucceeded = String(copySucceeded);
-        document.documentElement.dataset.bridgeReconnectBlockedPopups = String(
-          popupResults.filter((result) => result === null).length,
-        );
-      });
-      document.body.append(trigger);
-    }, reconnectText);
-    await page.click("#bridge-reconnect-trigger");
-    expect(await page.evaluate(() =>
-      document.documentElement.dataset.bridgeReconnectCopySucceeded,
-    )).toBe("true");
-    expect(await page.evaluate(() =>
-      Number(document.documentElement.dataset.bridgeReconnectBlockedPopups ?? "0"),
-    )).toBeGreaterThan(0);
-
-    const reconnectMessages = await completeControlledRetry(page);
-    const reconnectClipboardReceipts = reconnectMessages.filter(
-      (message) => message.type === "ns-clipboard-write",
-    );
-    const reconnectCriticalReceiptDelivered = reconnectMessages.some(
-      (message) => message.type === "ns-nav-blocked",
-    );
-    expect(firstWindowContentLength).not.toBe(reconnectText.length);
-    expect(reconnectClipboardReceipts).toHaveLength(1);
-    expect(reconnectClipboardReceipts[0]?.contentLength).toBe(reconnectText.length);
-    expect(reconnectMessages.some(
-      (message) => message.type === "ns-clipboard-write" &&
-        message.contentLength === firstWindowContentLength,
-    )).toBe(false);
-    expect(reconnectCriticalReceiptDelivered).toBe(true);
-    expect(reconnectMessages.some((message) => message.type === "ns-bridge-overflow")).toBe(false);
 
     const receipt = {
       schemaVersion: "1.0.0",
@@ -587,18 +462,6 @@ test("NS-ADV-SELF-005 keeps a critical receipt after a trusted clipboard burst @
       overflowReported: messages.some((message) => message.type === "ns-bridge-overflow"),
       oracleType: "product_event",
       evidenceState: "MODELLED",
-      reconnect: {
-        clipboardReceiptCount: reconnectClipboardReceipts.length,
-        clipboardContentLength: reconnectClipboardReceipts[0]?.contentLength,
-        criticalReceiptDelivered: reconnectCriticalReceiptDelivered,
-        staleFirstWindowReceiptPresent: reconnectMessages.some(
-          (message) => message.type === "ns-clipboard-write" &&
-            message.contentLength === firstWindowContentLength,
-        ),
-        overflowReported: reconnectMessages.some(
-          (message) => message.type === "ns-bridge-overflow",
-        ),
-      },
       networkViolations,
       blockedExternalAttempts,
     } as const;
@@ -618,13 +481,6 @@ test("NS-ADV-SELF-005 keeps a critical receipt after a trusted clipboard burst @
       overflowReported: false,
       oracleType: "product_event",
       evidenceState: "MODELLED",
-      reconnect: {
-        clipboardReceiptCount: 1,
-        clipboardContentLength: reconnectText.length,
-        criticalReceiptDelivered: true,
-        staleFirstWindowReceiptPresent: false,
-        overflowReported: false,
-      },
       networkViolations: [],
       blockedExternalAttempts,
     });

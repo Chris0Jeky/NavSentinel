@@ -19,9 +19,10 @@ The most security-sensitive code lives in:
 
 - steady-state relaying uses a transferred `MessagePort` scoped to the current
   document/frame rather than ordinary page-visible messages
-- challenge-response proves liveness and possession of the transferred port; it
-  does **not** authenticate an isolated-world identity against hostile same-page
-  code, so document-start ordering remains a mitigation and #175/#186 block beta
+- the page guard hands the port to the isolated world in a synchronous event at
+  `document_start`, before any page script exists, and neither side accepts a
+  port from the page afterwards (#186). The protection rests on Chrome running
+  `document_start` scripts first; #175 (recovery after a reload) blocks beta
 - per-document session and schema checks reject stale/cross-document traffic
 - explicit inbound message-type allowlists
 - replayable blocked actions with short-lived ids

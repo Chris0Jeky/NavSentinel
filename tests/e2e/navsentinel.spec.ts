@@ -378,8 +378,7 @@ test("Level 10 delayed form submit prompts @regression", async () => {
         return {
           ownWritable: own?.writable === true,
           ownConfigurable: own?.configurable === true,
-          protoWritable: proto?.writable === true,
-          protoConfigurable: proto?.configurable === true,
+          addedProtoSlot: proto !== undefined,
         };
       });
       expect(
@@ -388,8 +387,7 @@ test("Level 10 delayed form submit prompts @regression", async () => {
       ).toEqual({
         ownWritable: true,
         ownConfigurable: true,
-        protoWritable: true,
-        protoConfigurable: true,
+        addedProtoSlot: false,
       });
 
       await page.click("#submitDelayed");

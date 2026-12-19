@@ -51,8 +51,8 @@ vi.mock("../extension/src/content/chain_info_cache", async (original) => {
 
 interface BridgeMessage { source?: string; type?: string; v?: number; session?: string; [key: string]: unknown }
 
-const inits: Array<{ data: BridgeMessage; port: MessagePort }> = [];
-let realPostMessage!: typeof window.postMessage;
+const channel = new MessageChannel();
+let session = "";
 let warn: ReturnType<typeof vi.spyOn>;
 
 async function waitFor(condition: () => boolean, label: string, timeoutMs = 2000): Promise<void> {
@@ -63,14 +63,9 @@ async function waitFor(condition: () => boolean, label: string, timeoutMs = 2000
   }
 }
 
-function latest() {
-  return inits[inits.length - 1]!;
-}
-
 function sendWrite(looksLikeCommand: boolean): void {
-  const { data, port } = latest();
-  port.postMessage({
-    source: NS_SOURCE, type: "ns-clipboard-write", v: 1, session: data.session,
+  channel.port1.postMessage({
+    source: NS_SOURCE, type: "ns-clipboard-write", v: 1, session,
     ts: Date.now(), contentLength: 40, looksLikeCommand,
   });
 }
@@ -88,23 +83,21 @@ beforeAll(async () => {
     },
   });
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  realPostMessage = window.postMessage.bind(window);
-  window.postMessage = ((data: BridgeMessage, origin: string, transfer?: MessagePort[]) => {
-    if (data?.type === "ns-port-init" && transfer?.[0]) inits.push({ data, port: transfer[0] });
-    return realPostMessage(data, origin);
-  }) as typeof window.postMessage;
+  channel.port1.onmessage = (event: MessageEvent<BridgeMessage>) => { session = event.data.session ?? ""; };
+  globalThis.nsMainPort = channel.port2;
   // Lure text with no layout: happy-dom gives the text-pattern detection only.
   document.body.innerHTML = "<div>Verify you are human: press Win+R, then Ctrl+V and press Enter</div>";
   await import("../extension/src/content/capture_isolated");
-  const { data, port } = latest();
-  port.postMessage({ source: NS_SOURCE, type: "ns-bridge-ready", v: 1, session: data.session });
+  await waitFor(() => session !== "", "ns-bridge-open");
+  channel.port1.postMessage({ source: NS_SOURCE, type: "ns-bridge-ready", v: 1, session });
   await waitFor(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1", "bridge ready");
   // Let initSettings apply the mocked Smart mode.
   await new Promise((resolve) => setTimeout(resolve, 50));
 });
 
 afterAll(() => {
-  window.postMessage = realPostMessage;
+  globalThis.nsMainPort = undefined;
+  channel.port1.close();
   vi.unstubAllGlobals();
   warn.mockRestore();
 });

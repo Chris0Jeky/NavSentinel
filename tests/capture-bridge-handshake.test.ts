@@ -2,27 +2,26 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
- * Integration suite driving the REAL capture_isolated bridge client
- * (#wave2-slice2-B2): challenge echo, session match, ready handling,
- * pre-ready flush, and retry cancellation. The test plays the MAIN side of
- * the protocol (the real MAIN side is covered against the real main_guard in
- * main-guard-bridge-handshake.test.ts).
- *
- * happy-dom fidelity bridge (documented, minimal): happy-dom drops
- * postMessage transfer ports, so the file wraps window.postMessage to capture
- * the transferred port argument — the production channel creation, port
- * wiring, and postMessage call are 100% real; only the browser's port
- * transfer plumbing (which happy-dom lacks) is bridged. All challenge,
- * session, retry, and flush logic under test is real production code.
+ * The real capture_isolated bridge client (#186): it takes the port its
+ * document_start loader received, opens the bridge on it, and never offers a
+ * port to the page. The test plays the MAIN guard's end of the channel.
  */
 
 const NS_SOURCE = "__navsentinel__";
 
+const settings = vi.hoisted(() => {
+  let load!: () => void;
+  const loaded = new Promise<void>((resolve) => { load = resolve; });
+  return { loaded, load: () => load() };
+});
 vi.mock("../extension/src/shared/storage", async (original) => {
   const mod = await original<typeof import("../extension/src/shared/storage")>();
   return {
     ...mod,
-    getNavSettings: async () => ({ defaultMode: "off", debug: false, autoDismissOverlays: false }),
+    getNavSettings: async () => {
+      await settings.loaded;
+      return { defaultMode: "off", debug: false, autoDismissOverlays: false };
+    },
     onNavSettingsChange: () => {},
     appendEvent: vi.fn(async () => {}),
     appendPromptOutcome: vi.fn(async () => {}),
@@ -46,22 +45,11 @@ vi.mock("../extension/src/content/chain_info_cache", async (original) => {
   };
 });
 
-interface BridgeMessage {
-  source?: string;
-  type?: string;
-  v?: number;
-  session?: string;
-  challenge?: string;
-  [key: string]: unknown;
-}
+interface BridgeMessage { source?: string; type?: string; v?: number; session?: string; [key: string]: unknown }
 
-interface CapturedPost {
-  data: BridgeMessage;
-  ports: unknown[];
-}
-
-const posted: CapturedPost[] = [];
-const taps = new Map<MessagePort, BridgeMessage[]>();
+const channel = new MessageChannel();
+const received: BridgeMessage[] = [];
+const posted = vi.fn();
 let realPostMessage!: typeof window.postMessage;
 let warn: ReturnType<typeof vi.spyOn>;
 
@@ -88,36 +76,6 @@ function installChrome(): void {
   });
 }
 
-function inits(): CapturedPost[] {
-  return posted.filter((p) => p.data.type === "ns-port-init");
-}
-
-function initPort(init: CapturedPost): MessagePort {
-  return init.ports[0] as MessagePort;
-}
-
-/** Attach a collector to every init port seen so far (test plays MAIN). */
-function tapAll(): void {
-  for (const init of inits()) {
-    const port = initPort(init);
-    if (!taps.has(port)) {
-      const received: BridgeMessage[] = [];
-      taps.set(port, received);
-      port.onmessage = (event: MessageEvent): void => {
-        received.push(event.data as BridgeMessage);
-      };
-    }
-  }
-}
-
-function allReceived(): BridgeMessage[] {
-  return [...taps.values()].flat();
-}
-
-function send(port: MessagePort, message: BridgeMessage): void {
-  port.postMessage(message);
-}
-
 async function waitFor(condition: () => boolean, label: string, timeoutMs = 2000): Promise<void> {
   const start = Date.now();
   for (;;) {
@@ -127,96 +85,67 @@ async function waitFor(condition: () => boolean, label: string, timeoutMs = 2000
   }
 }
 
-async function settle(ms = 100): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 beforeAll(async () => {
   installChrome();
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  realPostMessage = window.postMessage.bind(window);
-  window.postMessage = ((data: unknown, origin: string, transfer?: unknown[]) => {
-    posted.push({ data: data as BridgeMessage, ports: transfer ?? [] });
-    return realPostMessage(data, origin);
-  }) as typeof window.postMessage;
+  realPostMessage = window.postMessage;
+  window.postMessage = posted as typeof window.postMessage;
+  channel.port1.onmessage = (event: MessageEvent) => received.push(event.data as BridgeMessage);
+  globalThis.nsMainPort = channel.port2;
   await import("../extension/src/content/capture_isolated");
-  // initSettings() runs ensureBridge() synchronously at import, so the first
-  // init is already captured; a retry may follow on real-timer tests.
-  tapAll();
 });
 
 afterAll(() => {
   window.postMessage = realPostMessage;
+  globalThis.nsMainPort = undefined;
+  channel.port1.close();
+  channel.port2.close();
   vi.unstubAllGlobals();
   warn.mockRestore();
 });
 
-describe("capture_isolated bridge handshake (real client)", () => {
-  it("posts a bridge init carrying session and transfer port", () => {
-    expect(inits().length).toBeGreaterThanOrEqual(1);
-    const first = inits()[0]!;
-    expect(typeof first.data.session).toBe("string");
-    expect(first.data.session!.length).toBeGreaterThan(0);
-    expect(first.ports).toHaveLength(1);
-    // Retries keep the session, mint a fresh port each attempt.
-    for (const init of inits()) {
-      expect(init.data.session).toBe(first.data.session);
-    }
-    const ports = new Set(inits().map((i) => i.ports[0]));
-    expect(ports.size).toBe(inits().length);
+describe("capture_isolated bridge (real client)", () => {
+  it("waits for the settings, so popups held while loading meet the real mode", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(received).toEqual([]);
+    settings.load();
   });
 
-  it("echoes the challenge only for the matching session", async () => {
-    tapAll();
-    const init = inits()[inits().length - 1]!;
-    const session = init.data.session!;
-    const port = initPort(init);
-
-    send(port, { source: NS_SOURCE, type: "ns-challenge", v: 1, session: "wrong-session", challenge: "ch-wrong" });
-    await settle();
-    tapAll();
-    expect(allReceived().filter((m) => m.type === "ns-challenge-response")).toEqual([]);
-
-    // Positive control on the latest port (a retry may have superseded it).
-    tapAll();
-    const latest = inits()[inits().length - 1]!;
-    const latestPort = initPort(latest);
-    send(latestPort, { source: NS_SOURCE, type: "ns-challenge", v: 1, session, challenge: "ch-1" });
-    await waitFor(
-      () => allReceived().some((m) => m.type === "ns-challenge-response"),
-      "ns-challenge-response",
-    );
-    const echo = allReceived().find((m) => m.type === "ns-challenge-response")!;
-    expect(echo.challenge).toBe("ch-1");
-    expect(echo.session).toBe(session);
+  it("opens the bridge on the loader's port and posts nothing to the page", async () => {
+    await waitFor(() => received.length > 0, "ns-bridge-open");
+    expect(received).toEqual([{ source: NS_SOURCE, type: "ns-bridge-open", v: 1, session: expect.stringMatching(/.{16,}/) }]);
+    expect(posted).not.toHaveBeenCalled();
+    expect(document.documentElement.hasAttribute("data-navsentinel-bridge-ready")).toBe(false);
   });
 
-  it("marks ready on ns-bridge-ready, flushes buffered config, stops retrying", async () => {
-    tapAll();
-    const latest = inits()[inits().length - 1]!;
-    const session = latest.data.session!;
-    send(initPort(latest), { source: NS_SOURCE, type: "ns-bridge-ready", v: 1, session });
+  it("ignores a ready from another session, then flushes its buffer on the real one", async () => {
+    const { session } = received[0]!;
+    channel.port1.postMessage({ source: NS_SOURCE, type: "ns-bridge-ready", v: 1, session: "wrong-session" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.documentElement.hasAttribute("data-navsentinel-bridge-ready")).toBe(false);
 
-    await waitFor(
-      () => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1",
-      "bridge-ready attribute",
-    );
-    tapAll();
-    // initSettings() buffered ns-config + ns-ping before the bridge was
-    // ready; the ready transition flushes them over the live port.
-    await waitFor(
-      () =>
-        allReceived().some((m) => m.type === "ns-config") &&
-        allReceived().some((m) => m.type === "ns-ping"),
-      "flushed ns-config + ns-ping",
-    );
-    for (const flushed of allReceived().filter((m) => m.type === "ns-config" || m.type === "ns-ping")) {
-      expect(flushed.session).toBe(session);
-    }
+    channel.port1.postMessage({ source: NS_SOURCE, type: "ns-bridge-ready", v: 1, session });
+    await waitFor(() => received.some((m) => m.type === "ns-config") && received.some((m) => m.type === "ns-ping"),
+      "flushed ns-config + ns-ping");
+    expect(document.documentElement.getAttribute("data-navsentinel-bridge-ready")).toBe("1");
+    expect(received.every((message) => message.session === session)).toBe(true);
+    expect(received.filter((message) => message.type === "ns-bridge-open")).toHaveLength(1);
 
-    // Retry generation cancelled: no further inits across retry boundaries.
-    const count = inits().length;
-    await settle(400);
-    expect(inits().length).toBe(count);
+    channel.port1.postMessage({
+      source: NS_SOURCE, type: "ns-nav-blocked", v: 1, session, id: "early", kind: "window_open", url: "https://example.test/",
+    });
+    await waitFor(() => received.some((m) => m.type === "ns-allow-action" && m.id === "early"), "Off approves the held popup");
+  });
+});
+
+describe("capture_isolated without a MAIN guard", () => {
+  it("warns and stays unready instead of looking for a port in the page", async () => {
+    vi.resetModules();
+    document.documentElement.removeAttribute("data-navsentinel-bridge-ready");
+    globalThis.nsMainPort = undefined;
+    await import("../extension/src/content/capture_isolated");
+    await waitFor(() => warn.mock.calls.flat().join(" ").includes("MAIN world guard is missing"), "the warning");
+    expect(posted).not.toHaveBeenCalled();
+    expect(document.documentElement.hasAttribute("data-navsentinel-bridge-ready")).toBe(false);
   });
 });

@@ -10,8 +10,8 @@ const source = readFileSync("extension/src/content/main_guard.ts", "utf8");
 const ast = ts.createSourceFile("guard.ts", source, ts.ScriptTarget.Latest, true);
 const capture = ast.statements.find((node) => ts.isVariableStatement(node)
   && node.getText(ast).includes("const nativeExecCommand ="));
-const wrapper = ast.statements.find((node) => ts.isTryStatement(node)
-  && node.getText(ast).includes("Document.prototype.execCommand ="));
+const wrapper = ast.statements.find((node) => ts.isExpressionStatement(node)
+  && node.getText(ast).startsWith('softPatchProto(documentPrototype, "execCommand"'));
 assert.ok(capture && wrapper, "production execCommand capture and wrapper must exist");
 const classifier = readFileSync("extension/src/content/command_keywords.ts", "utf8");
 const executable = ts.transpileModule(`${classifier}\n${capture.getText(ast)}\n${wrapper.getText(ast)}`, {
@@ -33,9 +33,10 @@ function boot(selection: string) {
   }
   const document = new Document();
   vm.runInNewContext(executable, {
-    exports: {}, Document, document, nativeApply: Reflect.apply, debug: false, nowMs: () => 1,
+    exports: {}, Document, document, documentPrototype: Document.prototype,
+    softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; }, nativeApply: Reflect.apply, debug: false, nowMs: () => 1,
     natives: { test: (re: RegExp, text: string) => re.exec(text) !== null },
-    isOff: () => false, window: { getSelection: () => ({ toString: () => "window-selection" }) },
+    popupGuardOff: () => false, window: { getSelection: () => ({ toString: () => "window-selection" }) },
     postToIsolated: (type: string, payload: Record<string, unknown>) => receipts.push({ type, ...payload }),
   });
   return { Document, document, receivers, arity, receipts };

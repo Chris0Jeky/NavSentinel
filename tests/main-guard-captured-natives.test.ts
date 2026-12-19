@@ -4,14 +4,14 @@ import { URL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
-  assertEarlyMainPrelude, EARLY_MAIN_NATIVES, installEarlyMainClockText,
+  assertEarlyMainPrelude, EARLY_MAIN_NATIVES, composeMainGuardScript,
 } from "../scripts/content-loader-contract.mjs";
 
 const source = readFileSync("extension/src/content/main_guard.ts", "utf8");
 const ast = ts.createSourceFile("main_guard.ts", source, ts.ScriptTarget.Latest, true);
 const functions = ast.statements.filter((node): node is ts.FunctionDeclaration =>
   ts.isFunctionDeclaration(node) && ["isFormSelfTarget", "looksLikePopupOpen", "resolveAgainstBase",
-    "pathLooksCrossOrigin", "postToIsolated", "flushPendingOutbound", "failBridgeHandshake"].includes(node.name?.text ?? ""));
+    "pathLooksCrossOrigin", "postToIsolated", "flushPendingOutbound"].includes(node.name?.text ?? ""));
 const compiled = ts.transpileModule(functions.map((node) => node.getText(ast)).join("\n"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
@@ -28,18 +28,18 @@ function realm() {
       close() { this.closed = true; }
       set onmessage(handler) { this.handler = handler; }
     }
-    class MessageEvent { get data() { return this.payload; } get source() { return this.sender; } get ports() { return this.transferred; } }
+    class MessageEvent { get data() { return this.payload; } }
     class Event { stopImmediatePropagation() {} }
     class EventTarget { addEventListener() {} }
     globalThis.MessagePort = MessagePort; globalThis.MessageEvent = MessageEvent;
     globalThis.Event = Event; globalThis.EventTarget = EventTarget;
     globalThis.window = { name: 'child' };
+    const nativeWindowNameGetter = null;
     globalThis.location = { href: 'https://fixture.test/page', origin: 'https://fixture.test', hostname: 'fixture.test' };
     globalThis.documentBaseUrl = () => 'https://fixture.test/base/';
     globalThis.bridgePort = new MessagePort(); globalThis.bridgeSession = 'test-session';
-    globalThis.bridgeVerified = true; globalThis.bridgeChallenge = null;
+    globalThis.bridgeOpen = true;
     globalThis.NS_SOURCE = '__navsentinel__'; globalThis.PROTOCOL_VERSION = 1;
-    globalThis.bridgeHandshakeTimer = 0;
   `, context);
   vm.runInContext(EARLY_MAIN_NATIVES, context);
   // Capture occurs before page code AND before the guard's async module body.
@@ -173,7 +173,7 @@ describe("document-start natives used by actual MAIN guard functions", () => {
     expect(vm.runInContext("pathLooksCrossOrigin('/dashboard')", context)).toBe(false);
   });
 
-  it("posts and tears down without exposing the port, listener or message through page methods", () => {
+  it("posts without exposing the port, listener or message through page methods", () => {
     const context = realm();
     expect(vm.runInContext(`
       natives.start(bridgePort);
@@ -183,16 +183,14 @@ describe("document-start natives used by actual MAIN guard functions", () => {
       bridgePort.started && typeof bridgePort.handler === 'function' &&
         bridgePort.sent[0].session === 'test-session' && bridgePort.sent[0].type === 'ns-ping';
     `, context)).toBe(true);
-    expect(vm.runInContext("const prior = bridgePort; bridgeVerified = false; failBridgeHandshake(); prior.closed && bridgePort === null", context))
-      .toBe(true);
   });
 
   it("freezes the capture record and rejects missing, duplicate or late loader captures", () => {
     const context = realm();
     expect(vm.runInContext("Object.isFrozen(natives)", context)).toBe(true);
     expect(vm.runInContext("Object.getOwnPropertyDescriptor(globalThis, '__navsentinelMainNatives').configurable", context)).toBe(false);
-    const generated = "(function(){'use strict';(async()=>{await import('guard.js')})()})();";
-    const loader = installEarlyMainClockText(generated);
+    const generated = "(function(){void 0})();";
+    const loader = composeMainGuardScript(generated);
     expect(() => assertEarlyMainPrelude(loader)).not.toThrow();
     expect(() => assertEarlyMainPrelude(loader.replace(EARLY_MAIN_NATIVES, ""))).toThrow();
     expect(() => assertEarlyMainPrelude(loader + EARLY_MAIN_NATIVES)).toThrow();

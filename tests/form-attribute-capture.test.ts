@@ -11,10 +11,10 @@ import {
   EARLY_MAIN_CLOSEST,
   EARLY_MAIN_GET_ATTRIBUTE,
   EARLY_MAIN_PRELUDE,
-  installEarlyMainClockText,
+  composeMainGuardScript,
 } from "../scripts/content-loader-contract.mjs";
 
-const GENERATED = "(function(){'use strict';(async()=>{await import(chrome.runtime.getURL(\"assets/main_guard.js\"))})().catch(console.error)})();\n";
+const BUNDLE = "(function(){window.guardRan=(window.guardRan||0)+1;})();";
 
 describe("readCapturedAttribute (#1061)", () => {
   it("reads the content attribute after the live getAttribute is replaced", () => {
@@ -120,12 +120,12 @@ describe("document-start getAttribute capture (#1061)", () => {
     expect(readCapturedAttribute(element, "method", invoker)).toBe("post");
   });
 
-  it("installs the capture after the form-target capture and before the async import", () => {
-    const loader = installEarlyMainClockText(GENERATED);
+  it("installs the capture after the form-target capture and before the guard", () => {
+    const loader = composeMainGuardScript(BUNDLE);
     expect(loader.indexOf(EARLY_MAIN_FORM_TARGET)).toBeLessThan(loader.indexOf(EARLY_MAIN_GET_ATTRIBUTE));
-    expect(loader.indexOf(EARLY_MAIN_GET_ATTRIBUTE)).toBeLessThan(loader.indexOf("await import("));
+    expect(loader.indexOf(EARLY_MAIN_GET_ATTRIBUTE)).toBeLessThan(loader.indexOf(BUNDLE));
     expect(EARLY_MAIN_PRELUDE).toContain(`${EARLY_MAIN_GET_ATTRIBUTE}${EARLY_MAIN_CLOSEST}`);
-    expect(EARLY_MAIN_GET_ATTRIBUTE).toContain("value:Function.prototype.call.bind(getAttribute),writable:false,configurable:false");
+    expect(EARLY_MAIN_GET_ATTRIBUTE).toContain("value:Function.prototype.call.bind(getAttribute)})");
     expect(() => assertEarlyMainPrelude(loader)).not.toThrow();
   });
 

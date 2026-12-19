@@ -39,11 +39,10 @@ const COMPILED = ts.transpileModule(SLICE, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
 
-/** Instantiate the actual function with only the two captured native globals. */
-function loadActualOpen(protoValue: unknown, instanceValue: unknown): OpenFn {
+/** Instantiate the actual function with only the captured native global. */
+function loadActualOpen(instanceValue: unknown): OpenFn {
   const sandbox = vm.createContext({
     nativeApply: Reflect.apply,
-    nativeProtoOpen: protoValue,
     nativeOpen: instanceValue,
   });
   const result: unknown = vm.runInContext(`${COMPILED}\ncallNativeOpen;`, sandbox);
@@ -71,45 +70,27 @@ describe("main_guard callNativeOpen (#1007)", () => {
   it("is a narrow slice with no production imports", () => {
     expect(SLICE).toContain("callNativeOpen");
     expect(SLICE).not.toMatch(/^import\s/m);
-    expect(SLICE).toContain("nativeProtoOpen");
     expect(SLICE).toContain("nativeOpen");
   });
 
-  it("falls back to the instance native for undefined and truthy non-functions", () => {
-    const fallbacks: unknown[] = [undefined, { name: "open" }, "open", 42];
-    for (const protoValue of fallbacks) {
-      const popup = { name: "popup" };
-      const receiver = { name: "receiver" };
-      const { fn, calls } = makeNativeSpy(popup);
-      const open = loadActualOpen(protoValue, fn);
-      const returned = open(receiver, "https://example.com/", "_blank", "popup");
-      expect(returned).toBe(popup);
-      expect(calls).toHaveLength(1);
-      expect(calls[0]?.receiver).toBe(receiver);
-      expect(calls[0]?.args).toEqual(["https://example.com/", "_blank", "popup"]);
-    }
+  it("preserves receiver, optionals and return", () => {
+    const popup = { name: "popup" };
+    const receiver = { name: "receiver" };
+    const { fn, calls } = makeNativeSpy(popup);
+    const open = loadActualOpen(fn);
+    expect(open(receiver, "https://example.com/", "_blank", "popup")).toBe(popup);
+    expect(open(receiver, undefined, undefined, undefined)).toBe(popup);
+    expect(calls.map((call) => call.receiver)).toEqual([receiver, receiver]);
+    expect(calls.map((call) => call.args)).toEqual([
+      ["https://example.com/", "_blank", "popup"],
+      [undefined, undefined, undefined],
+    ]);
   });
 
-  it("prefers a callable prototype and preserves receiver, optionals and return", () => {
-    const protoPopup = { name: "proto-popup" };
-    const instancePopup = { name: "instance-popup" };
-    const proto = makeNativeSpy(protoPopup);
-    const instance = makeNativeSpy(instancePopup);
-    const open = loadActualOpen(proto.fn, instance.fn);
-    const receiver = { name: "receiver" };
-    const returned = open(receiver, "https://example.com/", "_blank", "popup");
-    expect(returned).toBe(protoPopup);
-    expect(proto.calls).toHaveLength(1);
-    expect(instance.calls).toHaveLength(0);
-    expect(proto.calls[0]?.receiver).toBe(receiver);
-    expect(proto.calls[0]?.args).toEqual(["https://example.com/", "_blank", "popup"]);
-
-    const omitted = makeNativeSpy(protoPopup);
-    const openOmitted = loadActualOpen(undefined, omitted.fn);
-    const returnedOmitted = openOmitted(receiver, undefined, undefined, undefined);
-    expect(returnedOmitted).toBe(protoPopup);
-    expect(omitted.calls).toHaveLength(1);
-    expect(omitted.calls[0]?.receiver).toBe(receiver);
-    expect(omitted.calls[0]?.args).toEqual([undefined, undefined, undefined]);
+  // #1007: a page element named "open" is readable through Window.prototype, so
+  // only the window's own function may ever be the native.
+  it("captures the window's own open, never a prototype lookup", () => {
+    expect(SOURCE).toContain("const nativeOpen = window.open;");
+    expect(SOURCE).not.toMatch(/windowPrototype\.open|Window\.prototype\.open/);
   });
 });
