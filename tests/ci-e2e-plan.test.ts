@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Plain ESM CI helper, intentionally without type declarations.
 import { listSpecs, planShards, SHARD_COUNT } from "../scripts/ci-e2e-plan.mjs";
@@ -17,6 +18,9 @@ describe("browser-test shard plan", () => {
 
   it("still covers every spec when the timings are missing", () => {
     expect(filesOf(planShards(specs, {})).sort()).toEqual(specs);
+    // An empty shard would run Playwright with no file argument: the whole suite.
+    const zero = Object.fromEntries(specs.map((spec) => [path.posix.basename(spec), 0]));
+    expect(planShards(specs, zero).every((shard: Shard) => shard.files !== "")).toBe(true);
   });
 
   it("names specs so that each Playwright filter selects only its own file", () => {

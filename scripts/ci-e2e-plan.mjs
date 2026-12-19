@@ -28,7 +28,9 @@ export function planShards(specs, seconds, count = SHARD_COUNT) {
   const cost = (spec) => seconds[path.posix.basename(spec)] ?? UNKNOWN_SPEC_SECONDS;
   const shards = Array.from({ length: Math.min(count, specs.length) }, () => ({ total: 0, files: [] }));
   for (const spec of [...specs].sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : 1))) {
-    const shortest = shards.reduce((best, shard) => (shard.total < best.total ? shard : best));
+    // Fewest files breaks ties, so specs timed at 0 s never leave a shard empty.
+    const shortest = shards.reduce((best, shard) =>
+      (shard.total < best.total || (shard.total === best.total && shard.files.length < best.files.length) ? shard : best));
     shortest.files.push(spec);
     shortest.total += cost(spec);
   }
