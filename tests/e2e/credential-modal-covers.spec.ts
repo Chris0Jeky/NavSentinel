@@ -85,6 +85,16 @@ async function proceedPoint(target: Page | Frame): Promise<{ x: number; y: numbe
   return { x: point!.x + offset.x, y: point!.y + offset.y };
 }
 
+/**
+ * Chrome can dispatch an input event ahead of focus events queued behind a long
+ * task, so a click sent at once may land before the page saw the blur. These
+ * tests are about a click after it.
+ */
+async function focusReturned(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    (window as unknown as { focusLog: string[] }).focusLog.some((entry) => entry.startsWith("focus")), undefined, { timeout: 5000 });
+}
+
 test("Proceed once does not arm while a video Picture-in-Picture window is open (#1236) @regression", async () => {
   test.setTimeout(90_000);
   await withExtension("pip", async (context, posts) => {
@@ -153,6 +163,7 @@ test("Proceed once is refused right after a short blur, then approves once re-ar
     }, 0));
     await popup.bringToFront();
     await page.bringToFront();
+    await focusReturned(page);
     await page.mouse.click(point.x, point.y);
     // Both events queue behind the task and dispatch back to back, after it.
     const log = await page.evaluate(() => (window as unknown as { focusLog: string[] }).focusLog);
@@ -238,6 +249,7 @@ test("a short blur stays refused when an early page listener stops blur and focu
     }, 0));
     await popup.bringToFront();
     await page.bringToFront();
+    await focusReturned(page);
     await page.mouse.click(point.x, point.y);
     await page.waitForTimeout(1000);
     // Checked first: an accepted approval navigates away and loses the log.
@@ -287,6 +299,7 @@ test("a short blur stays refused after the page rewrites itself with document.op
     }, 0));
     await popup.bringToFront();
     await page.bringToFront();
+    await focusReturned(page);
     await page.mouse.click(point.x, point.y);
     await page.waitForTimeout(1000);
     // Checked first: an accepted approval navigates away and loses the log.
