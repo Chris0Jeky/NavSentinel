@@ -67,14 +67,15 @@ describe("branded project evidence retention", () => {
     }));
   }
 
-  it("wires retention before fail-fast exit and uploads the persistent copies", () => {
+  it("runs and retains every project, then fails if one failed, and uploads the persistent copies", () => {
     const workflow = readFileSync(".github/workflows/branded-chrome-advisory.yml", "utf8");
-    const loop = /for project in smoke regression phase2; do([\s\S]*?) {10}done/.exec(workflow)?.[1];
+    const loop = /for project in smoke regression phase2; do([\s\S]*?) {10}done\n {10}exit "\$result"\n/.exec(workflow)?.[1];
     assert.ok(loop);
     const retain = loop.indexOf('node scripts/retain-branded-project-evidence.mjs "$project"');
     assert.ok(retain > loop.indexOf("xvfb-run -a npx playwright test"));
-    assert.ok(retain < loop.indexOf('if [ "$status" -ne 0 ]'));
-    assert.match(loop, /exit "\$retention_status"/);
+    const verdict = loop.indexOf('if [ "$status" -ne 0 ] || [ "$retention_status" -ne 0 ]; then\n              result=1');
+    assert.ok(retain < verdict);
+    assert.doesNotMatch(loop, /\bexit\b/);
     assert.match(workflow, /path: \|[\s\S]*?artifacts\/branded\//);
   });
 });
