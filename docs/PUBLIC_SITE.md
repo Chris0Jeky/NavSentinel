@@ -16,6 +16,7 @@ public until the owner runs the steps below.
 | --- | --- |
 | What it watches, modes, outcomes | `README.md` "What the current build does" and "Modes"; `extension/src/shared/storage_impl.ts` defaults (Smart for both guards, overlay suppression off, log limit 300) |
 | ClickFix messages | `extension/src/content/clickfix_detector.ts` (warning) and `extension/src/content/clipboard_neutralizer.ts` (`CLIPBOARD_REPLACED_TOAST`, on by default, never in Off) |
+| The double-click illustration | README "What the current build does", DoubleClickjacking. The two pages in it are made up, and it says so |
 | Permissions | `extension/manifest.json`; Chrome 119 from `minimum_chrome_version` |
 | Install (build from source) and the v0.5.0 zip caveat | README "Quickstart"; `package.json` engines; GitHub release `v0.5.0` notes; `git ls-tree v0.5.0` has no `clipboard_neutralizer.ts`; `CHANGELOG.md` and `PRIVACY.md` on the #902/#910 alert URLs |
 | Limits | README pre-alpha note, OAuth and `[LegacyUnforgeable]` notes, bridge and RI-01 notes |
@@ -40,6 +41,10 @@ the visitor's system setting.
 - The cover leans toward the pointer and leaves rings behind it, through `:hover` and `:has()`. The round
   button at the lower right is a checkbox that pauses all motion; with reduced motion set, nothing moves
   and the button is hidden.
+- "Fall for one, safely" is two checkboxes laid over each other, with no script. The first click hides the
+  ticket page, so the second click of a real double click lands on Allow. Both buttons must keep exactly
+  the same position and size, or the trick stops working. It opens, allows and sends nothing.
+- Sizes are in `rem`, and the root size grows on windows wider than about 1600 px.
 - `site/fonts/` has Besley and Sofia Sans, both under the SIL Open Font License 1.1, with
   their licences beside them.
 
