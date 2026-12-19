@@ -138,7 +138,7 @@ svg .hand { fill: var(--ink); stroke: var(--ground); stroke-width: 2 }
 .gate { --fade: linear-gradient(90deg, transparent, #000 25% 85%, transparent); display: block; inline-size: 100%; block-size: 17rem; margin-block-start: 1.5rem; stroke-width: 70;
   & .c { stroke-width: 50 } & .d { stroke-width: 88 } & .e { stroke-width: 120; stroke-dasharray: 0 230 0 170 0 300 0 200; --span: -900; animation-duration: 3.6s } mask: var(--fade) intersect, linear-gradient(transparent, #000 18% 78%, transparent) }
 .gate .rose { stroke: var(--art0); stroke-width: 5; stroke-dasharray: none; transform-origin: 7200px 3200px; animation: turn 90s linear infinite }
-@media (min-width: 70.01rem) { .gate { --fade: linear-gradient(90deg, transparent 8%, #000 34% 85%, transparent); position: absolute; inset: -7rem calc(-1 * var(--edge)) auto auto; inline-size: 62%; block-size: 30rem; margin: 0; z-index: 0 } .gap .wrap > div { position: relative; z-index: 1; max-inline-size: 34rem } }
+@media (min-width: 70.01rem) { .gate { --fade: linear-gradient(90deg, transparent 15%, #000 40% 85%, transparent); position: absolute; inset: -7rem calc(-1 * var(--edge)) auto auto; inline-size: 62%; block-size: 30rem; margin: 0; z-index: 0 } .gap .wrap > div { position: relative; z-index: 1; max-inline-size: 34rem } }
 .gap-list { list-style: none; margin: clamp(2.5rem, 5vw, 4.5rem) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.5rem clamp(1.5rem, 3vw, 3rem) }
 .gap-list svg { display: block; width: min(100%, 17rem); margin-bottom: 1rem }
 .gap-list span { display: block; max-width: 30ch; line-height: 1.4 }
