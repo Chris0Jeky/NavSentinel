@@ -18,6 +18,9 @@ describe("browser-test shard plan", () => {
 
   it("still covers every spec when the timings are missing", () => {
     expect(filesOf(planShards(specs, {})).sort()).toEqual(specs);
+    // An empty shard would run Playwright with no file argument: the whole suite.
+    const zero = Object.fromEntries(specs.map((spec) => [path.posix.basename(spec), 0]));
+    expect(planShards(specs, zero).every((shard: Shard) => shard.files !== "")).toBe(true);
   });
 
   it("names specs so that each Playwright filter selects only its own file", () => {
@@ -75,6 +78,7 @@ describe("browser-test selection", () => {
 
   it("runs the full suite for a changed spec the default projects do not select", () => {
     expect(mode("tests/e2e/navsentinel.stress.spec.ts")).toBe("full");
+    expect(selectSpecs(["tests/e2e/deleted.spec.ts"], specs, [], tagged).mode).toBe("full");
   });
 
   it("does not skip any repository file the browser tests import or name", () => {

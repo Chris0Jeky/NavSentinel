@@ -64,7 +64,9 @@ export function selectSpecs(changed, specs, smoke, tagged) {
   if (!rest.length) return { mode: "none", specs: [], reason: "no changed path reaches the browser tests" };
   // Only specs changed: a spec cannot affect another one, so run these plus smoke.
   const wanted = new Set([...rest, ...smoke]);
-  return { mode: "specs", specs: specs.filter((spec) => wanted.has(spec)), reason: "only browser specs changed" };
+  const chosen = specs.filter((spec) => wanted.has(spec));
+  if (!chosen.length) return { mode: "full", specs, reason: "no smoke spec left to run" };
+  return { mode: "specs", specs: chosen, reason: "only browser specs changed" };
 }
 
 /** GitHub checks a pull request out as a merge commit whose first parent is the base. */
@@ -86,7 +88,9 @@ export function planShards(specs, seconds, count = SHARD_COUNT) {
   const cost = (spec) => seconds[path.posix.basename(spec)] ?? UNKNOWN_SPEC_SECONDS;
   const shards = Array.from({ length: Math.min(count, specs.length) }, () => ({ total: 0, files: [] }));
   for (const spec of [...specs].sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : 1))) {
-    const shortest = shards.reduce((best, shard) => (shard.total < best.total ? shard : best));
+    // Fewest files breaks ties, so specs timed at 0 s never leave a shard empty.
+    const shortest = shards.reduce((best, shard) =>
+      (shard.total < best.total || (shard.total === best.total && shard.files.length < best.files.length) ? shard : best));
     shortest.files.push(spec);
     shortest.total += cost(spec);
   }
