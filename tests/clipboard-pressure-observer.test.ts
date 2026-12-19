@@ -40,7 +40,7 @@ function boot(regressed = false, observed = true, nativeWrite: (value: string) =
   const clipboard = new Clipboard();
   const rows: BridgeRow[] = [];
   const readySnapshots: ClipboardQueueEvidence[] = [];
-  const evidence = () => context[PRESSURE_OBSERVER_PROPERTY] as ClipboardQueueEvidence;
+  const evidence = () => (window as Record<string, unknown>)[PRESSURE_OBSERVER_PROPERTY] as ClipboardQueueEvidence;
   class MessagePort {
     onmessage: ((event: { data: unknown }) => void) | null = null;
     postMessage(message: BridgeRow) {
@@ -50,7 +50,7 @@ function boot(regressed = false, observed = true, nativeWrite: (value: string) =
     start() {}
     close() {}
   }
-  const window = {
+  const window: Record<string, unknown> & { addEventListener: (name: string, callback: (event: unknown) => void) => void } = {
     addEventListener: (_name: string, callback: (event: unknown) => void) => { init = callback; },
     setTimeout: () => 1,
   };
@@ -63,6 +63,7 @@ function boot(regressed = false, observed = true, nativeWrite: (value: string) =
     BRIDGE_HANDSHAKE_TIMEOUT_MS: 3000, clearTimeout: () => undefined,
     generateChallenge: () => "actual-challenge", handleBridgeMessage: () => undefined,
     nativeClipboardWriteText: clipboard.writeText, nativeClipboardWrite: null,
+    softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; },
     nativeApply: Reflect.apply, nowMs: () => 105, debug: false,
     // Modeled document-start natives (#1141): the same port and event surface.
     natives: {

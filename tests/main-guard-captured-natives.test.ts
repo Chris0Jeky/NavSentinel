@@ -4,7 +4,7 @@ import { URL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
-  assertEarlyMainPrelude, EARLY_MAIN_NATIVES, installEarlyMainClockText,
+  assertEarlyMainPrelude, EARLY_MAIN_NATIVES, composeMainGuardScript,
 } from "../scripts/content-loader-contract.mjs";
 
 const source = readFileSync("extension/src/content/main_guard.ts", "utf8");
@@ -191,8 +191,8 @@ describe("document-start natives used by actual MAIN guard functions", () => {
     const context = realm();
     expect(vm.runInContext("Object.isFrozen(natives)", context)).toBe(true);
     expect(vm.runInContext("Object.getOwnPropertyDescriptor(globalThis, '__navsentinelMainNatives').configurable", context)).toBe(false);
-    const generated = "(function(){'use strict';(async()=>{await import('guard.js')})()})();";
-    const loader = installEarlyMainClockText(generated);
+    const generated = "(function(){void 0})();";
+    const loader = composeMainGuardScript(generated);
     expect(() => assertEarlyMainPrelude(loader)).not.toThrow();
     expect(() => assertEarlyMainPrelude(loader.replace(EARLY_MAIN_NATIVES, ""))).toThrow();
     expect(() => assertEarlyMainPrelude(loader + EARLY_MAIN_NATIVES)).toThrow();

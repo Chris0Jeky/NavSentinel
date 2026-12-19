@@ -44,8 +44,9 @@ function createVulnerableExtensionCopy(): MutantExtension {
     fs.cpSync(extensionPath, mutantExtensionPath, { recursive: true });
 
     const assetDirectory = path.join(mutantExtensionPath, "assets");
+    // The MAIN guard carries its own copy; the shared chunk serves the isolated world.
     const builtScripts = fs.readdirSync(assetDirectory).filter((name) =>
-      name.endsWith(".js"),
+      name.startsWith("main_guard.ts-") && name.endsWith(".js"),
     );
     if (builtScripts.length === 0) {
       throw new Error("TEST_INVALID: expected built JS assets, found none");

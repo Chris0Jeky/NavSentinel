@@ -92,7 +92,9 @@
     };
     results.windowOpen = "ok";
 
-    const origProtoOpen = Window.prototype.open;
+    // Chrome keeps `open` on the window only, so a page adding the prototype
+    // slot has to reach the window's own function.
+    const origProtoOpen = Window.prototype.open ?? origOpen;
     Window.prototype.open = function (...args) {
       recordWrapperCall("windowProtoOpen");
       return origProtoOpen.apply(this, args);

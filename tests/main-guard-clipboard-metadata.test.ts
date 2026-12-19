@@ -27,6 +27,7 @@ function boot(nativeWrite: () => Promise<void> = () => Promise.resolve()) {
     exports: {}, navigator: { clipboard }, Clipboard: { prototype: Object.getPrototypeOf(clipboard) },
     nativeClipboardWrite: clipboard.write,
     nativeClipboardWriteText: clipboard.writeText, nativeApply: Reflect.apply,
+    softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; },
     debug: false, nowMs: () => 123,
     postToIsolated: (type: string, payload: Record<string, unknown>) => rows.push({ type, payload }),
   });

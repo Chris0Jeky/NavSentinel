@@ -1,12 +1,15 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { MainWorldNatives } from "../extension/src/content/main_world_natives";
 import {
   enforceMapSizeCap,
   pruneTimestampWindow,
   shouldEmitRapidPushState,
   gestureBranchEmissionBound,
   createBlockedActionIdAllocator,
+  isInPageLabel,
+  looksSameSite,
 } from "../extension/src/content/main_guard_helpers";
 // The REAL production constants (not a mirror), so the #377/F1 invariant below fails CI if a
 // future change to any of them would let the gesture branch flood the priority buffer.
@@ -24,6 +27,36 @@ import {
   isMainGuardAlertType,
   isFloodableAlertType,
 } from "../extension/src/content/bridge_outbound";
+
+// The two decisions use only these captured invokers.
+const natives = {
+  split: (value: string, separator: string) => value.split(separator),
+  test: (pattern: RegExp, value: string) => pattern.test(value),
+} as unknown as MainWorldNatives;
+
+describe("in-page control labels", () => {
+  it.each(["Play", "Play video", "▶ Play", "Close", "×  Close", "Skip ad", "Skip Ads »", "No, thanks", "Fullscreen", "Unmute", "X", "×", "✕"])(
+    "treats %j as acting on the page", (label) => expect(isInPageLabel(label, natives)).toBe(true));
+  it.each(["", "Open report", "Get it on Google Play", "Play now on Example", "Close account", "Sign in with Google", "Share on X", "打开"])(
+    "keeps ordinary authority for %j", (label) => expect(isInPageLabel(label, natives)).toBe(false));
+});
+
+describe("looksSameSite", () => {
+  it.each([
+    ["video.example.com", "www.example.com", true],
+    ["example.com", "example.com", true],
+    ["a.example.co.uk", "b.example.co.uk", true],
+    ["one.co.uk", "two.co.uk", false],
+    ["example.com", "example.net", false],
+    ["ads.com", "example.com", false],
+    ["127.0.0.1", "10.0.0.1", false],
+    ["localhost", "127.0.0.1", false],
+    ["", "example.com", false],
+  ])("%s and %s: %s", (a, b, same) => {
+    expect(looksSameSite(a, b, natives)).toBe(same);
+    expect(looksSameSite(b, a, natives)).toBe(same);
+  });
+});
 
 describe("createBlockedActionIdAllocator (#933)", () => {
   it("allocates distinct monotonic IDs without consulting ambient clock or randomness", () => {
@@ -52,7 +85,7 @@ describe("createBlockedActionIdAllocator (#933)", () => {
   it("wires blockedActions through the monotonic allocator, not a page clock or random key", () => {
     const source = readFileSync(resolve("extension/src/content/main_guard.ts"), "utf8");
     const start = source.indexOf("function registerBlockedAction(");
-    const end = source.indexOf("const nativeProtoOpen", start);
+    const end = source.indexOf("const nativeOpen", start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
 
