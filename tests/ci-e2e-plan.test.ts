@@ -25,6 +25,12 @@ describe("browser-test shard plan", () => {
     expect(specs.every((spec) => /^[\w./-]+$/.test(spec)), "safe to pass unquoted").toBe(true);
   });
 
+  it("keeps specs independent, because a shard never loads the others", () => {
+    // Playwright rejects a spec that imports another one, but only when it loads both.
+    const importing = specs.filter((spec) => /(?:from|import|require)\s*\(?\s*["'`][^"'`]*\.spec(?:\.[jt]s)?["'`]/.test(readFileSync(spec, "utf8")));
+    expect(importing, "move shared code to a helper file").toEqual([]);
+  });
+
   it("gates the E2E result on every shard and the release on that result", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
     const job = (name: string) => new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [\\w-]+:\\n|$)`).exec(workflow)?.[1] ?? "";
