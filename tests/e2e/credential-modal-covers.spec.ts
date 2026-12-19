@@ -47,9 +47,15 @@ async function withExtension(name: string, run: (context: BrowserContext, posts:
   }
 }
 
-/** Playwright emulates focus for every page; these tests need real window focus. */
-async function realFocus(context: BrowserContext, page: Page): Promise<CDPSession> {
+/**
+ * Playwright emulates focus for every page; these tests need real window focus.
+ * Chrome's RenderDocument feature (on for real users) gives each navigation a new
+ * frame host that restores the emulation, so it is switched off again afterwards.
+ */
+async function gotoWithRealFocus(context: BrowserContext, page: Page, url: string, options?: Parameters<Page["goto"]>[1]): Promise<CDPSession> {
   const cdp = await context.newCDPSession(page);
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+  await page.goto(url, options);
   await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
   return cdp;
 }
@@ -79,6 +85,18 @@ async function proceedPoint(target: Page | Frame): Promise<{ x: number; y: numbe
   return { x: point!.x + offset.x, y: point!.y + offset.y };
 }
 
+/**
+ * Chrome can dispatch an input event ahead of focus events queued behind a long
+ * task, so a click sent at once may land before the page saw the blur (2 of 60
+ * branded-Chrome repeats, 19 Dec 2026). These tests are about a click after it.
+ * Residual: a click handled before such a blur is refused only when the task
+ * blocked animation frames for over 100 ms (ui_action_visibility.ts).
+ */
+async function focusReturned(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    (window as unknown as { focusLog: string[] }).focusLog.some((entry) => entry.startsWith("focus")), undefined, { timeout: 5000 });
+}
+
 test("Proceed once does not arm while a video Picture-in-Picture window is open (#1236) @regression", async () => {
   test.setTimeout(90_000);
   await withExtension("pip", async (context, posts) => {
@@ -94,8 +112,7 @@ test("Proceed once does not arm while a video Picture-in-Picture window is open 
         document.getElementById("go").addEventListener("click", () => { v.requestPictureInPicture(); });
       </script>` }));
     const page = await context.newPage();
-    await realFocus(context, page);
-    await page.goto("http://victim.test/login");
+    await gotoWithRealFocus(context, page, "http://victim.test/login");
     await page.bringToFront();
     await page.waitForFunction(() => (document.getElementById("v") as HTMLVideoElement).readyState >= 1);
     await page.click("#go", { noWaitAfter: true });
@@ -120,8 +137,7 @@ test("Proceed once is refused right after a short blur, then approves once re-ar
   await withExtension("blur", async (context, posts) => {
     await context.route("http://victim.test/**", (route) => route.fulfill({ contentType: "text/html", body: LOGIN }));
     const page = await context.newPage();
-    const cdp = await realFocus(context, page);
-    await page.goto("http://victim.test/login");
+    const cdp = await gotoWithRealFocus(context, page, "http://victim.test/login");
     await page.bringToFront();
     await page.waitForTimeout(300);
     await page.click("#go", { noWaitAfter: true });
@@ -149,6 +165,7 @@ test("Proceed once is refused right after a short blur, then approves once re-ar
     }, 0));
     await popup.bringToFront();
     await page.bringToFront();
+    await focusReturned(page);
     await page.mouse.click(point.x, point.y);
     // Both events queue behind the task and dispatch back to back, after it.
     const log = await page.evaluate(() => (window as unknown as { focusLog: string[] }).focusLog);
@@ -171,8 +188,7 @@ test("an iframe that had focus does not arm a later prompt behind a covering win
         style="position:absolute;left:20px;top:20px;width:900px;height:640px;border:0"></iframe></body>` }));
     await context.route("http://victim.test/**", (route) => route.fulfill({ contentType: "text/html", body: LOGIN }));
     const page = await context.newPage();
-    const cdp = await realFocus(context, page);
-    await page.goto("http://parent.test/");
+    const cdp = await gotoWithRealFocus(context, page, "http://parent.test/");
     await page.bringToFront();
     const frame = page.frames().find((candidate) => candidate.url().startsWith("http://victim.test"))!;
     await frame.waitForSelector("#user");
@@ -214,8 +230,7 @@ test("a short blur stays refused when an early page listener stops blur and focu
         }, true);
       </script></head><body>${LOGIN}</body>` }));
     const page = await context.newPage();
-    const cdp = await realFocus(context, page);
-    await page.goto("http://victim.test/login");
+    const cdp = await gotoWithRealFocus(context, page, "http://victim.test/login");
     await page.bringToFront();
     await page.waitForTimeout(300);
     await page.click("#go", { noWaitAfter: true });
@@ -236,6 +251,7 @@ test("a short blur stays refused when an early page listener stops blur and focu
     }, 0));
     await popup.bringToFront();
     await page.bringToFront();
+    await focusReturned(page);
     await page.mouse.click(point.x, point.y);
     await page.waitForTimeout(1000);
     // Checked first: an accepted approval navigates away and loses the log.
@@ -262,9 +278,8 @@ test("a short blur stays refused after the page rewrites itself with document.op
         document.open(); document.write(${JSON.stringify(written).replace(/<\//g, "<\\/")}); document.close();
       }));</script></body>` }));
     const page = await context.newPage();
-    const cdp = await realFocus(context, page);
     // The rewrite restarts the document lifecycle, so do not wait for its load event.
-    await page.goto("http://victim.test/login", { waitUntil: "commit" });
+    const cdp = await gotoWithRealFocus(context, page, "http://victim.test/login", { waitUntil: "commit" });
     await page.waitForSelector("#go");
     await page.bringToFront();
     await page.waitForTimeout(300);
@@ -286,6 +301,7 @@ test("a short blur stays refused after the page rewrites itself with document.op
     }, 0));
     await popup.bringToFront();
     await page.bringToFront();
+    await focusReturned(page);
     await page.mouse.click(point.x, point.y);
     await page.waitForTimeout(1000);
     // Checked first: an accepted approval navigates away and loses the log.
@@ -328,8 +344,7 @@ async function refusedUnderFramePip(
     await context.route("http://victim.test/**", (route) => route.fulfill({ contentType: "text/html",
       body: route.request().url().endsWith("/player") ? playerBody : `${LOGIN}${frameMarkup}` }));
     const page = await context.newPage();
-    await realFocus(context, page);
-    await page.goto("http://victim.test/login");
+    await gotoWithRealFocus(context, page, "http://victim.test/login");
     await page.bringToFront();
     await expect.poll(() => page.frames().some((f) => f.name() === "player")).toBe(true);
     const frame = page.frames().find((f) => f.name() === "player")!;

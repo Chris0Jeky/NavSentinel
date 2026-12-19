@@ -44,6 +44,8 @@ test("Proceed once does not arm while another window has focus (#1225) @regressi
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
     await page.goto("http://victim.test/login");
+    // Again after the navigation: RenderDocument's new frame host restores the emulation.
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
     await page.bringToFront();
     await page.waitForTimeout(300);
     await page.click("#go", { noWaitAfter: true });
