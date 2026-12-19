@@ -87,8 +87,10 @@ async function proceedPoint(target: Page | Frame): Promise<{ x: number; y: numbe
 
 /**
  * Chrome can dispatch an input event ahead of focus events queued behind a long
- * task, so a click sent at once may land before the page saw the blur. These
- * tests are about a click after it.
+ * task, so a click sent at once may land before the page saw the blur (2 of 60
+ * branded-Chrome repeats, 19 Dec 2026). These tests are about a click after it.
+ * Residual: a click handled before such a blur is refused only when the task
+ * blocked animation frames for over 100 ms (ui_action_visibility.ts).
  */
 async function focusReturned(page: Page): Promise<void> {
   await page.waitForFunction(() =>
