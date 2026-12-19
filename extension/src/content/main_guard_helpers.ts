@@ -464,7 +464,8 @@ export function readCapturedClosest(
   if (!nativeClosest) return undefined;
   try {
     const value = nativeClosest(element, selector);
-    return value === null || value instanceof Element ? value : undefined;
+    // Not `instanceof Element`: a page can replace that global.
+    return typeof value === "object" ? value : undefined;
   } catch {
     return undefined;
   }
@@ -530,7 +531,7 @@ export function resolveFormActionUrl(
  * Example" or "Get it on Google Play" keep ordinary button authority.
  */
 const IN_PAGE_LABEL =
-  /^\W*(?:(?:play|pause|resume|replay|stop|(?:un)?mute|close|dismiss|skip|cancel|full ?screen|no,? thanks|not now|got it|x)(?: (?:the )?(?:videos?|ads?|movie|episode|this))?|[×✕✖▶])\W*$/i;
+  /^\W*(?:(?:play|pause|resume|replay|stop|(?:un)?mute|close|dismiss|skip|cancel|full ?screen|no,? thanks|not now|got it)(?: (?:the )?(?:videos?|ads?|movie|episode|this))?|[×✕✖▶])\W*$/i;
 
 export function isInPageLabel(label: string, natives: MainWorldNatives): boolean {
   return label.length > 0 && label.length <= 32 && natives.test(IN_PAGE_LABEL, label);

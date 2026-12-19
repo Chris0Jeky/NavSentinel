@@ -52,7 +52,8 @@ const natives = globalThis.__navsentinelMainNatives!;
 if (!natives) throw new Error("Missing MAIN document-start natives");
 
 const NS_SOURCE = "__navsentinel__";
-const BRIDGE_INIT_TYPE = "ns-port-init";
+// The same name is in uiGuardLoaderTemplate (scripts/content-loader-contract.mjs).
+const BRIDGE_EVENT = "ns-main-port";
 const OPEN_TTL_MS = 800;
 const REDIRECT_TTL_MS = 1500;
 const TARGET_NAV_TTL_MS = 10000;
@@ -75,11 +76,6 @@ const BLOCKED_ACTION_TTL_MS = 5000;
 const MAX_BLOCKED_ACTIONS = 256;
 const MAX_POPUP_INTENT_VIEWPORT_SHARE = 0.35;
 const PROTOCOL_VERSION = 1;
-// Max time to wait for the isolated world to echo the bridge challenge before
-// the half-open handshake is torn down. Must be shorter than the isolated
-// side's total bridge-init budget (MAX_BRIDGE_INIT_MS = 10s) so a legitimate
-// retry can still re-establish after a dead or hostile first init is released.
-const BRIDGE_HANDSHAKE_TIMEOUT_MS = 3000;
 // 800ms covers accessibility settings with wider double-click windows (up to 900ms+).
 // Combined with window.open + opener.location correlation, FP risk from the wider
 // window is minimal.
@@ -98,16 +94,14 @@ const PUSHSTATE_RAPID_CAP = PUSHSTATE_RAPID_THRESHOLD * 2;
 
 let bridgePort: MessagePort | null = null;
 let bridgeSession: string | null = null;
-let bridgeVerified = false;
-let bridgeChallenge: string | null = null;
-let bridgeHandshakeTimer = 0;
-// Buffers messages produced before the bridge is verified. On overflow it keeps
+let bridgeOpen = false;
+// Buffers messages produced before the isolated world opens the bridge. On overflow it keeps
 // security-relevant alerts (never evicted by routine traffic) and the earliest
 // of equal-priority messages — see bridge_outbound.ts for the rationale.
 const pendingOutbound = new OutboundQueue(MAX_PENDING_OUTBOUND, RESERVED_SCARCE_OUTBOUND_SLOTS, natives.define);
 
 function postToIsolated(type: string, payload?: Record<string, unknown>): void {
-  if (!bridgePort || !bridgeSession || !bridgeVerified) {
+  if (!bridgePort || !bridgeSession || !bridgeOpen) {
     const message = { type, ...(payload !== undefined ? { payload } : {}) };
     pendingOutbound.enqueue(
       message,
@@ -132,41 +126,11 @@ function flushPendingOutbound(): void {
     const msg = items[index]!;
     postToIsolated(msg.type, msg.payload);
   }
-  // Surface any drop through the (now-verified) bridge so the isolated side can
+  // Surface any drop through the (now-open) bridge so the isolated side can
   // record it in the trusted event log — not silently discarded in production.
   if (dropped > 0) {
     postToIsolated("ns-bridge-overflow", { dropped });
   }
-}
-
-function clearBridgeHandshakeTimer(): void {
-  if (bridgeHandshakeTimer) {
-    clearTimeout(bridgeHandshakeTimer);
-    bridgeHandshakeTimer = 0;
-  }
-}
-
-/**
- * Tear down a bridge handshake that never completed. Without this, a port whose
- * peer never echoes the challenge (a dead isolated context, or a hostile page
- * that posts a bridge init first and then stalls) would pin `bridgeSession`
- * forever — the `bridgeSession && data.session !== bridgeSession` guard would
- * then reject the real isolated world's init, permanently disabling the bridge
- * while messages buffer and drop. Releasing the half-open state lets a fresh
- * init (any session) re-establish. Buffered messages are preserved for it.
- */
-function failBridgeHandshake(): void {
-  bridgeHandshakeTimer = 0;
-  if (bridgeVerified) return;
-  try {
-    if (bridgePort) natives.close(bridgePort);
-  } catch {
-    /* port may already be closed */
-  }
-  bridgePort = null;
-  bridgeSession = null;
-  bridgeChallenge = null;
-  bridgeVerified = false;
 }
 
 let mode: "off" | "smart" | "strict" = "off";
@@ -617,7 +581,7 @@ function registerBlockedAction(params: {
   // Every caller constructs this record locally. Keep the executable closure
   // private and forward only the same already-minimized description.
   const { action, ...description } = params;
-  natives.mapSet(blockedActions, id, { action, expiresAt: nowMs() + BLOCKED_ACTION_TTL_MS, ...description });
+  natives.mapSet(blockedActions, id, { action, expiresAt: modeKnown ? nowMs() + BLOCKED_ACTION_TTL_MS : Infinity, ...description });
   // Bound the Map against a synchronous flood the TTL prune can't catch (#301).
   enforceMapSizeCap(blockedActions, MAX_BLOCKED_ACTIONS, natives);
   postBlocked({ id, ...description });
@@ -648,7 +612,16 @@ const nativeEventTimestamp = capturedGetter<number>(eventPrototype, "timeStamp",
 const nativeDefaultPrevented = capturedGetter<boolean>(eventPrototype, "defaultPrevented", () => false);
 const nativePreventDefault = eventPrototype.preventDefault;
 const nativeEventType = capturedGetter<string>(eventPrototype, "type", () => "");
+const nativeComposedPath = eventPrototype.composedPath;
 const nativeDispatchEvent = EventTarget.prototype.dispatchEvent;
+const mousePrototype = MouseEvent.prototype;
+// Anything here but 0 or false makes a click on a link open a new window.
+const nativeClickModifiers = [
+  capturedGetter<unknown>(mousePrototype, "ctrlKey", () => false),
+  capturedGetter<unknown>(mousePrototype, "metaKey", () => false),
+  capturedGetter<unknown>(mousePrototype, "shiftKey", () => false),
+  capturedGetter<unknown>(mousePrototype, "button", () => 0),
+];
 const nativeClick = HTMLElement.prototype.click;
 const nativeTextContent = capturedGetter<string | null>(nodePrototype, "textContent", () => "");
 const nativeFormRequestSubmit = formPrototype.requestSubmit as typeof formPrototype.requestSubmit | undefined;
@@ -1410,8 +1383,13 @@ function holdDetachedLink(node: EventTarget, event?: Event): boolean {
     if (url === null || !natives.test(/^(?:https?|blob):/, url)) return false;
     // `download` is honoured only for blob: and same-origin links.
     if (read("download") !== null && natives.url(url).origin === location.origin) return false;
-    const click = event as MouseEvent | undefined;
-    const modified = !!click && (click.ctrlKey || click.metaKey || click.shiftKey || click.button === 1);
+    let modified = false;
+    if (event) {
+      for (let index = 0; index < nativeClickModifiers.length; index++) {
+        // A plain Event has none of these: the getter throws.
+        try { modified ||= !!nativeApply(nativeClickModifiers[index]!, event, []); } catch { /* not a MouseEvent */ }
+      }
+    }
     if (!modified && !opensWindow(readLegacyFormTarget(link))) return false;
 
     const allowed = consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, "_blank");
@@ -1444,7 +1422,8 @@ function patchDetachedLinks(): void {
   softPatchProto(EventTarget.prototype, "dispatchEvent", function (this: EventTarget, event: Event): boolean {
     let isClick = false;
     try {
-      isClick = nativeApply(nativeEventType, event, []) === "click";
+      const type = nativeApply(nativeEventType, event, []);
+      isClick = type === "click" || type === "auxclick";
     } catch {
       // Not an Event: the native call throws its own TypeError.
     }
@@ -1481,7 +1460,11 @@ function handleBridgeMessage(message: unknown): void {
   if (data.type === "ns-config") {
     if (data.mode) {
       mode = data.mode;
-      modeKnown = true;
+      if (!modeKnown) {
+        modeKnown = true;
+        // Nobody could answer these before now, so their time starts here.
+        natives.mapEach(blockedActions, (entry) => { entry.expiresAt = nowMs() + BLOCKED_ACTION_TTL_MS; });
+      }
     }
     if (typeof data.debug === "boolean") debug = data.debug;
     syncJsBehaviorMonitor();
@@ -1527,13 +1510,26 @@ function handleBridgeMessage(message: unknown): void {
   }
 }
 
-window.addEventListener(
+// document.open() erases every listener in the window, in every world, but not a
+// MutationObserver (see persistent_listener.ts). Re-adding a present listener
+// is a no-op that keeps its place.
+const pageListeners: Array<() => void> = [];
+function onPage<K extends keyof WindowEventMap>(target: Window | Document, type: K, listener: (event: WindowEventMap[K]) => void): void {
+  const add = () => natives.on(target, type, listener, true);
+  natives.push(pageListeners, add);
+  add();
+}
+new MutationObserver(() => {
+  for (let index = 0; index < pageListeners.length; index++) pageListeners[index]!();
+}).observe(document, { childList: true });
+
+onPage(
+  window,
   "pointerdown",
   (event) => {
     if (!(event instanceof PointerEvent)) return;
     if (event.isTrusted) lastGestureTs = nowMs();
-  },
-  true
+  }
 );
 
 function findSuspiciousShadowAnchor(e: MouseEvent): HTMLAnchorElement | null {
@@ -1549,14 +1545,17 @@ function findSuspiciousShadowAnchor(e: MouseEvent): HTMLAnchorElement | null {
   return null;
 }
 
-window.addEventListener(
+onPage(
+  window,
   "click",
   (event) => {
-    if (!(event instanceof MouseEvent)) return;
+    // Before the class check: a page can replace window.MouseEvent.
     if (event.isTrusted) {
       lastGestureTs = nowMs();
-      clickedControl = classifyClickedControl(event.target);
+      // Inside a web component event.target is the component, not its button.
+      clickedControl = classifyClickedControl(nativeApply(nativeComposedPath, event, [])[0] ?? null);
     }
+    if (!(event instanceof MouseEvent)) return;
     maybeArmPopupIntent(event);
     maybeArmPopupIntent(event, { keyboardOnly: true });
 
@@ -1573,8 +1572,7 @@ window.addEventListener(
         });
       }
     }
-  },
-  true
+  }
 );
 
 // #864: arm the form-submit allowance for the trusted click's OWN task. The
@@ -1598,7 +1596,8 @@ window.addEventListener(
 // never declared. Child frames therefore keep waiting for the isolated grant,
 // and a same-task child-frame submit stays gated as before #864.
 const nativeSetTimeout = window.setTimeout.bind(window);
-document.addEventListener(
+onPage(
+  document,
   "click",
   (event) => {
     if (!(event instanceof MouseEvent) || !event.isTrusted || popupGuardOff() || isSubframe()) return;
@@ -1609,8 +1608,7 @@ document.addEventListener(
         endSameTaskRedirect(redirectAllowance);
       }, 0);
     }
-  },
-  true
+  }
 );
 
 // #943: a trusted click on a visible, named `<a target="_blank">` arms a
@@ -1621,7 +1619,8 @@ document.addEventListener(
 // world stops (its new-tab prompt calls stopImmediatePropagation) never arms
 // it. It covers child frames too, because the allowance is bound to the
 // destination the link declares, which the native click would have opened.
-document.addEventListener(
+onPage(
+  document,
   "click",
   (event) => {
     if (!(event instanceof MouseEvent) || !event.isTrusted) return;
@@ -1639,8 +1638,7 @@ document.addEventListener(
     }
     anchorOpenIntent = anchorOpenIntentFor(href, nowMs(), ANCHOR_OPEN_INTENT_TTL_MS, natives);
     anchorOpenIntentEvent = anchorOpenIntent ? event : null;
-  },
-  true
+  }
 );
 
 function findDeclaredNewTabAnchor(event: MouseEvent): HTMLAnchorElement | null {
@@ -1657,81 +1655,30 @@ function findDeclaredNewTabAnchor(event: MouseEvent): HTMLAnchorElement | null {
   return null;
 }
 
-function generateChallenge(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+/**
+ * Hand the isolated world its end of a private channel (#186). Both worlds run
+ * at document_start, the isolated loader first, so this event is delivered
+ * before any page script exists: the page can neither see the port nor offer
+ * its own. The guard accepts no bridge from the page, then or later.
+ */
+function openBridge(): void {
+  const channel = new MessageChannel();
+  bridgePort = channel.port1;
+  natives.listen(bridgePort, (event) => {
+    const message = natives.data(event) as { source?: string; type?: string; session?: string } | null;
+    if (bridgeOpen) {
+      handleBridgeMessage(message);
+    } else if (message?.source === NS_SOURCE && message.type === "ns-bridge-open" && message.session) {
+      bridgeSession = message.session;
+      bridgeOpen = true;
+      postToIsolated("ns-bridge-ready");
+      flushPendingOutbound();
+    }
+  });
+  natives.start(bridgePort);
+  window.dispatchEvent(new MessageEvent(BRIDGE_EVENT, { ports: [channel.port2] }));
 }
-
-natives.on(window,
-  "message",
-  (event) => {
-    if (natives.source(event) !== window) return;
-    const data = natives.data(event) as {
-      source?: string;
-      type?: string;
-      v?: number;
-      session?: string;
-    };
-    if (!data || data.source !== NS_SOURCE || data.v !== PROTOCOL_VERSION) return;
-    if (data.type !== BRIDGE_INIT_TYPE || typeof data.session !== "string" || !data.session) return;
-    // Only a VERIFIED bridge pins its session — that prevents post-verification
-    // hijack by a *different* session. An unverified session has not proven
-    // legitimacy, so a fresh init (e.g. the real isolated world arriving after a
-    // hostile page raced an init first) are allowed to take over the handshake
-    // instead of being locked out.
-    //
-    // Residual init-auth limits (best-effort; the session travels in a
-    // page-visible postMessage and the challenge is echoable, so this is not a
-    // hard boundary — all tracked in #186): a main-world attacker can (a) replay
-    // the known session to re-pin even a verified bridge, and (b) thrash repeated
-    // inits to keep the bridge unverified until the isolated side disables the
-    // guard (~10s). Both are strictly less severe than the permanent lockout this
-    // change replaced; the real fix is SW-vouched init authentication (#186).
-    if (bridgeVerified && bridgeSession && data.session !== bridgeSession) return;
-
-    const nextPort = natives.ports(event)?.[0];
-    if (!(nextPort instanceof MessagePort)) return;
-
-    natives.stop(event);
-
-    // A new init supersedes any handshake already in progress; drop its timer.
-    clearBridgeHandshakeTimer();
-    if (bridgePort) natives.close(bridgePort);
-    bridgePort = nextPort;
-    bridgeSession = data.session;
-    bridgeVerified = false;
-    bridgeChallenge = generateChallenge();
-
-    natives.listen(bridgePort, (bridgeEvent) => {
-      const msg = natives.data(bridgeEvent) as { source?: string; type?: string; challenge?: string };
-      if (!bridgeVerified) {
-        if (msg && msg.source === NS_SOURCE && msg.type === "ns-challenge-response" && msg.challenge === bridgeChallenge) {
-          clearBridgeHandshakeTimer();
-          bridgeVerified = true;
-          bridgeChallenge = null;
-          postToIsolated("ns-bridge-ready");
-          flushPendingOutbound();
-        }
-        return;
-      }
-      handleBridgeMessage(msg);
-    });
-    natives.start(bridgePort);
-
-    natives.post(bridgePort, {
-      source: NS_SOURCE,
-      type: "ns-challenge",
-      v: PROTOCOL_VERSION,
-      session: bridgeSession,
-      challenge: bridgeChallenge
-    });
-
-    // If the peer never echoes the challenge, release the half-open handshake
-    // so a fresh init can re-establish the bridge instead of deadlocking.
-    bridgeHandshakeTimer = window.setTimeout(failBridgeHandshake, BRIDGE_HANDSHAKE_TIMEOUT_MS);
-  },
-  true
-);
+openBridge();
 
 // --- Clipboard API patching ---
 // (Command keyword matching lives in ./command_keywords, shared with the
@@ -2106,7 +2053,7 @@ softPatchProto(documentPrototype, "execCommand", function (this: Document, comma
     // eslint-disable-next-line prefer-rest-params -- Forward the original supplied count and untouched extra arguments.
     const result = nativeApply(nativeExecCommand, this, arguments);
     // Only emit clipboard event when the copy or cut actually succeeded
-    if (clipLike && result && !isOff()) {
+    if (clipLike && result && !popupGuardOff()) {
       const cmdLike = looksLikeCommand(selText);
       postToIsolated("ns-clipboard-write", {
         ts: nowMs(),
@@ -2123,7 +2070,8 @@ softPatchProto(documentPrototype, "execCommand", function (this: Document, comma
  * fired between them, notify the isolated world.
  */
 let lastClickTs = 0;
-window.addEventListener(
+onPage(
+  window,
   "click",
   () => {
     const now = nowMs();
@@ -2143,8 +2091,7 @@ window.addEventListener(
       }
     }
     lastClickTs = now;
-  },
-  true
+  }
 );
 
 // patchOpenerLocation must run first to capture window.opener before any

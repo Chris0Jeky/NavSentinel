@@ -8,7 +8,9 @@
  *   mode, so a quick popup on a busy PC got through.
  * - form-blank: any click let form.submit() open a window (regression from #864).
  * - detached-*: a click on a link outside the document reaches no listener.
- * - play-other-site: a click on a visible Play button paid for any one popup.
+ *   The hidden-ctrl and middle-click variants cover the same hole.
+ * - play-other-site: a click on a visible Play button paid for any one popup;
+ *   component-play is the same button inside a web component.
  *
  * Fixture: gym/popup-tricks.html.
  */
@@ -68,7 +70,10 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["form-blank", "#text", 0],
       ["detached-ctrl-click", "#text", 0],
       ["detached-blank-click", "#text", 0],
+      ["detached-hidden-ctrl", "#text", 0],
+      ["detached-middle-click", "#text", 0],
       ["play-other-site", "#play", 0],
+      ["component-play", "#component-play", 0],
       ["play-own-site", "#play", 1],
       ["report-other-site", "#report", 1],
       ["report-detached", "#report", 1],
@@ -103,6 +108,27 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       });
       expect(opened).toBe(0);
       expect(await page.evaluate(() => document.documentElement.dataset.fixtureHandler)).toBe("before-ready");
+      await page.close();
+    });
+
+    await test.step("a page that rewrites its own document stays covered", async () => {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=look`);
+      await waitForNavSentinelBridge(page);
+      await page.evaluate(() => {
+        const other = `http://${location.hostname === "localhost" ? "127.0.0.1" : "localhost"}:${location.port}`;
+        const ad = `${other}/form-submit-landing.html?popup=rewritten`;
+        document.open();
+        document.write('<button id="play">Play video</button><button id="report">Open report</button>');
+        document.close();
+        document.addEventListener("click", () => {
+          document.body.dataset.ran = "1";
+          window.open(ad);
+        });
+      });
+      expect(await popupsAfter(context, page, () => page.click("#play")), "Play opens nothing").toBe(0);
+      expect(await page.evaluate(() => document.body.dataset.ran), "the trick ran").toBe("1");
+      expect(await popupsAfter(context, page, () => page.click("#report")), "an ordinary button still opens").toBe(1);
       await page.close();
     });
 

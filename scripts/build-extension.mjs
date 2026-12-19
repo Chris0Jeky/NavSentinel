@@ -122,6 +122,10 @@ async function installSynchronousMainGuard() {
   const mainEntry = manifest.content_scripts?.find(
     (entry) => entry.world === "MAIN" && /main_guard/.test(entry.js?.[0] ?? ""),
   );
+  const isolated = manifest.content_scripts?.findIndex((entry) => /capture_isolated/.test(entry.js?.[0] ?? ""));
+  if (isolated < 0 || isolated > manifest.content_scripts.indexOf(mainEntry)) {
+    throw new Error("capture_isolated must be listed before the MAIN-world guard, or it misses the bridge port (#186)");
+  }
   const loaderScript = mainEntry?.js?.[0];
   if (!loaderScript) throw new Error("MAIN-world guard content-script loader is missing");
   const loaderPath = path.join(dist, loaderScript);

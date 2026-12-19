@@ -35,9 +35,9 @@ const natives = {
 } as unknown as MainWorldNatives;
 
 describe("in-page control labels", () => {
-  it.each(["Play", "Play video", "▶ Play", "Close", "×  Close", "Skip ad", "Skip Ads »", "No, thanks", "Fullscreen", "Unmute", "X", "×", "✕"])(
+  it.each(["Play", "Play video", "▶ Play", "Close", "×  Close", "Skip ad", "Skip Ads »", "No, thanks", "Fullscreen", "Unmute", "×", "✕"])(
     "treats %j as acting on the page", (label) => expect(isInPageLabel(label, natives)).toBe(true));
-  it.each(["", "Open report", "Get it on Google Play", "Play now on Example", "Close account", "Sign in with Google", "Share on X", "打开"])(
+  it.each(["", "X", "Open report", "Get it on Google Play", "Play now on Example", "Close account", "Sign in with Google", "Share on X", "打开"])(
     "keeps ordinary authority for %j", (label) => expect(isInPageLabel(label, natives)).toBe(false));
 });
 

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { installMainWorldNatives } from "./helpers/main-world-natives";
+import { installMainWorldNatives, takeGuardPort } from "./helpers/main-world-natives";
 
 /**
  * Real guard/bridge dispatch, with only the native navigation sinks replaced.
@@ -11,11 +11,10 @@ import { installMainWorldNatives } from "./helpers/main-world-natives";
 const SOURCE = "__navsentinel__";
 const SESSION = "dispatch-contract";
 const messages: Array<Record<string, unknown>> = [];
-const peer = new MessageChannel();
+let port: MessagePort;
 const open = vi.fn((_url?: string | URL, _target?: string, _features?: string) => null);
 const submit = vi.fn();
 const requestSubmit = vi.fn();
-const nativeHasInstance = Function.prototype[Symbol.hasInstance];
 let priorPongs = 0;
 
 async function waitFor(test: () => boolean): Promise<void> {
@@ -23,9 +22,9 @@ async function waitFor(test: () => boolean): Promise<void> {
 }
 
 async function send(type: string, data: Record<string, unknown> = {}): Promise<void> {
-  peer.port1.postMessage({ source: SOURCE, v: 1, session: SESSION, type, ...data });
+  port.postMessage({ source: SOURCE, v: 1, session: SESSION, type, ...data });
   const next = ++priorPongs;
-  peer.port1.postMessage({ source: SOURCE, v: 1, session: SESSION, type: "ns-ping" });
+  port.postMessage({ source: SOURCE, v: 1, session: SESSION, type: "ns-ping" });
   await waitFor(() => messages.filter((message) => message.type === "ns-pong").length === next);
 }
 
@@ -43,11 +42,6 @@ beforeAll(async () => {
   vi.stubGlobal("__navsentinelMainGetAttribute", Function.prototype.call.bind(Element.prototype.getAttribute));
   vi.stubGlobal("__navsentinelMainFormTarget", Function.prototype.call.bind(
     Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "target")!.get!));
-  Object.defineProperty(MessagePort, Symbol.hasInstance, {
-    configurable: true,
-    value: (value: unknown) => nativeHasInstance.call(MessagePort, value) ||
-      Object.getPrototypeOf(value) === Object.getPrototypeOf(peer.port1),
-  });
   Object.defineProperty(window, "open", { value: open, writable: true, configurable: true });
   Object.defineProperty(Window.prototype, "open", { value: open, writable: true, configurable: true });
   HTMLFormElement.prototype.submit = submit;
@@ -55,19 +49,10 @@ beforeAll(async () => {
   if (typeof document.execCommand !== "function") {
     (document as unknown as { execCommand: () => boolean }).execCommand = () => false;
   }
-  peer.port1.onmessage = (event: MessageEvent) => messages.push(event.data as Record<string, unknown>);
-  peer.port1.start();
-  peer.port2.start();
-  await import("../extension/src/content/main_guard");
-  const init = new MessageEvent("message", {
-    data: { source: SOURCE, type: "ns-port-init", v: 1, session: SESSION },
-    source: window,
-  });
-  Object.defineProperty(init, "ports", { value: [peer.port2] });
-  window.dispatchEvent(init);
-  await waitFor(() => messages.some((message) => message.type === "ns-challenge"));
-  peer.port1.postMessage({ source: SOURCE, type: "ns-challenge-response", v: 1, session: SESSION,
-    challenge: messages.find((message) => message.type === "ns-challenge")!.challenge });
+  port = await takeGuardPort(() => import("../extension/src/content/main_guard"));
+  port.onmessage = (event: MessageEvent) => messages.push(event.data as Record<string, unknown>);
+  port.start();
+  port.postMessage({ source: SOURCE, type: "ns-bridge-open", v: 1, session: SESSION });
   await waitFor(() => messages.some((message) => message.type === "ns-bridge-ready"));
 });
 
@@ -82,9 +67,7 @@ beforeEach(async () => {
 
 afterAll(() => {
   vi.unstubAllGlobals();
-  peer.port1.close();
-  peer.port2.close();
-  delete (MessagePort as unknown as Record<symbol, unknown>)[Symbol.hasInstance];
+  port.close();
 });
 
 describe("native navigation dispatch through real main_guard", () => {

@@ -36,7 +36,7 @@ function boot(selection: string) {
     exports: {}, Document, document, documentPrototype: Document.prototype,
     softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; }, nativeApply: Reflect.apply, debug: false, nowMs: () => 1,
     natives: { test: (re: RegExp, text: string) => re.exec(text) !== null },
-    isOff: () => false, window: { getSelection: () => ({ toString: () => "window-selection" }) },
+    popupGuardOff: () => false, window: { getSelection: () => ({ toString: () => "window-selection" }) },
     postToIsolated: (type: string, payload: Record<string, unknown>) => receipts.push({ type, ...payload }),
   });
   return { Document, document, receivers, arity, receipts };

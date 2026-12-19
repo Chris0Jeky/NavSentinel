@@ -38,10 +38,8 @@ test("MAIN clock survives an early inline Date.now replacement (#877) @regressio
     await page.goto(`${baseUrl}/main-world-clock-early-inline.html`, { waitUntil: "domcontentloaded" });
     await waitForNavSentinelBridge(page);
     expect(await page.evaluate(() => Date.now())).toBe(7);
-    expect(await page.evaluate(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(globalThis, "__navsentinelMainDateNow");
-      return { configurable: descriptor?.configurable, writable: descriptor?.writable };
-    })).toEqual({ configurable: false, writable: false });
+    // The captured clock is private to the guard script, so a page has nothing to replace.
+    expect(await page.evaluate(() => "__navsentinelMainDateNow" in globalThis)).toBe(false);
     const before = Date.now();
     await page.evaluate(() => window.open("", "_blank")?.close());
     await expect.poll(() => page.evaluate(() => (window as Window & {

@@ -29,13 +29,9 @@ export interface MainWorldNatives {
   url(value: string, base?: string): { href: string; origin: string; pathname: string; protocol: string };
   post(port: MessagePort, message: unknown): void;
   start(port: MessagePort): void;
-  close(port: MessagePort): void;
   listen(port: MessagePort, listener: (event: MessageEvent) => void): void;
   data(event: MessageEvent): unknown;
-  source(event: MessageEvent): MessageEventSource | null;
-  ports(event: MessageEvent): readonly MessagePort[];
-  stop(event: Event): void;
-  on<K extends keyof WindowEventMap>(target: Window, type: K, callback: (event: WindowEventMap[K]) => void,
+  on<K extends keyof WindowEventMap>(target: Window | Document, type: K, callback: (event: WindowEventMap[K]) => void,
     options?: boolean | AddEventListenerOptions): void;
 }
 

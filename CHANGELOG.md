@@ -12,8 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Popups that got through on Chrome 159 are held again.** Each trick was measured on a local page in Chrome 159 and has a Gym case (`gym/popup-tricks.html`).
   - The page guard is now one script that runs before any page script. It used to load asynchronously, so an inline script could keep the browser's own `window.open` first (#1219).
   - Popups are held from the first moment. The guard used to stay off until the settings arrived, which took more than ten seconds on a busy PC.
+  - A copy made by a page before the settings arrive is reported too, so an early fake CAPTCHA is no longer missed.
   - A form that opens a new window needs a click on a visible, named control. Since #864 any click on the page was enough.
-  - Clicks that a page sends to a link outside the document follow the popup rules.
+  - Clicks that a page sends to a link outside the document follow the popup rules, middle clicks included.
+  - A page that rewrites its own document with `document.open()` stays covered.
   - A click on Play, Close, Skip and similar in-page controls lets a page open only its own site. Other visible, named buttons still allow one popup.
   - Known limit: a page can still take an unguarded `window.open` from a frame that is loading, because Chrome runs no extension script there yet.
 - **Pages can recognise Heedline less easily.** The guard leaves no named globals, its functions still read as native code, and its errors no longer show the extension's id.
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **A page can no longer reach the link between the page guard and the rest of Heedline.** The guard hands over its private port before any page script exists, and nothing accepts a port from the page afterwards. Before, a page could offer its own port and switch protection off in its tab (#186).
 - **Automatic approval of a blocked form submit is scoped to its URL.** For an allowlisted destination, the service worker now gets an allowance for that URL only, instead of a tab-wide rollback window (#920).
 - **Blocked submits and popups resolve relative URLs the way Chrome does.** A relative form action, `window.open()` URL or link now resolves against the page's base URL. An empty or whitespace-only action still means the page itself. Before, a `<base href>` pointing at another origin could make a prompt name the page's own site while the submit went elsewhere (#900).
   - A blocked popup's URL is fixed when it is blocked, so moving `<base href>` while the prompt waits cannot change where an approval opens.

@@ -89,7 +89,7 @@ flowchart TB
   pc --> persist
 ```
 
-The main/isolated bridge transfers a `MessagePort`, then runs a challenge-response that proves possession of that port. It does **not** authenticate an isolated-world identity against hostile same-page code. `document_start` ordering is a mitigation. Issues #175 and #186 remain beta gates.
+The page guard creates a `MessageChannel` and hands one end to the extension's isolated world in a synchronous event at `document_start`, before any page script exists. Neither side accepts a port from the page afterwards (#186). This relies on Chrome running `document_start` scripts first. Recovery after an extension reload (#175) remains a beta gate.
 
 Steady-state traffic is type-allowlisted and session-scoped. Page-injected toasts can warn or dismiss; protection-lowering proceed / allow / trust / resume belongs on extension-origin UI bound to the intended tab, destination, and one-use authority. That boundary is still open (RI-01). One suspicious `_blank` “Proceed once” path already lives in the popup; other classes do not.
 
@@ -209,7 +209,7 @@ Outcome gates, from [`docs/Project_Roadmap.md`](docs/Project_Roadmap.md) and liv
 | Gate / milestone | State |
 | --- | --- |
 | Release profile (interaction-only) | Implemented |
-| Release integrity (RI-01 authority, bridge #175/#186, consent, package identity) | Blocked |
+| Release integrity (RI-01 authority, bridge #175, consent, package identity) | Blocked |
 | Brand / store (AI-19 name clearance, #455 disclosure) | Blocked |
 | Detection validation and comparative value | Open |
 | `M0-proving-ground-foundation` | Active — hermetic browser evidence |

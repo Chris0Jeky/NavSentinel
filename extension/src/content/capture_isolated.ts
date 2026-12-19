@@ -105,15 +105,11 @@ import { isStaleDelivery } from "./rollback_staleness";
 
 const CDS_SMART_BLOCK_THRESHOLD = 70;
 const NS_SOURCE = "__navsentinel__";
-const BRIDGE_INIT_TYPE = "ns-port-init";
 const PROTOCOL_VERSION = 1;
 const NAV_ALLOW_TTL_MS = 1500;
 const NAV_GESTURE_TTL_MS = 1500;
 const NAV_TARGET_ALLOW_TTL_MS = 10000;
 const MAX_PENDING_BRIDGE_MESSAGES = 32;
-const BRIDGE_RETRY_MS = 100;
-const MAX_BRIDGE_RETRY_MS = 1000;
-const MAX_BRIDGE_INIT_MS = 10000;
 const SHADOW_GUARD_ARRIVAL_MS = 1500;
 const RISKY_BLANK_REASONS = new Set([
   "intent_mismatch_under_interactive",
@@ -188,6 +184,11 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
+declare global {
+  /** Set by this script's document_start loader, in the extension's own world only. */
+  var nsMainPort: MessagePort | undefined;
+}
+
 let bridgePort: MessagePort | null = null;
 let bridgeReady = false;
 const bridgeSession = makeBridgeSession();
@@ -207,10 +208,6 @@ let mainGuard: "unknown" | "yes" | "no" = "unknown";
 let lastNav: { kind: string; url: string; status: "allowed" | "blocked"; target?: string } | null = null;
 let lastDebug: Omit<DebugInfo, "mainGuard" | "lastNav"> | null = null;
 let rollbackShownAt = 0;
-let bridgeRetryTimer = 0;
-let bridgeRetryDelayMs = BRIDGE_RETRY_MS;
-let bridgeInitStartedAt = 0;
-let bridgeAttemptGen = 0;
 let forwardCheckInFlight = false;
 let forwardCheckTimer = 0;
 let previousMode = "";
@@ -241,13 +238,6 @@ function sendIconUpdate(state: TabRiskState, blockCount?: number): void {
 }
 
 function markMainGuardReady(): void {
-  if (bridgeRetryTimer) {
-    window.clearTimeout(bridgeRetryTimer);
-    bridgeRetryTimer = 0;
-  }
-  bridgeAttemptGen++;
-  bridgeRetryDelayMs = BRIDGE_RETRY_MS;
-  bridgeInitStartedAt = 0;
   bridgeReady = true;
   document.documentElement.setAttribute("data-navsentinel-bridge-ready", "1");
   mainGuard = "yes";
@@ -452,7 +442,6 @@ function handleBridgeMessage(message: unknown): void {
     source?: string;
     type?: string;
     session?: string;
-    challenge?: string;
     id?: string;
     kind?: string;
     url?: string;
@@ -475,17 +464,6 @@ function handleBridgeMessage(message: unknown): void {
     dropped?: number;
   };
   if (!data || data.source !== NS_SOURCE || data.v !== PROTOCOL_VERSION) return;
-
-  if (data.type === "ns-challenge" && data.session === bridgeSession && data.challenge) {
-    bridgePort?.postMessage({
-      source: NS_SOURCE,
-      type: "ns-challenge-response",
-      v: PROTOCOL_VERSION,
-      session: bridgeSession,
-      challenge: data.challenge
-    });
-    return;
-  }
 
   if (data.session !== bridgeSession) return;
   const receivedAtMs = Date.now();
@@ -687,63 +665,24 @@ function handleBridgeMessage(message: unknown): void {
   }
 }
 
+/**
+ * Open the private channel the MAIN guard handed to the loader before any page
+ * script ran (#186). No port means the guard never ran in this document.
+ */
 function ensureBridge(): void {
-  if (bridgeReady || mainGuard === "no" || bridgeRetryTimer) return;
-
-  if (!bridgeInitStartedAt) {
-    bridgeInitStartedAt = Date.now();
+  if (bridgePort || mainGuard === "no") return;
+  const port = globalThis.nsMainPort;
+  if (!port) {
+    console.warn("[NavSentinel] MAIN world guard is missing in this document");
+    mainGuard = "no";
+    pendingBridgeMessages.drain();
+    refreshDebug();
+    return;
   }
-
-  const attempt = () => {
-    bridgeRetryTimer = 0;
-    if (bridgeReady || mainGuard === "no") return;
-    if (Date.now() - bridgeInitStartedAt >= MAX_BRIDGE_INIT_MS) {
-      console.warn("[NavSentinel] Bridge init timed out — MAIN world guard disabled");
-      bridgePort?.close();
-      bridgePort = null;
-      bridgeReady = false;
-      mainGuard = "no";
-      bridgeRetryDelayMs = BRIDGE_RETRY_MS;
-      bridgeInitStartedAt = 0;
-      pendingBridgeMessages.drain(); // discard buffered messages; guard is disabled
-      refreshDebug();
-      return;
-    }
-
-    const prevPort = bridgePort;
-    bridgeAttemptGen++;
-    const thisGen = bridgeAttemptGen;
-
-    prevPort?.close();
-
-    const channel = new MessageChannel();
-    bridgePort = channel.port1;
-    bridgePort.onmessage = (event) => handleBridgeMessage(event.data);
-    bridgePort.start?.();
-    channel.port2.start?.();
-
-    window.postMessage(
-      {
-        source: NS_SOURCE,
-        type: BRIDGE_INIT_TYPE,
-        v: PROTOCOL_VERSION,
-        session: bridgeSession
-      },
-      "*",
-      [channel.port2]
-    );
-
-    if (!bridgeReady && mainGuard === "unknown") {
-      bridgeRetryTimer = window.setTimeout(() => {
-        bridgeRetryTimer = 0;
-        if (bridgeAttemptGen !== thisGen) return;
-        attempt();
-      }, bridgeRetryDelayMs);
-      bridgeRetryDelayMs = Math.min(bridgeRetryDelayMs * 2, MAX_BRIDGE_RETRY_MS);
-    }
-  };
-
-  attempt();
+  bridgePort = port;
+  port.onmessage = (event) => handleBridgeMessage(event.data);
+  port.start?.();
+  port.postMessage({ source: NS_SOURCE, type: "ns-bridge-open", v: PROTOCOL_VERSION, session: bridgeSession });
 }
 
 function appendEventSafely(

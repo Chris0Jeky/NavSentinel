@@ -30,6 +30,7 @@
   <p id="text">Ordinary article text. Only the trick named by <code>?mode=</code> is armed.</p>
   <button id="play" type="button">Play video</button>
   <button id="report" type="button">Open report</button>
+  <div id="player"></div>
   <form id="hidden-form" target="_blank" method="get"></form>
   <script>
     (() => {
@@ -43,7 +44,16 @@
         "form-blank": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
         "detached-ctrl-click": () => { link(ad).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); },
         "detached-blank-click": () => { link(ad, "_blank").click(); },
+        "detached-hidden-ctrl": () => {
+          const event = new MouseEvent("click", { bubbles: true, ctrlKey: true });
+          Object.defineProperty(event, "ctrlKey", { value: false });
+          link(ad).dispatchEvent(event);
+        },
+        "detached-middle-click": () => {
+          link(ad).dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+        },
         "play-other-site": () => { window.open(ad); },
+        "component-play": () => { window.open(ad); },
         // Ordinary pages that must keep working.
         "play-own-site": () => { window.open(own); },
         "report-other-site": () => { window.open(ad); },
@@ -51,6 +61,8 @@
         "report-form": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
         "detached-same-tab": () => { link(own).click(); },
       };
+      const player = document.getElementById("player").attachShadow({ mode: "open" });
+      player.innerHTML = '<button id="component-play" type="button">Play video</button>';
       const trick = tricks[mode];
       if (trick) document.addEventListener("click", (event) => { if (event.isTrusted) { ran(); trick(); } });
     })();
