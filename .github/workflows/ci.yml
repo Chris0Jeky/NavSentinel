@@ -105,11 +105,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      mode: ${{ steps.plan.outputs.mode }}
       shards: ${{ steps.plan.outputs.shards }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 2 # The merge commit and its parents, to read the diff.
 
+      # A pull request that cannot affect the browser tests skips them. The full
+      # suite runs on every push to main and every release tag, and on demand:
+      # gh workflow run ci.yml --ref <branch>
       - name: Plan browser-test shards
         id: plan
         run: node scripts/ci-e2e-plan.mjs
@@ -120,6 +126,7 @@ jobs:
     name: E2E shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     needs: e2e-plan
+    if: needs.e2e-plan.outputs.mode != 'none'
     # Bound a hung browser/test process while leaving the evidence-upload step
     # time to run after the test-step timeout fires.
     timeout-minutes: 30
@@ -181,10 +188,16 @@ jobs:
     if: always()
     timeout-minutes: 5
     steps:
-      - name: Require every shard
+      - name: Require every planned shard
         env:
+          PLAN: ${{ needs.e2e-plan.result }}
+          MODE: ${{ needs.e2e-plan.outputs.mode }}
           SHARDS: ${{ needs.e2e-shard.result }}
-        run: test "$SHARDS" = success
+        # Skipped shards pass only when a successful plan asked for none.
+        run: |
+          echo "plan=$PLAN mode=$MODE shards=$SHARDS"
+          test "$PLAN" = success
+          if [ "$MODE" = none ]; then test "$SHARDS" = skipped; else test "$SHARDS" = success; fi
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
