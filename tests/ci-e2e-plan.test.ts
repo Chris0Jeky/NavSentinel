@@ -46,10 +46,11 @@ describe("browser-test shard plan", () => {
 
 describe("browser-test selection", () => {
   const smoke = ["tests/e2e/navsentinel.spec.ts"];
-  const mode = (...changed: string[]) => selectSpecs(changed, specs, smoke).mode as string;
+  const tagged = specs.filter((spec) => spec !== "tests/e2e/navsentinel.stress.spec.ts");
+  const mode = (...changed: string[]) => selectSpecs(changed, specs, smoke, tagged).mode as string;
 
   it("runs the full suite when there is no pull-request diff", () => {
-    for (const changed of [null, []]) expect(selectSpecs(changed, specs, smoke)).toMatchObject({ mode: "full", specs });
+    for (const changed of [null, []]) expect(selectSpecs(changed, specs, smoke, tagged)).toMatchObject({ mode: "full", specs });
   });
 
   it.each([
@@ -68,8 +69,12 @@ describe("browser-test selection", () => {
   });
 
   it("runs changed specs plus smoke, and drops deleted ones", () => {
-    expect(selectSpecs(["tests/e2e/evasion.spec.ts", "tests/e2e/deleted.spec.ts", "docs/a.md"], specs, smoke))
+    expect(selectSpecs(["tests/e2e/evasion.spec.ts", "tests/e2e/deleted.spec.ts", "docs/a.md"], specs, smoke, tagged))
       .toMatchObject({ mode: "specs", specs: ["tests/e2e/evasion.spec.ts", "tests/e2e/navsentinel.spec.ts"] });
+  });
+
+  it("runs the full suite for a changed spec the default projects do not select", () => {
+    expect(mode("tests/e2e/navsentinel.stress.spec.ts")).toBe("full");
   });
 
   it("does not skip any repository file the browser tests import or name", () => {

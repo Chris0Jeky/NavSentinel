@@ -51,12 +51,16 @@ export const hasNoBrowserEffect = (file) => NO_BROWSER_EFFECT.some((pattern) => 
  *   this is not a pull request or the paths are unknown.
  * @param {string[]} specs every spec on disk.
  * @param {string[]} smoke specs holding @smoke tests.
+ * @param {string[]} tagged specs holding a tag the default Playwright projects
+ *   select; alone on a runner, any other spec fails with "No tests found".
  */
-export function selectSpecs(changed, specs, smoke) {
+export function selectSpecs(changed, specs, smoke, tagged) {
   if (!changed?.length) return { mode: "full", specs, reason: "no pull-request diff" };
   const rest = changed.filter((file) => !hasNoBrowserEffect(file));
   const unknown = rest.find((file) => !SPEC.test(file));
   if (unknown) return { mode: "full", specs, reason: `${unknown} can affect any browser test` };
+  const untagged = rest.find((file) => specs.includes(file) && !tagged.includes(file));
+  if (untagged) return { mode: "full", specs, reason: `${untagged} has no test in the default projects` };
   if (!rest.length) return { mode: "none", specs: [], reason: "no changed path reaches the browser tests" };
   // Only specs changed: a spec cannot affect another one, so run these plus smoke.
   const wanted = new Set([...rest, ...smoke]);
@@ -92,8 +96,8 @@ export function planShards(specs, seconds, count = SHARD_COUNT) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const seconds = JSON.parse(fs.readFileSync(path.join(root, "scripts", "ci-e2e-seconds.json"), "utf8"));
   const all = listSpecs();
-  const smoke = all.filter((spec) => fs.readFileSync(path.join(root, spec), "utf8").includes("@smoke"));
-  const { mode, specs, reason } = selectSpecs(changedPaths(), all, smoke);
+  const holding = (tag) => all.filter((spec) => tag.test(fs.readFileSync(path.join(root, spec), "utf8")));
+  const { mode, specs, reason } = selectSpecs(changedPaths(), all, holding(/@smoke/), holding(/@(smoke|regression|phase2)/));
   const shards = planShards(specs, seconds);
   console.log(`${mode}: ${reason}\n${JSON.stringify(shards, null, 2)}`);
   if (process.env.GITHUB_OUTPUT) {
