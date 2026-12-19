@@ -9,11 +9,19 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const NS_SOURCE = "__navsentinel__";
 
+const settings = vi.hoisted(() => {
+  let load!: () => void;
+  const loaded = new Promise<void>((resolve) => { load = resolve; });
+  return { loaded, load: () => load() };
+});
 vi.mock("../extension/src/shared/storage", async (original) => {
   const mod = await original<typeof import("../extension/src/shared/storage")>();
   return {
     ...mod,
-    getNavSettings: async () => ({ defaultMode: "off", debug: false, autoDismissOverlays: false }),
+    getNavSettings: async () => {
+      await settings.loaded;
+      return { defaultMode: "off", debug: false, autoDismissOverlays: false };
+    },
     onNavSettingsChange: () => {},
     appendEvent: vi.fn(async () => {}),
     appendPromptOutcome: vi.fn(async () => {}),
@@ -97,6 +105,12 @@ afterAll(() => {
 });
 
 describe("capture_isolated bridge (real client)", () => {
+  it("waits for the settings, so popups held while loading meet the real mode", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(received).toEqual([]);
+    settings.load();
+  });
+
   it("opens the bridge on the loader's port and posts nothing to the page", async () => {
     await waitFor(() => received.length > 0, "ns-bridge-open");
     expect(received).toEqual([{ source: NS_SOURCE, type: "ns-bridge-open", v: 1, session: expect.stringMatching(/.{16,}/) }]);
@@ -116,6 +130,11 @@ describe("capture_isolated bridge (real client)", () => {
     expect(document.documentElement.getAttribute("data-navsentinel-bridge-ready")).toBe("1");
     expect(received.every((message) => message.session === session)).toBe(true);
     expect(received.filter((message) => message.type === "ns-bridge-open")).toHaveLength(1);
+
+    channel.port1.postMessage({
+      source: NS_SOURCE, type: "ns-nav-blocked", v: 1, session, id: "early", kind: "window_open", url: "https://example.test/",
+    });
+    await waitFor(() => received.some((m) => m.type === "ns-allow-action" && m.id === "early"), "Off approves the held popup");
   });
 });
 
@@ -125,7 +144,7 @@ describe("capture_isolated without a MAIN guard", () => {
     document.documentElement.removeAttribute("data-navsentinel-bridge-ready");
     globalThis.nsMainPort = undefined;
     await import("../extension/src/content/capture_isolated");
-    expect(warn.mock.calls.flat().join(" ")).toContain("MAIN world guard is missing");
+    await waitFor(() => warn.mock.calls.flat().join(" ").includes("MAIN world guard is missing"), "the warning");
     expect(posted).not.toHaveBeenCalled();
     expect(document.documentElement.hasAttribute("data-navsentinel-bridge-ready")).toBe(false);
   });

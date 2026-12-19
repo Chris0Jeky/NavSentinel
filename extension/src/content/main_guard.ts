@@ -623,6 +623,11 @@ const nativeClickModifiers = [
   capturedGetter<unknown>(mousePrototype, "button", () => 0),
 ];
 const nativeClick = HTMLElement.prototype.click;
+const nativeNodeType = capturedGetter<number>(nodePrototype, "nodeType", () => 0);
+const nativeParentNode = capturedGetter<Node | null>(nodePrototype, "parentNode", () => null);
+const nativeLocalName = capturedGetter<string>(Element.prototype, "localName", () => "");
+const nativeAssignedSlot = capturedGetter<Node | null>(Element.prototype, "assignedSlot", () => null);
+const nativeShadowHost = capturedGetter<Node | null>(ShadowRoot.prototype, "host", () => null);
 const nativeTextContent = capturedGetter<string | null>(nodePrototype, "textContent", () => "");
 const nativeFormRequestSubmit = formPrototype.requestSubmit as typeof formPrototype.requestSubmit | undefined;
 const NativeFormData = FormData;
@@ -853,7 +858,8 @@ function isFormSelfTarget(formTarget: string): boolean {
   const t = natives.lower(formTarget);
   if (t === "_self") return true;
   if (t === "_top" || t === "_parent" || t === "_blank") return false;
-  return formTarget === window.name;
+  // Through the getter: a page can put its own `name` on the window.
+  return formTarget === (nativeWindowNameGetter ? nativeApply(nativeWindowNameGetter, window, []) : window.name);
 }
 
 interface DirectChildFormTarget {
@@ -925,11 +931,10 @@ function readLegacyFormTarget(form: Element): string {
 }
 
 /** Resolve the effective target to the exact direct-child WindowProxy, if any. */
-function resolveDirectChildFormTarget(form: HTMLFormElement): DirectChildFormTarget | null {
+function resolveDirectChildFormTarget(form: HTMLFormElement, name = readLegacyFormTarget(form)): DirectChildFormTarget | null {
   try {
     const view = childNavigableView();
     if (!view) return null;
-    const name = readLegacyFormTarget(form);
     const child = resolveChildNavigable(name, view);
     return child === null ? null : { name, child };
   } catch {
@@ -1278,7 +1283,8 @@ function opensWindow(target: string): boolean {
 function formOpensWindow(form: HTMLFormElement, submitter?: HTMLElement | null): boolean {
   try {
     const own = submitter ? readCapturedAttribute(submitter, "formtarget", nativeGetAttribute) : null;
-    return opensWindow(own ?? readLegacyFormTarget(form)) && resolveDirectChildFormTarget(form) === null;
+    const target = own ?? readLegacyFormTarget(form);
+    return opensWindow(target) && resolveDirectChildFormTarget(form, target) === null;
   } catch {
     return true;
   }
@@ -1366,17 +1372,30 @@ function patchOpen(): void {
   // nothing but a way for pages to recognise the extension.
 }
 
+/** The link a click on this node follows, also through slots and open shadow roots. */
+function linkAround(node: unknown): Element | null {
+  for (let at = node; at;) {
+    const type = nativeApply(nativeNodeType, at, []);
+    if (type === 1) {
+      const name = nativeApply(nativeLocalName, at, []);
+      if (name === "a" || name === "area") return at as Element;
+    }
+    at = (type === 1 && nativeApply(nativeAssignedSlot, at, [])) || nativeApply(nativeParentNode, at, []) ||
+      (type === 11 && nativeApply(nativeShadowHost, at, []));
+  }
+  return null;
+}
+
 /**
- * A click sent to a link that is not in the document never reaches a window
- * listener, so the isolated world cannot judge it, yet the browser still
- * follows the link. Hold the ones that would open a window to the window.open()
- * policy. Same-tab links and real downloads keep working untouched.
+ * Hold a scripted click on a link that would open a window to the window.open()
+ * policy. The isolated world judges only plain clicks on `_blank` links in the
+ * document, and only once it has loaded. Outside the document no listener sees
+ * the click at all. Same-tab links and real downloads keep working untouched.
  */
-function holdDetachedLink(node: EventTarget, event?: Event): boolean {
+function holdScriptedLink(node: EventTarget, event?: Event): boolean {
   if (popupGuardOff()) return false;
   try {
-    if (!nativeNodeIsConnectedGetter || nativeApply(nativeNodeIsConnectedGetter, node as Node, [])) return false;
-    const link = readCapturedClosest(node as Element, "a, area", nativeClosest);
+    const link = linkAround(node);
     if (!link) return false;
     const read = (name: string) => readCapturedAttribute(link, name, nativeGetAttribute);
     const url = resolveAgainstBase(read("href") ?? read("xlink:href") ?? "");
@@ -1390,7 +1409,10 @@ function holdDetachedLink(node: EventTarget, event?: Event): boolean {
         try { modified ||= !!nativeApply(nativeClickModifiers[index]!, event, []); } catch { /* not a MouseEvent */ }
       }
     }
-    if (!modified && !opensWindow(readLegacyFormTarget(link))) return false;
+    const target = readLegacyFormTarget(link);
+    if (!modified && !opensWindow(target)) return false;
+    if (!modified && modeKnown && natives.lower(target) === "_blank" && nativeNodeIsConnectedGetter &&
+        nativeApply(nativeNodeIsConnectedGetter, node as Node, [])) return false;
 
     const allowed = consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, "_blank");
     if (allowed) {
@@ -1415,9 +1437,9 @@ function holdDetachedLink(node: EventTarget, event?: Event): boolean {
   }
 }
 
-function patchDetachedLinks(): void {
+function patchScriptedLinks(): void {
   softPatchProto(HTMLElement.prototype, "click", function (this: HTMLElement): void {
-    if (!holdDetachedLink(this)) nativeApply(nativeClick, this, []);
+    if (!holdScriptedLink(this)) nativeApply(nativeClick, this, []);
   });
   softPatchProto(EventTarget.prototype, "dispatchEvent", function (this: EventTarget, event: Event): boolean {
     let isClick = false;
@@ -1427,7 +1449,7 @@ function patchDetachedLinks(): void {
     } catch {
       // Not an Event: the native call throws its own TypeError.
     }
-    if (isClick && holdDetachedLink(this, event)) return true;
+    if (isClick && holdScriptedLink(this, event)) return true;
     // eslint-disable-next-line prefer-rest-params -- Forward the supplied argument count untouched.
     return nativeApply(nativeDispatchEvent, this, arguments as unknown as [Event]);
   });
@@ -1552,6 +1574,8 @@ onPage(
     // Before the class check: a page can replace window.MouseEvent.
     if (event.isTrusted) {
       lastGestureTs = nowMs();
+      // Later the isolated world's grant starts each click's count.
+      if (!modeKnown) openCount = 0;
       // Inside a web component event.target is the component, not its button.
       clickedControl = classifyClickedControl(nativeApply(nativeComposedPath, event, [])[0] ?? null);
     }
@@ -1559,7 +1583,7 @@ onPage(
     maybeArmPopupIntent(event);
     maybeArmPopupIntent(event, { keyboardOnly: true });
 
-    if (mode !== "off" && event.isTrusted) {
+    if (!popupGuardOff() && event.isTrusted) {
       const shadowAnchor = findSuspiciousShadowAnchor(event);
       if (shadowAnchor) {
         event.preventDefault();
@@ -2100,7 +2124,7 @@ patchOpenerLocation();
 patchOpen();
 // No patchLocation(): see LOCATION_INTERCEPTION_BOUNDARY (#458).
 patchForms();
-patchDetachedLinks();
+patchScriptedLinks();
 patchClipboard();
 patchHistory();
 postToIsolated("ns-main-guard-ready");

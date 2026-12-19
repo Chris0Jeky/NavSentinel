@@ -9,6 +9,9 @@
  * - form-blank: any click let form.submit() open a window (regression from #864).
  * - detached-*: a click on a link outside the document reaches no listener.
  *   The hidden-ctrl and middle-click variants cover the same hole.
+ * - attached-*: the isolated world judges only plain clicks on `_blank` links.
+ * - submitter-blank, fake-window-name: a form popup passed off as a frame or
+ *   as this window.
  * - play-other-site: a click on a visible Play button paid for any one popup;
  *   component-play is the same button inside a web component.
  *
@@ -72,11 +75,17 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["detached-blank-click", "#text", 0],
       ["detached-hidden-ctrl", "#text", 0],
       ["detached-middle-click", "#text", 0],
+      ["attached-middle-click", "#text", 0],
+      ["attached-late-ctrl", "#text", 0],
+      ["attached-named", "#text", 0],
+      ["submitter-blank", "#text", 0],
+      ["fake-window-name", "#text", 0],
       ["play-other-site", "#play", 0],
       ["component-play", "#component-play", 0],
       ["play-own-site", "#play", 1],
       ["report-other-site", "#report", 1],
       ["report-detached", "#report", 1],
+      ["report-attached", "#report", 1],
       ["report-form", "#report", 1],
     ];
     for (const [mode, selector, popups] of cases) {
@@ -129,6 +138,7 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       expect(await popupsAfter(context, page, () => page.click("#play")), "Play opens nothing").toBe(0);
       expect(await page.evaluate(() => document.body.dataset.ran), "the trick ran").toBe("1");
       expect(await popupsAfter(context, page, () => page.click("#report")), "an ordinary button still opens").toBe(1);
+      expect(await popupsAfter(context, page, () => page.click("#report")), "and opens again").toBe(1);
       await page.close();
     });
 

@@ -34,6 +34,7 @@ function realm() {
     globalThis.MessagePort = MessagePort; globalThis.MessageEvent = MessageEvent;
     globalThis.Event = Event; globalThis.EventTarget = EventTarget;
     globalThis.window = { name: 'child' };
+    const nativeWindowNameGetter = null;
     globalThis.location = { href: 'https://fixture.test/page', origin: 'https://fixture.test', hostname: 'fixture.test' };
     globalThis.documentBaseUrl = () => 'https://fixture.test/base/';
     globalThis.bridgePort = new MessagePort(); globalThis.bridgeSession = 'test-session';

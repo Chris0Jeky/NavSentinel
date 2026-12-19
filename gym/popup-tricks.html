@@ -32,6 +32,8 @@
   <button id="report" type="button">Open report</button>
   <div id="player"></div>
   <form id="hidden-form" target="_blank" method="get"></form>
+  <iframe name="player-frame" width="1" height="1"></iframe>
+  <form id="framed-form" target="player-frame" method="get"><button formtarget="_blank" hidden></button></form>
   <script>
     (() => {
       const link = (href, target) => {
@@ -40,6 +42,7 @@
         if (target) anchor.target = target;
         return anchor;
       };
+      const inPage = (anchor) => { anchor.textContent = "x"; document.body.append(anchor); return anchor; };
       const tricks = {
         "form-blank": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
         "detached-ctrl-click": () => { link(ad).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); },
@@ -52,6 +55,26 @@
         "detached-middle-click": () => {
           link(ad).dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 }));
         },
+        "attached-middle-click": () => {
+          inPage(link(ad)).dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+        },
+        // Later than the click, so its timing looks harmless.
+        "attached-late-ctrl": () => {
+          setTimeout(() => inPage(link(ad)).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })), 300);
+        },
+        "attached-named": () => { inPage(link(ad, "ad1")).click(); },
+        "submitter-blank": () => {
+          const form = document.getElementById("framed-form");
+          form.action = ad;
+          form.requestSubmit(form.elements[0]);
+        },
+        "fake-window-name": () => {
+          Object.defineProperty(window, "name", { value: "ad" });
+          const form = document.getElementById("hidden-form");
+          form.target = "ad";
+          form.action = ad;
+          form.submit();
+        },
         "play-other-site": () => { window.open(ad); },
         "component-play": () => { window.open(ad); },
         // Ordinary pages that must keep working.
@@ -59,6 +82,7 @@
         "report-other-site": () => { window.open(ad); },
         "report-detached": () => { link(ad, "_blank").click(); },
         "report-form": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
+        "report-attached": () => { inPage(link(own, "report")).click(); },
         "detached-same-tab": () => { link(own).click(); },
       };
       const player = document.getElementById("player").attachShadow({ mode: "open" });

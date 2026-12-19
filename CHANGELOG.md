@@ -14,10 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Popups are held from the first moment. The guard used to stay off until the settings arrived, which took more than ten seconds on a busy PC.
   - A copy made by a page before the settings arrive is reported too, so an early fake CAPTCHA is no longer missed.
   - A form that opens a new window needs a click on a visible, named control. Since #864 any click on the page was enough.
-  - Clicks that a page sends to a link outside the document follow the popup rules, middle clicks included.
-  - A page that rewrites its own document with `document.open()` stays covered.
+  - Clicks that a page sends to a link follow the popup rules when they would open a window: links outside the document, middle and Ctrl clicks, and named windows.
+  - A form cannot pass a new window off as one of the page's own frames, or as the page itself.
+  - A page that rewrites its own document with `document.open()` stays covered, and its ordinary buttons keep working.
   - A click on Play, Close, Skip and similar in-page controls lets a page open only its own site. Other visible, named buttons still allow one popup.
-  - Known limit: a page can still take an unguarded `window.open` from a frame that is loading, because Chrome runs no extension script there yet.
+  - Known limit: a page can still take an unguarded `window.open` from a frame that is loading, because Chrome runs no extension script there yet. It can also change a same-tab link into a new-tab one inside its own click handler.
 - **Pages can recognise Heedline less easily.** The guard leaves no named globals, its functions still read as native code, and its errors no longer show the extension's id.
 - **Script-submitted sign-in forms work in the top frame.** A page that submits its own declared form synchronously or in a microtask from its handler for a trusted click is no longer blocked. This covers Stack Overflow "Log in with Google" (jQuery `.trigger("submit")`), validation libraries, and `<a href=# onclick=form.submit()>`. The same submit one task later always passed (#864, #895).
   - In a child frame, a same-task submit stays gated: a page handler could rewrite the declared action before NavSentinel reads it.

@@ -87,6 +87,7 @@ import {
   handlePushStateBridgeMessage,
   isPushStateAbuseActive,
 } from "./pushstate_guard";
+import { addPersistentListener } from "./persistent_listener";
 import { correlatesShadowGuardPrompt } from "./shadow_guard_correlation";
 import type { CSPAnalysis } from "./csp_analyzer";
 import { getDomainRisk, recordNavigation } from "../shared/domain_profile";
@@ -282,13 +283,14 @@ function isTopFrame(): boolean {
 }
 
 async function initSettings() {
-  ensureBridge();
   try {
     settings = await getNavSettings();
     allowlist = await getAllowlist();
   } catch (err) {
     console.warn("[NavSentinel] Failed to load settings, using defaults", err);
   }
+  // Not before: popups held while this page loaded are judged on arrival.
+  ensureBridge();
   try {
     adaptiveAdjustment = await getEffectiveThresholdAdjustment(siteKeyFromLocation());
   } catch (err) {
@@ -402,7 +404,6 @@ function postToMain(type: string, payload?: Record<string, unknown>): void {
       payload !== undefined ? { type, payload } : { type },
       PRIORITY_BRIDGE_TYPES.has(type)
     );
-    ensureBridge();
     return;
   }
   sendBridgeMessageToMain({ source: NS_SOURCE, type, v: PROTOCOL_VERSION, ...(payload ?? {}) });
@@ -1790,7 +1791,8 @@ if (chrome?.runtime?.sendMessage && isTopFrame()) {
   }
 }
 
-window.addEventListener(
+addPersistentListener(
+  window,
   "pointerdown",
   (e) => {
     if (!(e instanceof PointerEvent)) return;
@@ -1821,11 +1823,11 @@ window.addEventListener(
       reasonCodes: []
     });
     setActiveToken(token);
-  },
-  true
+  }
 );
 
-window.addEventListener(
+addPersistentListener(
+  window,
   "click",
   (e) => {
     if (!(e instanceof MouseEvent)) return;
@@ -2311,6 +2313,5 @@ window.addEventListener(
         }
       })();
     }
-  },
-  true
+  }
 );
