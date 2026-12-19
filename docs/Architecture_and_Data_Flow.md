@@ -63,7 +63,8 @@ This is the main user-facing navigation decision surface.
 
 `extension/src/content/main_guard.ts` runs in the page's main world so it can patch browser-facing primitives that isolated-world code cannot safely override:
 
-- `window.open` and `Window.prototype.open`
+- `window.open`
+- `HTMLElement.prototype.click` and `EventTarget.prototype.dispatchEvent` (only clicks on links outside the document that would open a window)
 - `HTMLFormElement.prototype.submit`
 - `HTMLFormElement.prototype.requestSubmit`
 - `History.prototype.pushState` / `History.prototype.replaceState` (observational only)

@@ -230,15 +230,15 @@ test("a page can wrap and invoke guarded form / location / open methods @regress
       locationReplace:
         Object.getOwnPropertyDescriptor(Location.prototype, "replace")?.enumerable,
     }));
-    // The four real prototype slots keep the enumerability Chromium shipped.
-    // The Location entries are `true` because NOTHING but the page's own plain
+    // The real slots keep the enumerability Chromium shipped.
+    // The Location and Window.prototype entries are `true` because NOTHING but the page's own plain
     // assignment created them (#458): NavSentinel no longer defines a
     // Location.prototype slot, so the fixture's `Location.prototype.assign = fn`
     // creates a fresh enumerable data property. A `false` here would mean an
     // extension-installed slot came back.
     expect(descriptors, "wrappers must preserve existing native descriptor visibility").toEqual({
       windowOpen: true,
-      windowProtoOpen: false,
+      windowProtoOpen: true,
       formSubmit: true,
       formRequestSubmit: true,
       locationAssign: true,

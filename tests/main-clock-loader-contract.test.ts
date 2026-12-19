@@ -3,36 +3,52 @@ import { describe, expect, it } from "vitest";
 import {
   assertEarlyMainClock,
   EARLY_MAIN_CLOCK,
-  installEarlyMainClockText,
+  composeMainGuardScript,
+  MAIN_GUARD_ONCE,
 } from "../scripts/content-loader-contract.mjs";
 
-// The shape CRXJS emits for the MAIN-world guard loader.
-const GENERATED = "(function(){'use strict';(async()=>{await import(chrome.runtime.getURL(\"assets/main_guard.js\"))})().catch(console.error)})();\n";
+// A stand-in for the guard bundle that the build wraps into one script.
+const BUNDLE = "(function(){window.guardRan=(window.guardRan||0)+1;})();";
 
 describe("MAIN-world early clock capture (#877, #942)", () => {
-  it("installs the capture directly after 'use strict' and before the async import", () => {
-    const loader = installEarlyMainClockText(GENERATED);
+  it("installs the capture directly after 'use strict' and before the guard", () => {
+    const loader = composeMainGuardScript(BUNDLE);
     const capture = loader.indexOf(EARLY_MAIN_CLOCK);
     expect(capture).toBeGreaterThan(loader.indexOf("'use strict';"));
-    expect(capture).toBeLessThan(loader.indexOf("await import("));
+    expect(capture).toBeLessThan(loader.indexOf(BUNDLE));
     expect(() => assertEarlyMainClock(loader)).not.toThrow();
   });
 
-  it("refuses a loader whose shape changed", () => {
-    expect(() => installEarlyMainClockText(GENERATED.replace("'use strict';", ""))).toThrow(/shape changed/);
-    expect(() => installEarlyMainClockText(GENERATED.replace("await import(", "import("))).toThrow(/shape changed/);
-    expect(() => installEarlyMainClockText(`'use strict';${GENERATED}`)).toThrow(/shape changed/);
+  // #1219: an async import lets inline page script run before the guard.
+  it("refuses a bundle that is empty or still loads something", () => {
+    expect(() => composeMainGuardScript(" ")).toThrow(/self-contained/);
+    expect(() => composeMainGuardScript('void 0;import("./guard.js");')).toThrow(/self-contained/);
+    expect(() => composeMainGuardScript('import"./guard.js";void 0;')).toThrow(/self-contained/);
+  });
+
+  it("runs the guard once per realm and leaves no early capture on the page's window", () => {
+    const context = vm.createContext({});
+    vm.runInContext("globalThis.window=globalThis;", context);
+    const script = composeMainGuardScript(BUNDLE);
+    vm.runInContext(script, context);
+    vm.runInContext(script, context);
+    expect(vm.runInContext("guardRan", context)).toBe(1);
+    expect(vm.runInContext("Object.getOwnPropertyNames(window).filter((name) => /sentinel/i.test(name)).length", context)).toBe(0);
+  });
+
+  it("names no extension file in stack traces", () => {
+    expect(composeMainGuardScript(BUNDLE).trimEnd().endsWith("//# sourceURL=<anonymous>")).toBe(true);
   });
 
   it("rejects a capture that is missing, duplicated, detached from 'use strict', or after the import", () => {
-    expect(() => assertEarlyMainClock(GENERATED)).toThrow(/missing early clock capture/);
-    const installed = installEarlyMainClockText(GENERATED);
+    expect(() => assertEarlyMainClock(BUNDLE)).toThrow(/missing early clock capture/);
+    const installed = composeMainGuardScript(BUNDLE);
     expect(() => assertEarlyMainClock(installed.replace(EARLY_MAIN_CLOCK, `${EARLY_MAIN_CLOCK}${EARLY_MAIN_CLOCK}`))).toThrow(/more than one/);
     expect(() => assertEarlyMainClock(installed.replace(EARLY_MAIN_CLOCK, `void 0;${EARLY_MAIN_CLOCK}`))).toThrow(/directly follow/);
-    // A future emitter that moves the import ahead of the capture must fail the build.
-    const importFirst = `(function(){'use strict';${EARLY_MAIN_CLOCK}})();(async()=>{})();`.replace("'use strict';", "'use strict';");
-    const moved = `(async()=>{await import("x")})();${importFirst}`;
-    expect(() => assertEarlyMainClock(moved)).toThrow();
+    // Any import() in the final script reopens the gap, wherever it stands.
+    expect(() => assertEarlyMainClock(`${installed}import("x");`)).toThrow(/asynchronously/);
+    expect(() => assertEarlyMainClock(installed)).not.toThrow();
+    expect(installed.split(MAIN_GUARD_ONCE).length).toBe(2);
   });
 
   it("does not throw when the loader is evaluated twice in the same realm, and keeps the first clock", () => {

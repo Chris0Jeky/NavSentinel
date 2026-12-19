@@ -23,6 +23,8 @@ import {
   endSameTaskRedirect,
   enforceMapSizeCap,
   exhaustRedirectAllowance,
+  isInPageLabel,
+  looksSameSite,
   matchesAnchorOpenIntent,
   pruneTimestampWindow,
   resolveChildNavigable,
@@ -133,9 +135,6 @@ function flushPendingOutbound(): void {
   // Surface any drop through the (now-verified) bridge so the isolated side can
   // record it in the trusted event log — not silently discarded in production.
   if (dropped > 0) {
-    if (debug) {
-      console.debug(`[NavSentinel] dropped ${dropped} pre-verification bridge message(s) on overflow`);
-    }
     postToIsolated("ns-bridge-overflow", { dropped });
   }
 }
@@ -171,6 +170,12 @@ function failBridgeHandshake(): void {
 }
 
 let mode: "off" | "smart" | "strict" = "off";
+// The mode arrives from the isolated world, which loads asynchronously and took
+// more than ten seconds on a busy PC. Until then popups are held as in Smart
+// mode, with no time limit: a page used to open its ad in that gap. If the mode
+// turns out to be Off, the isolated world approves the held popups. Same-tab
+// form posts are not held here, because sign-in pages submit one while loading.
+let modeKnown = false;
 let debug = false;
 
 function syncJsBehaviorMonitor(): void {
@@ -198,6 +203,10 @@ const redirectAllowance = createRedirectAllowance();
 let sameTaskRedirectTimer = 0;
 let popupIntentArmed = false;
 let popupIntentClearTimer = 0;
+// What the latest trusted click landed on, for new-window authority: nothing
+// that asks for one (page background, text), an in-page control such as Play
+// or Close, or another visible, named control.
+let clickedControl: "none" | "in-page" | "control" = "none";
 let anchorOpenIntent: AnchorOpenIntent | null = null;
 let anchorOpenIntentEvent: MouseEvent | null = null;
 
@@ -268,6 +277,14 @@ function markAllowance(params: {
 
 function isOff(): boolean {
   return mode === "off";
+}
+
+function popupGuardOff(): boolean {
+  return modeKnown && mode === "off";
+}
+
+function isSmart(): boolean {
+  return mode === "smart" || (mode === "off" && !popupGuardOff());
 }
 
 function setAllowOnce(url?: string): void {
@@ -354,6 +371,40 @@ function hasMeaningfulName(el: Element): boolean {
   );
 }
 
+/** Classify the control under a trusted click; see clickedControl. */
+function classifyClickedControl(target: EventTarget | null): typeof clickedControl {
+  try {
+    const el = findPopupIntentSource(target) ??
+      readCapturedClosest(target as Element, "a, [role='button']", nativeClosest);
+    if (!el || !isSafePopupIntentSource(el)) return "none";
+    const labels = [
+      readCapturedAttribute(el, "aria-label", nativeGetAttribute),
+      readCapturedAttribute(el, "title", nativeGetAttribute),
+      readCapturedAttribute(el, "value", nativeGetAttribute),
+      textLength(el) <= 32 ? nativeApply(nativeTextContent, el, []) : "",
+    ];
+    for (let index = 0; index < labels.length; index++) {
+      if (isInPageLabel(natives.trim(labels[index] ?? ""), natives)) return "in-page";
+    }
+    return "control";
+  } catch {
+    return "none";
+  }
+}
+
+/**
+ * Whether the clicked control may open a window on this URL. Play and Close act
+ * on the page, so they earn only their own site: ad scripts ride exactly those
+ * clicks, because a visible button used to allow any one popup.
+ */
+function controlMayOpen(url: string | undefined): boolean {
+  if (clickedControl !== "in-page") return clickedControl === "control";
+  const resolved = url ? resolveAgainstBase(url) : null;
+  if (resolved === null) return false;
+  const host = natives.split(natives.split(natives.url(resolved).origin, "//")[1] ?? "", ":")[0]!;
+  return looksSameSite(host, location.hostname, natives);
+}
+
 function looksLikePopupOpen(target?: string, features?: string): boolean {
   const normalizedTarget = natives.lower(natives.trim(target ?? ""));
   const normalizedFeatures = natives.lower(features ?? "");
@@ -396,9 +447,9 @@ function consumeOpenAllowance(url?: string | URL): "allow_once" | "allowed" | "n
   return "none";
 }
 
-function consumePopupIntentAllowance(target?: string, features?: string): boolean {
-  if (mode !== "smart") return false;
-  if (!popupIntentArmed) return false;
+function consumePopupIntentAllowance(url?: string, target?: string, features?: string): boolean {
+  if (!isSmart()) return false;
+  if (!popupIntentArmed || !controlMayOpen(url)) return false;
   if (!looksLikePopupOpen(target, features)) return false;
   if (openCount >= MAX_OPENS_PER_GESTURE) return false;
 
@@ -425,7 +476,7 @@ function consumePopupIntentAllowance(target?: string, features?: string): boolea
 // (composedPath, instanceof) remain page-overridable (#896), but none of them
 // can buy a second tab.
 function consumeAnchorOpenIntent(url: string | undefined, target: string | undefined): boolean {
-  if (mode !== "smart") return false;
+  if (!isSmart()) return false;
   if (openCount >= MAX_OPENS_PER_GESTURE) return false;
   const event = anchorOpenIntentEvent;
   // Resolve first: the match then compares absolute URLs, and an unresolvable
@@ -467,7 +518,7 @@ function maybeArmPopupIntent(
   event: MouseEvent | PointerEvent,
   options?: { keyboardOnly?: boolean }
 ): void {
-  if (mode !== "smart" || !event.isTrusted) return;
+  if (!isSmart() || !event.isTrusted) return;
   if (options?.keyboardOnly) {
     if (!(event instanceof MouseEvent) || event.detail !== 0) return;
   } else {
@@ -573,7 +624,6 @@ function registerBlockedAction(params: {
 }
 
 const windowPrototype = Window.prototype;
-const nativeProtoOpen = windowPrototype.open;
 const nativeOpen = window.open;
 // Reuse the same captured prototypes throughout native-reader installation.
 const formPrototype = HTMLFormElement.prototype;
@@ -597,6 +647,10 @@ const NativeEvent = Event;
 const nativeEventTimestamp = capturedGetter<number>(eventPrototype, "timeStamp", () => Number.NaN);
 const nativeDefaultPrevented = capturedGetter<boolean>(eventPrototype, "defaultPrevented", () => false);
 const nativePreventDefault = eventPrototype.preventDefault;
+const nativeEventType = capturedGetter<string>(eventPrototype, "type", () => "");
+const nativeDispatchEvent = EventTarget.prototype.dispatchEvent;
+const nativeClick = HTMLElement.prototype.click;
+const nativeTextContent = capturedGetter<string | null>(nodePrototype, "textContent", () => "");
 const nativeFormRequestSubmit = formPrototype.requestSubmit as typeof formPrototype.requestSubmit | undefined;
 const NativeFormData = FormData;
 const formDataPrototype = FormData.prototype;
@@ -721,6 +775,24 @@ function resolveAgainstBase(url: string): string | null {
   }
 }
 
+type AnyFunction = (...args: never[]) => unknown;
+
+/**
+ * Wrap the native in a Proxy that calls our handler. Pages test a function's
+ * text for "[native code]" and turn on evasions, or lock the visitor out, when
+ * a blocker replaced it; the proxy keeps that text, the name and the length.
+ * The trap object has no prototype, so a page that defines Object.prototype.get
+ * cannot add traps of its own.
+ */
+function nativeLooking(owner: object, prop: string, handler: AnyFunction): AnyFunction {
+  const native = (owner as Record<string, unknown>)[prop];
+  if (typeof native !== "function") return handler;
+  return new Proxy(native as AnyFunction, {
+    __proto__: null,
+    apply: (_native: unknown, self: unknown, args: never[]) => nativeApply(handler, self, args),
+  } as ProxyHandler<AnyFunction>);
+}
+
 /**
  * Install a patched method on an object/prototype as a WRITABLE + CONFIGURABLE
  * data property, preserving an existing own property's enumerability. Chromium
@@ -749,13 +821,12 @@ function softPatchProto(
   proto: object,
   prop: string,
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
-  value: Function,
-  label: string
+  value: Function
 ): void {
   try {
     const existing = Object.getOwnPropertyDescriptor(proto, prop);
     Object.defineProperty(proto, prop, {
-      value,
+      value: nativeLooking(proto, prop, value as AnyFunction),
       writable: true,
       configurable: true,
       enumerable: existing?.enumerable ?? false,
@@ -763,13 +834,8 @@ function softPatchProto(
   } catch {
     try {
       (proto as Record<string, unknown>)[prop] = value;
-      if (debug) {
-        console.debug(`[NavSentinel] softPatchProto fallback for ${label}, used assignment`);
-      }
     } catch {
-      if (debug) {
-        console.debug(`[NavSentinel] softPatchProto failed for ${label}`);
-      }
+      // Not configurable here; the page keeps the native.
     }
   }
 }
@@ -791,9 +857,7 @@ function callNativeOpen(
   target?: string,
   features?: string
 ): Window | null {
-  // Named DOM properties can make the prototype capture a non-function.
-  const native = typeof nativeProtoOpen === "function" ? nativeProtoOpen : nativeOpen;
-  return nativeApply(native, thisArg, [url, target, features]);
+  return nativeApply(nativeOpen, thisArg, [url, target, features]);
 }
 
 
@@ -879,7 +943,7 @@ function childNavigableView(): ChildNavigableView | null {
  * closes the #896 prototype-tampering route for this new exemption without
  * claiming to solve that issue's other existing MAIN-world reads.
  */
-function readLegacyFormTarget(form: HTMLFormElement): string {
+function readLegacyFormTarget(form: Element): string {
   const fromForm = nativeApply(nativeElementGetAttribute, form, ["target"]) as string | null;
   if (fromForm !== null) return fromForm;
   const base = nativeApply(nativeDocumentQuerySelector, document, ["base[target]"]) as Element | null;
@@ -1132,8 +1196,8 @@ function patchedOpen(
 
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
-  if (isOff() || (isSubframe() && isSubframeSelfTarget(target)) ||
-      consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(target, features)) {
+  if (popupGuardOff() || (isSubframe() && isSubframeSelfTarget(target)) ||
+      consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
     notifyAllowedTarget(url);
     recordWindowOpen();
@@ -1233,6 +1297,20 @@ function resolveFormAction(form: HTMLFormElement, submitter?: HTMLElement | null
  * Chromium moved these members off the instance.
  */
 
+function opensWindow(target: string): boolean {
+  const name = natives.lower(target);
+  return !isFormSelfTarget(target) && name !== "_top" && name !== "_parent";
+}
+
+function formOpensWindow(form: HTMLFormElement, submitter?: HTMLElement | null): boolean {
+  try {
+    const own = submitter ? readCapturedAttribute(submitter, "formtarget", nativeGetAttribute) : null;
+    return opensWindow(own ?? readLegacyFormTarget(form)) && resolveDirectChildFormTarget(form) === null;
+  } catch {
+    return true;
+  }
+}
+
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
 function dispatchFormSubmit(
   form: HTMLFormElement,
@@ -1251,7 +1329,8 @@ function dispatchFormSubmit(
     if (notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
     invokeNative();
   };
-  if (isOff()) {
+  const opensPopup = !popupGuardOff() && formOpensWindow(form, submitter);
+  if (isOff() && !opensPopup) {
     allow();
     return;
   }
@@ -1268,7 +1347,10 @@ function dispatchFormSubmit(
   }
   const capturedFormTarget = readCapturedFormTarget(form, nativeFormTargetGetter);
   const childSelf = isSubframe() && capturedFormTarget !== null && isFormSelfTarget(capturedFormTarget);
+  // A click anywhere may resubmit a page's own form, but a form that opens a
+  // window is a popup: it needs a click on a control, like window.open().
   if (childReplay.status === "not-child" &&
+      (!opensPopup || controlMayOpen(actionUrl)) &&
       (childSelf || consumeRedirectAllowance(actionUrl) !== "none")) {
     // A child self-submit authorizes only that child, never a later top-tab navigation.
     allow(!childSelf);
@@ -1292,12 +1374,12 @@ function patchForms(): void {
     dispatchFormSubmit(this, false);
   };
   // Keep the writable/configurable wrapper and native argument signatures (#349).
-  softPatchProto(formPrototype, "submit", patchedFormSubmit, "HTMLFormElement.prototype.submit");
+  softPatchProto(formPrototype, "submit", patchedFormSubmit);
   if (nativeFormRequestSubmit) {
     const patchedFormRequestSubmit = function (this: HTMLFormElement, submitter?: HTMLElement | null): void {
       dispatchFormSubmit(this, true, submitter);
     };
-    softPatchProto(formPrototype, "requestSubmit", patchedFormRequestSubmit, "HTMLFormElement.prototype.requestSubmit");
+    softPatchProto(formPrototype, "requestSubmit", patchedFormRequestSubmit);
   }
 }
 
@@ -1305,19 +1387,71 @@ function patchOpen(): void {
   // Writable+configurable (#349): a frozen window.open threw when a page wrapped it
   // (analytics commonly do `window.open = wrapper`). The popup gate is the
   // gesture/allowance check inside patchedOpen, not the descriptor.
-  softPatchProto(window, "open", patchedOpen, "window.open");
+  softPatchProto(window, "open", patchedOpen);
 
-  if (Window.prototype.open !== patchedOpen) {
-    const protoWrapper = function (
-      this: Window,
-      url?: string | URL,
-      target?: string,
-      features?: string
-    ): Window | null {
-      return nativeApply(patchedOpen, this, [url, target, features]);
-    };
-    softPatchProto(Window.prototype, "open", protoWrapper, "Window.prototype.open");
+  // Only the window itself has `open` in Chrome. A prototype copy would add
+  // nothing but a way for pages to recognise the extension.
+}
+
+/**
+ * A click sent to a link that is not in the document never reaches a window
+ * listener, so the isolated world cannot judge it, yet the browser still
+ * follows the link. Hold the ones that would open a window to the window.open()
+ * policy. Same-tab links and real downloads keep working untouched.
+ */
+function holdDetachedLink(node: EventTarget, event?: Event): boolean {
+  if (popupGuardOff()) return false;
+  try {
+    if (!nativeNodeIsConnectedGetter || nativeApply(nativeNodeIsConnectedGetter, node as Node, [])) return false;
+    const link = readCapturedClosest(node as Element, "a, area", nativeClosest);
+    if (!link) return false;
+    const read = (name: string) => readCapturedAttribute(link, name, nativeGetAttribute);
+    const url = resolveAgainstBase(read("href") ?? read("xlink:href") ?? "");
+    if (url === null || !natives.test(/^(?:https?|blob):/, url)) return false;
+    // `download` is honoured only for blob: and same-origin links.
+    if (read("download") !== null && natives.url(url).origin === location.origin) return false;
+    const click = event as MouseEvent | undefined;
+    const modified = !!click && (click.ctrlKey || click.metaKey || click.shiftKey || click.button === 1);
+    if (!modified && !opensWindow(readLegacyFormTarget(link))) return false;
+
+    const allowed = consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, "_blank");
+    if (allowed) {
+      postAllowed("window_open", url, "_blank");
+      notifyAllowedTarget(url);
+      recordWindowOpen();
+      return false;
+    }
+    registerBlockedAction({
+      kind: "window_open",
+      url,
+      target: "_blank",
+      action: () => {
+        recordWindowOpen();
+        callNativeOpen(window, url, "_blank");
+      },
+    });
+    return true;
+  } catch {
+    // Not a node, or not an element: the native call handles it.
+    return false;
   }
+}
+
+function patchDetachedLinks(): void {
+  softPatchProto(HTMLElement.prototype, "click", function (this: HTMLElement): void {
+    if (!holdDetachedLink(this)) nativeApply(nativeClick, this, []);
+  });
+  softPatchProto(EventTarget.prototype, "dispatchEvent", function (this: EventTarget, event: Event): boolean {
+    let isClick = false;
+    try {
+      isClick = nativeApply(nativeEventType, event, []) === "click";
+    } catch {
+      // Not an Event: the native call throws its own TypeError.
+    }
+    if (isClick && holdDetachedLink(this, event)) return true;
+    // eslint-disable-next-line prefer-rest-params -- Forward the supplied argument count untouched.
+    return nativeApply(nativeDispatchEvent, this, arguments as unknown as [Event]);
+  });
 }
 
 function handleBridgeMessage(message: unknown): void {
@@ -1345,7 +1479,10 @@ function handleBridgeMessage(message: unknown): void {
   }
 
   if (data.type === "ns-config") {
-    if (data.mode) mode = data.mode;
+    if (data.mode) {
+      mode = data.mode;
+      modeKnown = true;
+    }
     if (typeof data.debug === "boolean") debug = data.debug;
     syncJsBehaviorMonitor();
     postToIsolated("ns-config-ack", { mode, debug });
@@ -1375,14 +1512,6 @@ function handleBridgeMessage(message: unknown): void {
         ? { gestureTs: data.gestureTs }
         : {})
     });
-    if (debug) {
-      console.debug("[NavSentinel] allowance", {
-        allowOpen,
-        allowRedirect,
-        openUntil: allowOpenUntil,
-        redirectUntil: redirectAllowance.until
-      });
-    }
     return;
   }
 
@@ -1424,7 +1553,10 @@ window.addEventListener(
   "click",
   (event) => {
     if (!(event instanceof MouseEvent)) return;
-    if (event.isTrusted) lastGestureTs = nowMs();
+    if (event.isTrusted) {
+      lastGestureTs = nowMs();
+      clickedControl = classifyClickedControl(event.target);
+    }
     maybeArmPopupIntent(event);
     maybeArmPopupIntent(event, { keyboardOnly: true });
 
@@ -1469,7 +1601,7 @@ const nativeSetTimeout = window.setTimeout.bind(window);
 document.addEventListener(
   "click",
   (event) => {
-    if (!(event instanceof MouseEvent) || !event.isTrusted || isOff() || isSubframe()) return;
+    if (!(event instanceof MouseEvent) || !event.isTrusted || popupGuardOff() || isSubframe()) return;
     armSameTaskRedirect(redirectAllowance, nowMs(), nativeApply(nativeEventTimestamp, event, []), { restrict: false, target: "" }, REDIRECT_LIMITS, natives);
     if (!sameTaskRedirectTimer) {
       sameTaskRedirectTimer = nativeSetTimeout(() => {
@@ -1495,7 +1627,7 @@ document.addEventListener(
     if (!(event instanceof MouseEvent) || !event.isTrusted) return;
     anchorOpenIntent = null;
     anchorOpenIntentEvent = null;
-    if (mode !== "smart" || event.button !== 0) return;
+    if (!isSmart() || event.button !== 0) return;
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const anchor = findDeclaredNewTabAnchor(event);
     if (!anchor || !isSafePopupIntentSource(anchor)) return;
@@ -1621,8 +1753,8 @@ function patchClipboard(): void {
   }
 
   if (nativeClipboardWriteText) {
-    try {
-      clip.writeText = async function (this: Clipboard, data: string): Promise<void> {
+    {
+      softPatchProto(clip, "writeText", async function (this: Clipboard, data: string): Promise<void> {
         // WebIDL string conversion is observable and may throw. An async
         // wrapper preserves native Promise rejection, including missing args.
         const text = `${data}`;
@@ -1634,22 +1766,14 @@ function patchClipboard(): void {
         const result = await nativeApply(nativeClipboardWriteText!, this, arguments);
         // Failed native writes must not produce a successful-write receipt.
         recordClipboardWrite(len, cmdLike);
-        if (debug) {
-          console.debug("[NavSentinel] clipboard.writeText intercepted", {
-            length: len,
-            looksLikeCommand: cmdLike,
-          });
-        }
         return result;
-      };
-    } catch {
-      // clipboard.writeText may not be configurable in all contexts
+      });
     }
   }
 
   if (nativeClipboardWrite) {
-    try {
-      clip.write = function (this: Clipboard, data: ClipboardItem[]): Promise<void> {
+    {
+      softPatchProto(clip, "write", function (this: Clipboard, data: ClipboardItem[]): Promise<void> {
         // Snapshot the items the browser is about to write: reading the page's
         // array after the write lets it swap in a benign item first (#1166).
         let items: ClipboardItem[] = [];
@@ -1681,14 +1805,9 @@ function patchClipboard(): void {
           if (!inspected) {
             recordClipboardWrite(-1, false);
           }
-          if (debug) {
-            console.debug("[NavSentinel] clipboard.write intercepted");
-          }
           return result;
         });
-      };
-    } catch {
-      // clipboard.write may not be configurable in all contexts
+      });
     }
   }
 }
@@ -1808,7 +1927,7 @@ function patchHistory(): void {
       return result;
     };
     // Observational hooks stay wrappable by strict-mode SPA routers.
-    softPatchProto(History.prototype, method, patchedHistory, `History.prototype.${method}`);
+    softPatchProto(History.prototype, method, patchedHistory);
   }
 }
 
@@ -1836,9 +1955,6 @@ function patchOpenerLocation(): void {
     lastOpenerNavTs = nowMs();
     lastOpenerNavUrl = url;
     postToIsolated("ns-dblclick-opener-nav", { url, ts: lastOpenerNavTs });
-    if (debug) {
-      console.debug("[NavSentinel] opener.location write intercepted", { url });
-    }
     return url;
   }
 
@@ -1961,20 +2077,16 @@ function patchOpenerLocation(): void {
       },
       configurable: false
     });
-  } catch (e) {
+  } catch {
     // Some environments (cross-origin) may prevent redefining window.opener.
     // Fall back gracefully -- the SW child-close correlation still works.
-    if (debug) {
-      console.debug("[NavSentinel] patchOpenerLocation failed, SW fallback active", e);
-    }
   }
 }
 
 // Also intercept document.execCommand("copy") as an evasion vector. Wrapped on
 // Document.prototype for the same reason as the clipboard methods (#1166).
 const nativeExecCommand = document.execCommand;
-try {
-  Document.prototype.execCommand = function (this: Document, command: string): boolean {
+softPatchProto(documentPrototype, "execCommand", function (this: Document, command: string): boolean {
     // Convert once, as the native would, so a stateful command object cannot
     // say "copy" to the browser and something else to this check; and cover
     // "cut". The selection is read first because a cut deletes it (#1166).
@@ -2001,15 +2113,9 @@ try {
         contentLength: selText.length || -1,
         looksLikeCommand: cmdLike,
       });
-      if (debug) {
-        console.debug("[NavSentinel] copy/cut intercepted", selText.length, cmdLike);
-      }
     }
     return result;
-  } as typeof Document.prototype.execCommand;
-} catch {
-  // execCommand may not be configurable
-}
+  });
 
 /**
  * Track double-click timing for DoubleClickjacking correlation.
@@ -2047,6 +2153,7 @@ patchOpenerLocation();
 patchOpen();
 // No patchLocation(): see LOCATION_INTERCEPTION_BOUNDARY (#458).
 patchForms();
+patchDetachedLinks();
 patchClipboard();
 patchHistory();
 postToIsolated("ns-main-guard-ready");

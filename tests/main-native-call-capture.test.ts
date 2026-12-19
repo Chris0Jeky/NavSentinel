@@ -134,11 +134,11 @@ it("fails closed without the early closest invoker instead of trusting the modul
 it("checks that closest capture follows attributes exactly once before the import", () => {
   const closest = loader.EARLY_MAIN_CLOSEST;
   assert.equal(typeof closest, "string");
-  const generated = "(function(){'use strict';(async()=>{await import('guard.js')})()})();";
-  const installed = loader.installEarlyMainClockText(generated);
+  const generated = "(function(){void 0})();";
+  const installed = loader.composeMainGuardScript(generated);
   loader.assertEarlyMainPrelude(installed);
   assert.ok(installed.indexOf(loader.EARLY_MAIN_GET_ATTRIBUTE) < installed.indexOf(closest));
-  assert.ok(installed.indexOf(closest) < installed.indexOf("await import("));
+  assert.ok(installed.indexOf(closest) < installed.indexOf(generated));
   assert.throws(() => loader.assertEarlyMainPrelude(installed.replace(closest, "")), /missing early closest/);
   assert.throws(() => loader.assertEarlyMainPrelude(installed + closest), /more than one early closest/);
   assert.throws(() => loader.assertEarlyMainPrelude(installed.replace(

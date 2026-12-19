@@ -522,3 +522,36 @@ export function resolveFormActionUrl(
     return null;
   }
 }
+
+/**
+ * Labels of controls that act on the page itself (play, close, skip). A click
+ * on one never asks for another site in a new window, so a popup it triggers
+ * to a different site is a hijacked click. Whole-label match only: "Play now on
+ * Example" or "Get it on Google Play" keep ordinary button authority.
+ */
+const IN_PAGE_LABEL =
+  /^\W*(?:(?:play|pause|resume|replay|stop|(?:un)?mute|close|dismiss|skip|cancel|full ?screen|no,? thanks|not now|got it|x)(?: (?:the )?(?:videos?|ads?|movie|episode|this))?|[×✕✖▶])\W*$/i;
+
+export function isInPageLabel(label: string, natives: MainWorldNatives): boolean {
+  return label.length > 0 && label.length <= 32 && natives.test(IN_PAGE_LABEL, label);
+}
+
+/**
+ * Whether two hosts look like one site. The MAIN world cannot carry the
+ * public-suffix list, so a two-letter TLD after a short label (`co.uk`) counts
+ * as one suffix. Both directions of error only decide whether to ask.
+ */
+export function looksSameSite(a: string, b: string, natives: MainWorldNatives): boolean {
+  if (a === b) return true;
+  const left = natives.split(a, ".");
+  const right = natives.split(b, ".");
+  const last = left[left.length - 1]!;
+  if (left.length < 2 || natives.test(/^\d*$/, last)) return false;
+  const second = left[left.length - 2]!;
+  const depth = last.length === 2 && second.length <= 3 ? 3 : 2;
+  if (left.length < depth || right.length < depth) return false;
+  for (let index = 1; index <= depth; index++) {
+    if (left[left.length - index] !== right[right.length - index]) return false;
+  }
+  return true;
+}

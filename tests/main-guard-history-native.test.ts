@@ -43,8 +43,7 @@ function install(options: { reason?: string; debug?: boolean; nativeError?: Erro
     History: ModelHistory,
     nativePushState: native("pushState"),
     nativeReplaceState: native("replaceState"),
-    softPatchProto: (proto: object, method: string, fn: HistoryFn, tag: string) => {
-      if (tag !== `History.prototype.${method}`) throw new Error("Unexpected patch tag");
+    softPatchProto: (proto: object, method: string, fn: HistoryFn) => {
       Object.defineProperty(proto, method, { value: fn, writable: true, configurable: true, enumerable: true });
     },
     checkPushStateSuspicious: (url: unknown, method: Method) => {

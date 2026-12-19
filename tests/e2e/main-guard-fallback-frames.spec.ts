@@ -82,7 +82,8 @@ for (const kind of ["about:blank", "srcdoc", "blob", "same-origin"] as const) {
         { timeout: 15_000 },
       );
       expect(
-        await frame.evaluate(() => Function.prototype.toString.call(HTMLFormElement.prototype.submit).includes("[native code]")),
+        // The wrapper keeps "[native code]" but, as a Proxy, not the function name.
+        await frame.evaluate(() => Function.prototype.toString.call(HTMLFormElement.prototype.submit).includes("submit()")),
         "the child realm's form.submit is main_guard's wrapper",
       ).toBe(false);
 

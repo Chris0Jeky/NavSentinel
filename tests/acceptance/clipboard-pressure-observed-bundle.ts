@@ -150,7 +150,7 @@ export function instrumentClipboardQueue(source: string, artifactId: string): st
   const prelude = `const ${OBSERVER}=(()=>{
     const counts={clipboardEnqueueCalls:0,commandLike:0,other:0};
     let verificationCount=0,queuedAfterVerification=0,drainCount=0,drainsBeforeVerification=0,firstVerification=null,firstDrain=null;
-    Object.defineProperty(globalThis,${JSON.stringify(PRESSURE_OBSERVER_PROPERTY)},{
+    Object.defineProperty(window,${JSON.stringify(PRESSURE_OBSERVER_PROPERTY)},{
       configurable:false,get:()=>({schema:${JSON.stringify(PRESSURE_OBSERVER_SCHEMA)},artifactId:${JSON.stringify(artifactId)},
         verificationCount,queuedAfterVerification,drainCount,drainsBeforeVerification,
         firstVerification:firstVerification&&{...firstVerification},firstDrain:firstDrain&&{...firstDrain}})

@@ -23,10 +23,7 @@ for (const fixture of ["normal", "form", "iframe"] as const) {
     let sinkRequests = 0;
     let releaseModule!: () => void;
     const markupReady = new Promise<void>((resolve) => { releaseModule = resolve; });
-    let releaseMain!: () => void;
-    const configQueued = new Promise<void>((resolve) => { releaseMain = resolve; });
     let delayedModules = 0;
-    let delayedMainModules = 0;
     try {
       context = await chromium.launchPersistentContext(profile, {
         headless: false,
@@ -43,10 +40,6 @@ for (const fixture of ["normal", "form", "iframe"] as const) {
         if (url.pathname.includes("/assets/capture_isolated.ts-") && !url.pathname.includes("loader")) {
           delayedModules++;
           await markupReady;
-          await route.continue();
-        } else if (url.pathname.includes("/assets/main_guard.ts-") && !url.pathname.includes("loader")) {
-          delayedMainModules++;
-          await configQueued;
           await route.continue();
         } else if ((url.protocol === "http:" || url.protocol === "https:") && !allowedOrigins.has(url.origin)) {
           await route.abort("blockedbyclient");
@@ -78,19 +71,13 @@ for (const fixture of ["normal", "form", "iframe"] as const) {
       });
       releaseModule();
       expect(delayedModules, "isolated import is delayed until the initial named markup exists").toBeGreaterThan(0);
-      // Exercise the genuine pre-handshake config queue, rather than relying
-      // on a lucky import/settings race that bypasses the buffer altogether.
-      await page.waitForFunction(() => document.documentElement.getAttribute("data-navsentinel-capture-ready") === "1",
-        undefined, { timeout: 3000 }).catch(() => {});
-      expect(delayedMainModules, "MAIN waits for the isolated config enqueue").toBeGreaterThan(0);
-      releaseMain();
       if (fixture !== "normal") {
         expect(await page.evaluate(() => {
           const named = window as unknown as Record<string, unknown>;
-          // MAIN owns an immutable record; the isolated world must not consult
-          // the separate Window named-property fallback at all.
-          return Object.getOwnPropertyDescriptor(named, "__navsentinelMainNatives")?.writable;
-        })).toBe(false);
+          // MAIN keeps its record private (#1219), so the page sees only its
+          // own element, and the isolated world must not consult it at all.
+          return Object.getOwnPropertyDescriptor(named, "__navsentinelMainNatives");
+        })).toBeUndefined();
       }
       await waitForNavSentinelBridge(page);
       // A ready bridge alone is insufficient: strict-mode blocking proves that
@@ -102,7 +89,6 @@ for (const fixture of ["normal", "form", "iframe"] as const) {
       expect(context.pages().filter((candidate) => candidate.url().includes("/named-sink.html"))).toHaveLength(0);
     } finally {
       releaseModule();
-      releaseMain();
       await context?.close();
       await fence.close();
       if (gym) await gym.close();

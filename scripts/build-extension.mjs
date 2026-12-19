@@ -5,10 +5,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { build } from "vite";
 import {
+  composeMainGuardScript,
   contentAddressedLoaderPath,
   finalizeUiGuardLoader,
-  installEarlyMainClockText,
   uiGuardLoaderTemplate,
 } from "./content-loader-contract.mjs";
 import { compactKnownOptionsHtml } from "./packaged-html.mjs";
@@ -109,7 +110,12 @@ function installEarlyUiFence() {
   return revision;
 }
 
-function installEarlyMainClock() {
+/**
+ * Replace CRXJS's async MAIN-world loader with one synchronous script (#1219)
+ * and drop the guard chunk from web_accessible_resources, where pages could
+ * fetch it and so recognise the extension.
+ */
+async function installSynchronousMainGuard() {
   const dist = path.join(root, "extension", "dist");
   const manifestPath = path.join(dist, "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
@@ -119,13 +125,36 @@ function installEarlyMainClock() {
   const loaderScript = mainEntry?.js?.[0];
   if (!loaderScript) throw new Error("MAIN-world guard content-script loader is missing");
   const loaderPath = path.join(dist, loaderScript);
-  const generated = fs.readFileSync(loaderPath, "utf8");
-  const finalLoader = installEarlyMainClockText(generated);
-  const finalScript = contentAddressedLoaderPath(loaderScript, finalLoader);
-  const finalPath = path.join(dist, finalScript);
-  fs.writeFileSync(finalPath, finalLoader, "utf8");
-  if (finalPath !== loaderPath) fs.rmSync(loaderPath, { force: true });
-  mainEntry.js[0] = finalScript;
+  const chunkName = fs.readFileSync(loaderPath, "utf8").match(/["'][^"']*?(main_guard\.ts-[^"'/]+\.js)["']/)?.[1];
+  if (!chunkName) throw new Error("MAIN-world guard chunk import is missing from its loader");
+  const chunkPath = path.join(dist, "assets", chunkName);
+
+  const { output } = await build({
+    configFile: false,
+    logLevel: "warn",
+    publicDir: false,
+    build: { write: false, rolldownOptions: { input: chunkPath, output: { format: "iife" } } },
+  });
+  if (output.length !== 1) throw new Error("MAIN-world guard must bundle into exactly one script");
+
+  const finalScript = composeMainGuardScript(output[0].code);
+  const finalLoader = contentAddressedLoaderPath(loaderScript, finalScript);
+  fs.rmSync(loaderPath, { force: true });
+  const inlined = [...fs.readFileSync(chunkPath, "utf8").matchAll(/["']\.\/([^"'/]+\.js)["']/g)].map((match) => match[1]);
+  fs.rmSync(chunkPath, { force: true });
+  fs.writeFileSync(path.join(dist, finalLoader), finalScript, "utf8");
+  mainEntry.js[0] = finalLoader;
+
+  // Drop the chunks that only the guard imported; nothing names them any more.
+  const assets = path.join(dist, "assets");
+  const sources = fs.readdirSync(assets).filter((name) => name.endsWith(".js"))
+    .map((name) => ({ name, text: fs.readFileSync(path.join(assets, name), "utf8") }));
+  const orphaned = inlined.filter((name) => !sources.some((file) => file.name !== name && file.text.includes(name)));
+  for (const name of orphaned) fs.rmSync(path.join(assets, name), { force: true });
+  const gone = new Set([chunkName, ...orphaned].map((name) => `assets/${name}`));
+  for (const entry of manifest.web_accessible_resources ?? []) {
+    entry.resources = entry.resources.filter((resource) => !gone.has(resource));
+  }
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest)}\n`, "utf8");
 }
 
@@ -133,7 +162,7 @@ console.log(`[build] profile=${profile.id}; releaseEligible=${profile.releaseEli
 const env = { [RELEASE_PROFILE_ENV]: profile.id };
 runNode(viteBin, ["build", "--config", path.join(root, "vite.config.ts")], env);
 const uiGuardRevision = installEarlyUiFence();
-installEarlyMainClock();
+await installSynchronousMainGuard();
 runNode(path.join(root, "scripts", "check-content-loader-identity.mjs"));
 compactPackagedHtml();
 runNode(path.join(root, "scripts", "check-mv3-worker-imports.mjs"));

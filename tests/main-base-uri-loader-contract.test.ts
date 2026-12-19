@@ -13,11 +13,11 @@ import {
   EARLY_MAIN_GET_ATTRIBUTE,
   EARLY_MAIN_NATIVES,
   EARLY_MAIN_PRELUDE,
-  installEarlyMainClockText,
+  composeMainGuardScript,
 } from "../scripts/content-loader-contract.mjs";
 
 // The shape CRXJS emits for the MAIN-world guard loader.
-const GENERATED = "(function(){'use strict';(async()=>{await import(chrome.runtime.getURL(\"assets/main_guard.js\"))})().catch(console.error)})();\n";
+const BUNDLE = "(function(){window.guardRan=(window.guardRan||0)+1;})();";
 
 // A realm with a DOM-like Node whose baseURI getter reads the node's own base,
 // so a test can tell the platform getter from a page replacement.
@@ -50,18 +50,18 @@ describe("MAIN-world early baseURI capture (#900)", () => {
     expect(vm.runInContext("documentBaseUrl()", context)).toBe("http://127.0.0.2:9/");
   });
 
-  it("installs the whole prelude, clock first, directly after 'use strict' and before the async import", () => {
-    const loader = installEarlyMainClockText(GENERATED);
+  it("installs the whole prelude, clock first, directly after 'use strict' and before the guard", () => {
+    const loader = composeMainGuardScript(BUNDLE);
     const prelude = loader.indexOf(EARLY_MAIN_PRELUDE);
     expect(prelude).toBeGreaterThan(loader.indexOf("'use strict';"));
-    expect(loader.indexOf(EARLY_MAIN_BASE_URI)).toBeLessThan(loader.indexOf("await import("));
+    expect(loader.indexOf(EARLY_MAIN_BASE_URI)).toBeLessThan(loader.indexOf(BUNDLE));
     expect(loader.indexOf(EARLY_MAIN_CLOCK)).toBe(prelude);
     expect(() => assertEarlyMainPrelude(loader)).not.toThrow();
     expect(() => assertEarlyMainClock(loader)).not.toThrow();
   });
 
-  it("rejects a loader whose baseURI capture is missing, duplicated, out of order, or after the import", () => {
-    const installed = installEarlyMainClockText(GENERATED);
+  it("rejects a loader whose baseURI capture is missing, duplicated, out of order, or late", () => {
+    const installed = composeMainGuardScript(BUNDLE);
     expect(() => assertEarlyMainPrelude(installed.replace(EARLY_MAIN_BASE_URI, ""))).toThrow(/missing early baseURI capture/);
     expect(() => assertEarlyMainPrelude(`${installed}${EARLY_MAIN_BASE_URI}`)).toThrow(/more than one early baseURI/);
     // Separated from the clock capture: the prelude block no longer follows 'use strict' intact.
@@ -69,10 +69,7 @@ describe("MAIN-world early baseURI capture (#900)", () => {
       EARLY_MAIN_PRELUDE,
       `${EARLY_MAIN_CLOCK}void 0;${EARLY_MAIN_BASE_URI}${EARLY_MAIN_FORM_TARGET}${EARLY_MAIN_GET_ATTRIBUTE}${EARLY_MAIN_CLOSEST}${EARLY_MAIN_NATIVES}`,
     ))).toThrow(/directly follow/);
-    const moved = GENERATED.replace("'use strict';", `'use strict';\n  ${EARLY_MAIN_CLOCK}`).replace(
-      "await import(",
-      `await import(${JSON.stringify("")}) ,${EARLY_MAIN_BASE_URI}await import(`,
-    );
+    const moved = `${installed.replace(EARLY_MAIN_BASE_URI, "")}${EARLY_MAIN_BASE_URI}`;
     expect(() => assertEarlyMainPrelude(moved)).toThrow();
   });
 
@@ -140,15 +137,15 @@ describe("MAIN-world early form target capture (#1055)", () => {
     expect(readCapturedFormTarget(form, read)).toBe("_top");
   });
 
-  it("installs the capture after baseURI and before the async import", () => {
-    const loader = installEarlyMainClockText(GENERATED);
+  it("installs the capture after baseURI and before the guard", () => {
+    const loader = composeMainGuardScript(BUNDLE);
     expect(loader.indexOf(EARLY_MAIN_BASE_URI)).toBeLessThan(loader.indexOf(EARLY_MAIN_FORM_TARGET));
-    expect(loader.indexOf(EARLY_MAIN_FORM_TARGET)).toBeLessThan(loader.indexOf("await import("));
+    expect(loader.indexOf(EARLY_MAIN_FORM_TARGET)).toBeLessThan(loader.indexOf(BUNDLE));
     expect(() => assertEarlyMainPrelude(loader)).not.toThrow();
   });
 
   it("rejects a missing, duplicated, or reordered form target capture", () => {
-    const installed = installEarlyMainClockText(GENERATED);
+    const installed = composeMainGuardScript(BUNDLE);
     expect(() => assertEarlyMainPrelude(installed.replace(EARLY_MAIN_FORM_TARGET, ""))).toThrow(/missing early form target/);
     expect(() => assertEarlyMainPrelude(`${installed}${EARLY_MAIN_FORM_TARGET}`)).toThrow(/more than one early form target/);
     const swapped = installed.replace(
