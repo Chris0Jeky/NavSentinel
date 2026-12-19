@@ -3,15 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Heedline: a local check on the clicks, copies and passwords that matter</title>
   <meta name="description" content="Heedline is an open-source Chrome extension that steps in when a page turns a click, a clipboard write or a password submit into something risky. It runs entirely in your browser and makes no network requests.">
   <meta property="og:title" content="Heedline">
   <meta property="og:description" content="A local check on the clicks, copies and passwords that matter. Open source, no telemetry, no network requests.">
   <meta property="og:type" content="website">
-  <meta name="theme-color" content="#08070a">
+  <meta name="theme-color" content="#dfeae4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1714" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="assets/heedline.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/besley.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="kit.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -30,122 +33,110 @@
     </div>
   </header>
 
+  <svg class="defs" aria-hidden="true" width="0" height="0"><symbol id="seal" viewBox="-400 -400 800 800"><path d="M251 0l58 15 37 19 6 17-24 13-43 6-50 0-45-3-36-4-23-2-9 3 8 12 26 26 38 39 41 48 30 45 7 31-20 6-39-19-49-37-44-41-33-33-18-17-8 0 0 17 4 29 4 41 2 49-3 48-9 35-16 10-19-22-17-50-12-62-7-55-4-33-6-4-10 19-16 32-21 33-22 30-23 21-21 11-15-3-6-18 7-36 19-45 24-45 18-31 1-10-21 11-39 22-47 23-42 13-27 1-10-11 4-19 17-22 25-23 32-22 34-18 27-14 8-8-18-4-46-5-61-9-58-15-37-19-6-17 24-13 43-6 50 0 45 3 36 4 23 2 9-3-8-12-26-26-38-39-41-48-30-45-7-31 20-6 39 19 49 37 44 41 33 33 18 17 8 0 0-17-4-29-4-41-2-49 3-48 9-35 16-10 19 22 17 50 12 62 7 55 4 33 6 4 10-19 16-32 21-33 22-30 23-21 21-11 15 3 6 18-7 36-19 45-24 45-18 31-1 10 21-11 39-22 47-23 42-13 27-1 10 11-4 19-17 22-25 23-32 22-34 18-27 14-8 8 18 4 46 5zM381 0l-18 18-48 13-63 6-58 1-41 0-20 2 0 7 15 13 26 21 33 28 36 34 29 35 13 29-10 14-35-8-49-27-52-36-40-32-21-16-3 7 8 25 11 35 9 39 3 35-3 29-8 20-14 5-19-14-20-35-18-48-13-47-8-28-6 0-8 28-13 47-18 48-20 35-19 14-14-5-8-20-3-29 3-35 9-39 11-35 8-25-3-7-21 16-40 32-52 36-49 27-35 8-10-14 13-29 29-35 36-34 33-28 26-21 15-13 0-7-20-2-41 0-58-1-63-6-48-13-18-18 18-18 48-13 63-6 58-1 41 0 20-2 0-7-15-13-26-21-33-28-36-34-29-35-13-29 10-14 35 8 49 27 52 36 40 32 21 16 3-7-8-25-11-35-9-39-3-35 3-29 8-20 14-5 19 14 20 35 18 48 13 47 8 28 6 0 8-28 13-47 18-48 20-35 19-14 14 5 8 20 3 29-3 35-9 39-11 35-8 25 3 7 21-16 40-32 52-36 49-27 35-8 10 14-13 29-29 35-36 34-33 28-26 21-15 13 0 7 20 2 41 0 58 1 63 6 48 13zM251 0l-61 9-46 5-18 4 8 8 27 14 34 18 32 22 25 23 17 22 4 19-10 11-27-1-42-13-47-23-39-22-21-11 1 10 18 31 24 45 19 45 7 36-6 18-15 3-21-11-23-21-22-30-21-33-16-32-10-19-6 4-4 33-7 55-12 62-17 50-19 22-16-10-9-35-3-48 2-49 4-41 4-29 0-17-8 0-18 17-33 33-44 41-49 37-39 19-20-6 7-31 30-45 41-48 38-39 26-26 8-12-9-3-23 2-36 4-45 3-50 0-43-6-24-13 6-17 37-19 58-15 61-9 46-5 18-4-8-8-27-14-34-18-32-22-25-23-17-22-4-19 10-11 27 1 42 13 47 23 39 22 21 11-1-10-18-31-24-45-19-45-7-36 6-18 15-3 21 11 23 21 22 30 21 33 16 32 10 19 6-4 4-33 7-55 12-62 17-50 19-22 16 10 9 35 3 48-2 49-4 41-4 29 0 17 8 0 18-17 33-33 44-41 49-37 39-19 20 6-7 31-30 45-41 48-38 39-26 26-8 12 9 3 23-2 36-4 45-3 50 0 43 6 24 13-6 17-37 19zM121 0l15 7 40 10 49 16 43 19 25 20 4 17-13 11-25 5-33 0-38-6-37-10-32-11-16-3 4 11 25 31 36 47 33 53 19 43-4 23-22-2-33-22-36-34-31-35-25-31-16-20-10-8-5 9 0 31 0 51-4 62-9 58-16 34-18 0-16-34-9-58-4-62 0-51 0-31-5-9-10 8-16 20-25 31-31 35-36 34-33 22-22 2-4-23 19-43 33-53 36-47 25-31 4-11-16 3-32 11-37 10-38 6-33 0-25-5-13-11 4-17 25-20 43-19 49-16 40-10 15-7-15-7-40-10-49-16-43-19-25-20-4-17 13-11 25-5 33 0 38 6 37 10 32 11 16 3-4-11-25-31-36-47-33-53-19-43 4-23 22 2 33 22 36 34 31 35 25 31 16 20 10 8 5-9 0-31 0-51 4-62 9-58 16-34 18 0 16 34 9 58 4 62 0 51 0 31 5 9 10-8 16-20 25-31 31-35 36-34 33-22 22-2 4 23-19 43-33 53-36 47-25 31-4 11 16-3 32-11 37-10 38-6 33 0 25 5 13 11-4 17-25 20-43 19-49 16-40 10z"/></symbol></svg>
   <main id="main">
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="wrap">
-        <div>
-          <p class="eyebrow">Chrome extension · open source · pre-alpha</p>
-          <h1 id="hero-title">A second look at the moment <em>a page acts on your behalf.</em></h1>
-          <p class="lede">Heedline watches the instant a website turns your click, a copy to your clipboard or a password you type into something consequential, and steps in before it lands. It explains why. It runs entirely in your browser and sends nothing anywhere.</p>
-          <div class="actions">
-            <a class="btn btn-primary" href="#install">Install it yourself</a>
-            <a class="btn btn-ghost" href="https://github.com/Chris0Jeky/NavSentinel">Read the source</a>
-          </div>
-          <p class="fineprint">Free and GPL-3.0 licensed. Not yet in the Chrome Web Store, not independently audited. See the <a href="#limits">honest limits</a>.</p>
+    <section class="cover" aria-labelledby="hero-title">
+      <h1 id="hero-title">Did that click do what you meant?</h1>
+      <div class="art" aria-hidden="true"><i class="click"></i><i class="landed"></i></div>
+      <div class="answer">
+        <p class="lede">Heedline watches the instant a website turns your click, a copy to your clipboard or a password you type into something consequential, and steps in before it lands. It explains why. It runs entirely in your browser and sends nothing anywhere.</p>
+        <div class="actions">
+          <a class="button primary" href="#install">Install it yourself</a>
+          <a class="button" href="https://github.com/Chris0Jeky/NavSentinel">Read the source</a>
         </div>
+        <p class="fineprint">A free, GPL-3.0 licensed Chrome extension, still pre-alpha. Not yet in the Chrome Web Store, not independently audited. See the <a href="#limits">honest limits</a>.</p>
+      </div>
+    </section>
 
-        <figure class="specimen" aria-labelledby="specimen-cap">
-          <p class="specimen-label" id="specimen-cap">A fake CAPTCHA, as Heedline sees it</p>
+    <section class="exhibit" aria-labelledby="specimen-cap">
+      <div class="wrap">
+        <h2 id="specimen-cap">A fake CAPTCHA, as Heedline sees it</h2>
+        <figure>
           <div class="page-mock">
-            <div class="chrome" aria-hidden="true"><span></span><span></span><span></span><div class="url">verify-human.example</div></div>
-            <div class="body">
-              <div class="lure">
-                <strong>Verify you are human</strong>
-                <ol>
-                  <li>Press Windows + R</li>
-                  <li>Press Ctrl + V</li>
-                  <li>Press Enter</li>
-                </ol>
-              </div>
-              <div class="toast" role="note">
-                <span class="dot" aria-hidden="true"></span>
-                <div><small>Warning</small>Heedline saw this page copy a command next to fake verification or Run-box steps. Do NOT paste it into Run, Terminal or File Explorer</div>
-              </div>
-              <div class="toast replaced" role="note">
-                <span class="dot" aria-hidden="true"></span>
-                <div><small>Clipboard replaced</small>Heedline replaced the command this page copied with a warning. Do NOT paste website commands into Run or Terminal.</div>
-              </div>
+            <div class="url" aria-hidden="true">verify-human.example</div>
+            <div class="lure">
+              <strong>Verify you are human</strong>
+              <ol>
+                <li>Press Windows + R</li>
+                <li>Press Ctrl + V</li>
+                <li>Press Enter</li>
+              </ol>
             </div>
           </div>
-          <figcaption class="specimen-note">Both messages are the extension's own wording. The page is an illustration; no real command is shown.</figcaption>
+          <div class="said">
+            <p class="toast" role="note"><strong>Warning</strong> Heedline saw this page copy a command next to fake verification or Run-box steps. Do NOT paste it into Run, Terminal or File Explorer</p>
+            <p class="toast replaced" role="note"><strong>Clipboard replaced</strong> Heedline replaced the command this page copied with a warning. Do NOT paste website commands into Run or Terminal.</p>
+          </div>
+          <figcaption>Both messages are the extension's own wording. The page is an illustration; no real command is shown.</figcaption>
         </figure>
       </div>
     </section>
 
-    <section class="rule" aria-labelledby="gap-title">
-      <div class="wrap gap-grid">
+    <section class="gap" aria-labelledby="gap-title">
+      <div class="wrap">
         <div>
-          <p class="eyebrow">Where it sits</p>
-          <h2 id="gap-title">Your browser checks the address. <em>Heedline checks the gesture.</em></h2>
+          <h2 id="gap-title">Your browser checks the address. Heedline checks the gesture.</h2>
           <p class="section-intro">Safe Browsing, HTTPS and your password manager already do a lot, and Heedline is meant to sit alongside them, not replace them. They judge where you are. None of them watches what a page does with the click you just made. That is the gap these attacks live in:</p>
         </div>
         <ol class="gap-list">
-          <li><span class="n">01</span><span>An invisible layer over a button that sends your click somewhere else.</span></li>
-          <li><span class="n">02</span><span>A second click that lands on a control the page slid under your cursor.</span></li>
-          <li><span class="n">03</span><span>A sign-in form whose destination changes after you start typing.</span></li>
-          <li><span class="n">04</span><span>A “verify you are human” box that has already put a command on your clipboard.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="28" y="46" width="104" height="40" rx="6"/><path class="ghost" d="M52 22h120v48H52z"/><path class="way" d="M98 60C120 12 168 8 186 40M186 40l-9-5M186 40l2-10"/><path class="hand" d="M0 0v34l8-7 6 13 6-3-6-12h11z" transform="translate(96 58)"/></svg><span>An invisible layer over a button that sends your click somewhere else.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="16" y="38" width="70" height="36" rx="6"/><rect class="ghost" x="112" y="38" width="70" height="36" rx="6"/><path class="way" d="M112 56H92M92 56l8-6M92 56l8 6"/><circle cx="46" cy="56" r="17"/><circle cx="46" cy="56" r="25"/><path class="hand" d="M0 0v34l8-7 6 13 6-3-6-12h11z" transform="translate(46 56)"/></svg><span>A second click that lands on a control the page slid under your cursor.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="16" y="20" width="84" height="80" rx="6"/><path d="M28 42h60M28 62h60"/><path class="faint" d="M108 76h70"/><path class="way" d="M100 76c30 0 34-44 74-44M174 32l-10-6M174 32l-9 7"/><circle cx="36" cy="62" r="3"/><circle cx="47" cy="62" r="3"/><circle cx="58" cy="62" r="3"/></svg><span>A sign-in form whose destination changes after you start typing.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="20" y="24" width="72" height="72" rx="6"/><path d="M38 58l12 13 24-28"/><path class="way" d="M92 60h36M128 60l-9-6M128 60l-9 6"/><rect class="ghost" x="134" y="30" width="48" height="62" rx="5"/><path class="way" d="M143 50l8 7-8 7M157 66h14"/></svg><span>A “verify you are human” box that has already put a command on your clipboard.</span></li>
         </ol>
       </div>
     </section>
 
-    <section id="watches" class="rule" aria-labelledby="watches-title">
+    <section id="watches" class="watches" aria-labelledby="watches-title">
       <div class="wrap">
-        <p class="eyebrow">What it watches</p>
         <h2 id="watches-title">Six kinds of browser trickery, scored locally.</h2>
         <p class="section-intro">Each check runs inside the page and in the extension's own background worker. When something crosses the line it warns, asks you, blocks, or puts things back. Every intervention carries a plain reason you can read.</p>
 
-        <div class="cards">
-          <article class="card">
-            <span class="tag">ClickFix</span>
+        <div class="ledger">
+          <article>
             <h3>Fake CAPTCHAs that load your clipboard</h3>
             <p>When a page writes a command to your clipboard alongside fake verification, Run-box or “paste this” instructions, Heedline warns you. On a high-confidence match it also tries to replace the copied command with a harmless warning sentence, so a paste runs nothing; if Chrome refuses that write, the warning still stands. It never reads your clipboard to do this.</p>
-            <span class="default">On in Smart and Strict</span>
+            <p class="state"><b>ClickFix</b> On in Smart and Strict</p>
           </article>
-          <article class="card">
-            <span class="tag">DoubleClickjacking</span>
+          <article>
             <h3>The swap between two clicks</h3>
             <p>Some attacks open a window, wait for the first click, then move a sensitive button under the second one. Heedline correlates the timing across the page, the new tab and its opener, and warns or blocks the flow.</p>
-            <span class="default">On in Smart and Strict</span>
+            <p class="state"><b>DoubleClickjacking</b> On in Smart and Strict</p>
           </article>
-          <article class="card">
-            <span class="tag">Navigation</span>
+          <article>
             <h3>Clicks that go somewhere you didn't choose</h3>
             <p>Hidden overlays, retargeted clicks, pop-unders, delayed redirects and scripted pop-ups. Heedline scores the click and the destination, and can roll back some cross-site page loads after they happen.</p>
-            <span class="default">On in Smart and Strict</span>
+            <p class="state"><b>Navigation</b> On in Smart and Strict</p>
           </article>
-          <article class="card">
-            <span class="tag">Passwords</span>
+          <article>
             <h3>Password submits to the wrong place</h3>
             <p>Before a password leaves the page, Heedline checks for insecure HTTP posts, look-alike or punycode domains, IP-address hosts, untrusted destinations and forms that post to another site. You decide which sites you trust.</p>
-            <span class="default">On in Smart and Strict</span>
+            <p class="state"><b>Passwords</b> On in Smart and Strict</p>
           </article>
-          <article class="card">
-            <span class="tag">Redirects &amp; sign-in pop-ups</span>
+          <article>
             <h3>Bounces and callback tricks</h3>
             <p>It follows redirect chains and the pop-up and callback behaviour of likely OAuth sign-ins, and raises its risk score when the shape looks wrong. It does not judge which app you are signing in to or what it asks for.</p>
-            <span class="default">On in Smart and Strict</span>
+            <p class="state"><b>Redirects &amp; sign-in pop-ups</b> On in Smart and Strict</p>
           </article>
-          <article class="card">
-            <span class="tag">Overlays</span>
+          <article>
             <h3>Hiding the layer that's in the way</h3>
             <p>Optionally, Heedline hides high-severity overlays its classifier has already flagged, with a single Undo. It never replays a click on your behalf.</p>
-            <span class="default off">Off by default · turn on in Options</span>
+            <p class="state off"><b>Overlays</b> Off by default · turn on in Options</p>
           </article>
         </div>
       </div>
     </section>
 
-    <section class="rule" aria-labelledby="decide-title">
+    <section aria-labelledby="decide-title">
       <div class="wrap">
-        <p class="eyebrow">How it decides</p>
         <h2 id="decide-title">Four outcomes, and always a reason.</h2>
         <p class="section-intro">Heedline weighs how the click happened (a Click Deception Score) and where it leads (a Navigation Risk Score). The result is one of four outcomes. Interventions are recorded with reason codes you can inspect in its local Protection Center.</p>
 
         <div class="decide">
-          <div class="k-allow"><b>Allow</b><span>Ordinary browsing passes straight through.</span></div>
-          <div class="k-prompt"><b>Ask</b><span>A prompt explains the risk and lets you choose.</span></div>
-          <div class="k-block"><b>Block</b><span>Clear deception is stopped before it happens.</span></div>
-          <div class="k-roll"><b>Roll back</b><span>Some cross-site page loads in the main tab are undone after the fact.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H236M236 55l-11-7M236 55l-11 7"/></svg><b>Allow</b><span>Ordinary browsing passes straight through.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H74M166 55c20 0 22-30 44-30h22M166 55c20 0 22 30 44 30h22"/></svg><b>Ask</b><span>A prompt explains the risk and lets you choose.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H70M71 37v36"/></svg><b>Block</b><span>Clear deception is stopped before it happens.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 46H150c26 0 26 20 0 20H8M8 66l11-7M8 66l11 7"/></svg><b>Roll back</b><span>Some cross-site page loads in the main tab are undone after the fact.</span></div>
         </div>
 
         <div class="two-col">
@@ -172,9 +163,8 @@
       </div>
     </section>
 
-    <section id="limits" class="rule" aria-labelledby="limits-title">
+    <section id="limits" class="limits-part" aria-labelledby="limits-title">
       <div class="wrap">
-        <p class="eyebrow">Honest limits</p>
         <h2 id="limits-title">What Heedline is not, yet.</h2>
         <p class="section-intro">It is early software built in the open. Please read this before relying on it.</p>
         <ul class="limits">
@@ -188,10 +178,9 @@
       </div>
     </section>
 
-    <section id="install" class="rule" aria-labelledby="install-title">
-      <div class="wrap two-col flush">
+    <section id="install" aria-labelledby="install-title">
+      <div class="wrap two-col">
         <div>
-          <p class="eyebrow">Install</p>
           <h2 id="install-title">Build it and load it.</h2>
           <p class="section-intro">Heedline is not in the Chrome Web Store yet. You load it yourself in Chrome's developer mode. This page describes the current code, and building it is the way to get exactly that. You need Chrome 119 or newer, Git and Node.js (20.19+, 22.13+ or 24+).</p>
           <ol class="steps">
@@ -203,7 +192,7 @@
           <p class="callout">There is also an older pre-built zip, v0.5.0 from September 2026, on <a href="https://github.com/Chris0Jeky/NavSentinel/releases">GitHub Releases</a>. It predates the rename, so it appears as NavSentinel, and it lacks later work described here: it has no clipboard replacement, and its alert details could still keep full form and frame addresses. Prefer a build from source.</p>
         </div>
         <div>
-          <h3 class="offset">What it asks Chrome for, and why</h3>
+          <h3>What it asks Chrome for, and why</h3>
           <p class="section-intro">Chrome will show these when you load it.</p>
           <dl class="perm">
             <dt>All sites</dt><dd>The checks run inside every page and frame, so they can see the click, the form or the clipboard write as it happens.</dd>

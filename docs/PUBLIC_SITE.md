@@ -2,7 +2,7 @@
 
 `site/` holds Heedline's public landing page (`index.html`) and privacy page
 (`privacy.html`): static HTML and CSS, no scripts, no cookies, no third-party
-requests, with a CSP that allows only same-origin styles and images.
+requests, with a CSP that allows only same-origin styles, images and fonts.
 
 Owner decision `hosting-public-demos` (option c, answered 2026-10-10 and
 confirmed 2026-12-11) allows the page on free static hosting under the working
@@ -23,13 +23,29 @@ public until the owner runs the steps below.
 
 When a product change alters one of these facts, update the page in the same PR.
 
+## Design
+
+The look borrows from banknote engraving, where one line out of place gives a forgery
+away: the cover is drawn in ruled lines, and the one amber line is the click that goes
+somewhere else. Amber always means "what Heedline noticed". Both colour schemes follow
+the visitor's system setting.
+
+- `site/styles.css` holds the palette, layout and page parts. `site/kit.css` holds shared
+  colour roles, type and button rules; it is a copy from the maintainer's own design
+  toolkit, so change it there first.
+- `site/assets/click.svg`, `landed.svg` and `seal.svg` are generated line art from the same
+  toolkit, used as masks so they take the palette's colours.
+- `site/fonts/` has Besley and Sofia Sans, both under the SIL Open Font License 1.1, with
+  their licences beside them.
+
 ## Check before publishing
 
 ```powershell
 node scripts/check-site.mjs site
 ```
 
-It fails on any file type other than HTML, CSS or SVG, on scripts, inline styles
+It fails on any file type other than HTML, CSS or SVG (the fonts and their licences
+pass only as the exact reviewed bytes, pinned by SHA-256), on scripts, inline styles
 or event handlers, on external URLs outside this repository and GitHub's privacy
 statement, on local paths, e-mail addresses, credential-shaped strings, internal
 work-queue references and broken local links. The publish workflow runs it too.

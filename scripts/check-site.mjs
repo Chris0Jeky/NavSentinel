@@ -4,10 +4,19 @@
 // the allowlist, local paths, e-mail addresses, credential-shaped strings, and
 // broken local links. Run before every publish; the Pages workflow runs it too.
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, relative, dirname, extname, resolve } from "node:path";
 
 const root = resolve(process.argv[2] ?? "site");
 const ALLOWED_EXT = new Set([".html", ".css", ".svg"]);
+// Fonts and their licences are the only other files, and only these exact bytes: this
+// scan cannot read inside a font, and a licence names addresses the pages may not.
+const PINNED = new Map([
+  ["fonts/besley.woff2", "30e2c48785f47b244332377ec5257876cd516c6c02fae0619203a45fb52904df"],
+  ["fonts/sofia-sans.woff2", "1ca6b888cdcd25a781cfef1618f76a5844c19eff5c0c68b4c79e0764c0b92375"],
+  ["fonts/besley.OFL.txt", "e8d81ba3b06080b764626d4385f319344e102ddf2c08bb4209412ac22d695f69"],
+  ["fonts/sofia-sans.OFL.txt", "3e824d5099202de2c98cbd8e5ecba54da7d220c1ad851330726e65f3e60842d1"],
+]);
 // Each entry must match up to a URL boundary, so a sibling repository whose name
 // merely starts with NavSentinel does not pass.
 const ALLOWED_URLS = [
@@ -44,6 +53,12 @@ const problems = [];
 const files = walk(root);
 for (const file of files) {
   const rel = relative(root, file).replaceAll("\\", "/");
+  if (PINNED.has(rel)) {
+    if (createHash("sha256").update(readFileSync(file)).digest("hex") !== PINNED.get(rel)) {
+      problems.push(`${rel}: differs from the reviewed file`);
+    }
+    continue;
+  }
   if (!ALLOWED_EXT.has(extname(file).toLowerCase())) {
     problems.push(`${rel}: file type not allowed in the public bundle`);
     continue;
