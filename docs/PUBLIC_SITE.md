@@ -35,6 +35,11 @@ the visitor's system setting.
   toolkit, so change it there first.
 - `site/assets/click.svg`, `landed.svg` and `seal.svg` are generated line art from the same
   toolkit, used as masks so they take the palette's colours.
+- `click-flow.svg`, `gate-flow.svg` and `seal-flow.svg` are paths that dots run along. The dots are a dashed
+  line whose offset is animated in CSS, so the pages move without any script.
+- The cover leans toward the pointer and leaves rings behind it, through `:hover` and `:has()`. The round
+  button at the lower right is a checkbox that pauses all motion; with reduced motion set, nothing moves
+  and the button is hidden.
 - `site/fonts/` has Besley and Sofia Sans, both under the SIL Open Font License 1.1, with
   their licences beside them.
 

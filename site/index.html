@@ -20,6 +20,7 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
+  <label class="still"><input type="checkbox"><span>Pause motion</span></label>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="./"><img src="assets/heedline.svg" alt="" width="30" height="30">Heedline</a>
@@ -37,7 +38,14 @@
   <main id="main">
     <section class="cover" aria-labelledby="hero-title">
       <h1 id="hero-title">Did that click do what you meant?</h1>
-      <div class="art" aria-hidden="true"><i class="click"></i><i class="landed"></i></div>
+      <div class="art" aria-hidden="true">
+        <div class="tilt"><i class="click"></i>
+          <svg class="grains" viewBox="0 0 8000 8000"><use class="a" href="assets/click-flow.svg#f0"/><use class="b" href="assets/click-flow.svg#f1"/><use class="c" href="assets/click-flow.svg#f2"/><use class="d" href="assets/click-flow.svg#f3"/></svg>
+          <i class="landed"></i>
+          <svg class="grains hot" viewBox="0 0 8000 8000"><use class="e" href="assets/click-flow.svg#away"/><circle class="ping" cx="3000" cy="2350" r="900"/></svg>
+        </div>
+        <div class="cells"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+      </div>
       <div class="answer">
         <p class="lede">Heedline watches the instant a website turns your click, a copy to your clipboard or a password you type into something consequential, and steps in before it lands. It explains why. It runs entirely in your browser and sends nothing anywhere.</p>
         <div class="actions">
@@ -78,11 +86,12 @@
           <h2 id="gap-title">Your browser checks the address. Heedline checks the gesture.</h2>
           <p class="section-intro">Safe Browsing, HTTPS and your password manager already do a lot, and Heedline is meant to sit alongside them, not replace them. They judge where you are. None of them watches what a page does with the click you just made. That is the gap these attacks live in:</p>
         </div>
+        <svg class="gate grains" viewBox="0 0 12000 6400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use class="a" href="assets/gate-flow.svg#g0"/><use class="b" href="assets/gate-flow.svg#g1"/><use class="c" href="assets/gate-flow.svg#g2"/><use class="d" href="assets/gate-flow.svg#g3"/><use class="rose" href="#seal" x="5900" y="1900" width="2600" height="2600"/><use class="e" href="assets/gate-flow.svg#caught"/></svg>
         <ol class="gap-list">
-          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="28" y="46" width="104" height="40" rx="6"/><path class="ghost" d="M52 22h120v48H52z"/><path class="way" d="M98 60C120 12 168 8 186 40M186 40l-9-5M186 40l2-10"/><path class="hand" d="M0 0v34l8-7 6 13 6-3-6-12h11z" transform="translate(96 58)"/></svg><span>An invisible layer over a button that sends your click somewhere else.</span></li>
-          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="16" y="38" width="70" height="36" rx="6"/><rect class="ghost" x="112" y="38" width="70" height="36" rx="6"/><path class="way" d="M112 56H92M92 56l8-6M92 56l8 6"/><circle cx="46" cy="56" r="17"/><circle cx="46" cy="56" r="25"/><path class="hand" d="M0 0v34l8-7 6 13 6-3-6-12h11z" transform="translate(46 56)"/></svg><span>A second click that lands on a control the page slid under your cursor.</span></li>
-          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="16" y="20" width="84" height="80" rx="6"/><path d="M28 42h60M28 62h60"/><path class="faint" d="M108 76h70"/><path class="way" d="M100 76c30 0 34-44 74-44M174 32l-10-6M174 32l-9 7"/><circle cx="36" cy="62" r="3"/><circle cx="47" cy="62" r="3"/><circle cx="58" cy="62" r="3"/></svg><span>A sign-in form whose destination changes after you start typing.</span></li>
-          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="20" y="24" width="72" height="72" rx="6"/><path d="M38 58l12 13 24-28"/><path class="way" d="M92 60h36M128 60l-9-6M128 60l-9 6"/><rect class="ghost" x="134" y="30" width="48" height="62" rx="5"/><path class="way" d="M143 50l8 7-8 7M157 66h14"/></svg><span>A “verify you are human” box that has already put a command on your clipboard.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="28" y="46" width="104" height="40" rx="6"/><path class="ghost" d="M52 22h120v48H52z"/><path class="way" d="M98 60C120 12 168 8 186 40M186 40l-9-5M186 40l2-10"/><path class="run" d="M98 60C120 12 168 8 186 40"/><path class="hand" d="M0 0v34l8-7 6 13 6-3-6-12h11z" transform="translate(96 58)"/></svg><span>An invisible layer over a button that sends your click somewhere else.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="16" y="38" width="70" height="36" rx="6"/><rect class="ghost" x="112" y="38" width="70" height="36" rx="6"/><path class="way" d="M112 56H92M92 56l8-6M92 56l8 6"/><path class="run" d="M112 56H92"/><circle cx="46" cy="56" r="17"/><circle cx="46" cy="56" r="25"/><path class="hand" d="M0 0v34l8-7 6 13 6-3-6-12h11z" transform="translate(46 56)"/></svg><span>A second click that lands on a control the page slid under your cursor.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="16" y="20" width="84" height="80" rx="6"/><path d="M28 42h60M28 62h60"/><path class="faint" d="M108 76h70"/><path class="way" d="M100 76c30 0 34-44 74-44M174 32l-10-6M174 32l-9 7"/><path class="run" d="M100 76c30 0 34-44 74-44"/><circle cx="36" cy="62" r="3"/><circle cx="47" cy="62" r="3"/><circle cx="58" cy="62" r="3"/></svg><span>A sign-in form whose destination changes after you start typing.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="20" y="24" width="72" height="72" rx="6"/><path d="M38 58l12 13 24-28"/><path class="way" d="M92 60h36M128 60l-9-6M128 60l-9 6"/><path class="run" d="M92 60h36"/><rect class="ghost" x="134" y="30" width="48" height="62" rx="5"/><path class="way" d="M143 50l8 7-8 7M157 66h14"/></svg><span>A “verify you are human” box that has already put a command on your clipboard.</span></li>
         </ol>
       </div>
     </section>
@@ -133,10 +142,10 @@
         <p class="section-intro">Heedline weighs how the click happened (a Click Deception Score) and where it leads (a Navigation Risk Score). The result is one of four outcomes. Interventions are recorded with reason codes you can inspect in its local Protection Center.</p>
 
         <div class="decide">
-          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H236M236 55l-11-7M236 55l-11 7"/></svg><b>Allow</b><span>Ordinary browsing passes straight through.</span></div>
-          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H74M166 55c20 0 22-30 44-30h22M166 55c20 0 22 30 44 30h22"/></svg><b>Ask</b><span>A prompt explains the risk and lets you choose.</span></div>
-          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H70M71 37v36"/></svg><b>Block</b><span>Clear deception is stopped before it happens.</span></div>
-          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 46H150c26 0 26 20 0 20H8M8 66l11-7M8 66l11 7"/></svg><b>Roll back</b><span>Some cross-site page loads in the main tab are undone after the fact.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H236M236 55l-11-7M236 55l-11 7"/><path class="run" d="M4 55H236"/></svg><b>Allow</b><span>Ordinary browsing passes straight through.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H74M166 55c20 0 22-30 44-30h22M166 55c20 0 22 30 44 30h22"/><path class="run" d="M4 55H74M166 55c20 0 22-30 44-30h22M166 55c20 0 22 30 44 30h22"/></svg><b>Ask</b><span>A prompt explains the risk and lets you choose.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H70M71 37v36"/><path class="run" d="M4 55H66"/></svg><b>Block</b><span>Clear deception is stopped before it happens.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 46H150c26 0 26 20 0 20H8M8 66l11-7M8 66l11 7"/><path class="run" d="M4 46H150c26 0 26 20 0 20H8"/></svg><b>Roll back</b><span>Some cross-site page loads in the main tab are undone after the fact.</span></div>
         </div>
 
         <div class="two-col">
