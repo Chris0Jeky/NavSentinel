@@ -77,7 +77,8 @@ export const UI_FOCUS_FENCE =
  * or attribute never activates a real control.
  * It also receives the MAIN guard's private port (#186): this world is listed
  * first in the manifest, and the guard dispatches the event in the same
- * document_start pass, before page script can exist. Only the first one counts.
+ * document_start pass, before page script can exist (main_guard.ts openBridge
+ * names the one exception). Only the first one counts.
  * document.open() erases every listener this loader added (#1244 item 2); a
  * MutationObserver on the document survives it and re-adds them, as
  * persistent_listener.ts does. Re-adding an existing listener is a no-op. A page

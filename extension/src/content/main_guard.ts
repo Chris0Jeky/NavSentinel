@@ -1684,6 +1684,9 @@ function findDeclaredNewTabAnchor(event: MouseEvent): HTMLAnchorElement | null {
  * at document_start, the isolated loader first, so this event is delivered
  * before any page script exists: the page can neither see the port nor offer
  * its own. The guard accepts no bridge from the page, then or later.
+ * One exception: Chrome keeps the window of a same-origin frame created with a
+ * `src`, so the embedding page can listen on it, or replace its natives, before
+ * this runs. Nothing inside that frame can be trusted to prevent it.
  */
 function openBridge(): void {
   const channel = new MessageChannel();
