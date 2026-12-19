@@ -96,6 +96,7 @@ code { font: .92em var(--mono); background: color-mix(in oklab, var(--ink) 8%, t
 }
 .still input:focus-visible { outline: none }
 body:has(.still :checked) :is(.grains, .run, .ping, .rose, .seal, .grains *) { animation-play-state: paused }
+body:has(.still :checked) { & .cells { display: none } & .tilt { transition: none } }
 @media (prefers-reduced-motion: reduce) {
   .grains *, .run, .ping, .rose, .seal { animation: none !important }
   .ping, .still { display: none }
@@ -212,4 +213,4 @@ article.prose ul { padding-left: 1.2rem; display: grid; gap: .6rem }
   .ledger article { grid-template-columns: minmax(0, 1fr) }
   .prose-hero .seal { position: relative; display: block; inset: auto; width: 78%; margin: 0 0 1.2rem -.5rem }
 }
-@media (forced-colors: active) { .art i, .seal i { background: CanvasText } .art .landed { background: Highlight } svg, svg .way { stroke: CanvasText } svg .hand { fill: CanvasText } }
+@media (forced-colors: active) { .art i, .seal i { background: CanvasText } .art .landed { background: Highlight } svg, svg .way { stroke: CanvasText } svg .hand { fill: CanvasText } .still span::after { forced-color-adjust: none; border-color: CanvasText } .still :checked + span::after { background: CanvasText } }
