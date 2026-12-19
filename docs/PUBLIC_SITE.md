@@ -27,7 +27,7 @@ When a product change alters one of these facts, update the page in the same PR.
 
 The look borrows from banknote engraving, where one line out of place gives a forgery
 away: the cover is drawn in ruled lines, and the one amber line is the click that goes
-somewhere else. Amber always means "what Heedline noticed". Both colour schemes follow
+somewhere else. In the drawings, amber marks the path an action takes. Both colour schemes follow
 the visitor's system setting.
 
 - `site/styles.css` holds the palette, layout and page parts. `site/kit.css` holds shared
@@ -48,9 +48,11 @@ It fails on any file type other than HTML, CSS or SVG (the fonts and their licen
 pass only as the exact reviewed bytes, pinned by SHA-256), on scripts, inline styles
 or event handlers, on external URLs outside this repository and GitHub's privacy
 statement, on local paths, e-mail addresses, credential-shaped strings, internal
-work-queue references and broken local links. The publish workflow runs it too.
+work-queue references, broken local links (also from a stylesheet) and a missing font
+or licence. The publish workflow runs it too.
 
-Preview locally (any static server works; the pages also open from disk):
+Preview locally with any static server. Opened straight from disk the words show, but
+Chrome leaves the cover drawing and the seal out:
 
 ```powershell
 py -3 -m http.server 8080 --directory site

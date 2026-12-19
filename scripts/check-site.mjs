@@ -79,9 +79,11 @@ for (const file of files) {
     }
     if (!ALLOWED_URLS.some((re) => re.test(url))) problems.push(`${rel}: external URL not allowlisted: ${url}`);
   }
-  if (extname(file) === ".html") {
-    for (const m of text.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
-      const target = m[1];
+  // Links in a page, and the fonts and drawings a stylesheet loads.
+  const links = { ".html": /\b(?:href|src)="([^"]+)"/g, ".css": /\burl\(\s*["']?([^"')]+)/gi }[extname(file)];
+  if (links) {
+    for (const m of text.matchAll(links)) {
+      const target = m[1].trim();
       if (/^(https?:|#)/.test(target)) continue;
       if (target.startsWith("/")) {
         problems.push(`${rel}: root-relative link ${target} breaks under the /NavSentinel/ project path`);
@@ -92,6 +94,10 @@ for (const file of files) {
       if (!existsSync(resolved)) problems.push(`${rel}: broken local link ${target}`);
     }
   }
+}
+
+for (const name of PINNED.keys()) {
+  if (!existsSync(join(root, name))) problems.push(`${name}: reviewed file is missing`);
 }
 
 if (problems.length) {

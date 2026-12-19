@@ -143,4 +143,4 @@ article.prose ul { padding-left: 1.2rem; display: grid; gap: .6rem }
   .ledger article { grid-template-columns: minmax(0, 1fr) }
   .prose-hero .seal { position: relative; display: block; inset: auto; width: 78%; margin: 0 0 1.2rem -.5rem }
 }
-@media (forced-colors: active) { .art i, .seal { background: CanvasText } svg, svg .way { stroke: CanvasText } svg .hand { fill: CanvasText } }
+@media (forced-colors: active) { .art i, .seal { background: CanvasText } .art .landed { background: Highlight } svg, svg .way { stroke: CanvasText } svg .hand { fill: CanvasText } }
