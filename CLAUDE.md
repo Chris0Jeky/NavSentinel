@@ -53,6 +53,7 @@ Avoid bulk-reading `node_modules/`, generated output, `test-results/`,
 | --- | --- |
 | TypeScript | `npm run typecheck` and `npm run lint` |
 | One unit seam | `npx vitest run tests/<name>.test.ts` |
+| Quick pass over what a branch touched | `npx vitest run --changed origin/main`; it misses tests that read files with `fs`, so it never replaces `npm test` (CI always runs every unit test) |
 | Shared/content/service-worker logic | `npm test` |
 | Manifest, worker imports, bundling | `npm run build` |
 | Content-loader identity, MV3 worker imports | `npm run check:content-loader` and `npm run check:mv3-worker` |
@@ -68,7 +69,10 @@ Avoid bulk-reading `node_modules/`, generated output, `test-results/`,
 | Package/release code | `npm run package:ext` |
 
 `.github/workflows/ci.yml` runs product `build-and-unit` and `e2e` jobs, plus a
-tag-only release job. Every Playwright lane needs a build first; the default and branded lanes fail
+tag-only release job. `e2e` is the result of five parallel shards planned by
+`scripts/ci-e2e-plan.mjs`: a pull request runs all browser tests unless every changed path
+is on its allowlist (then none) or only specs changed (then those plus smoke). Pushes to
+`main`, tags and manual runs (`gh workflow run ci.yml --ref <branch>`) always run them all. Every Playwright lane needs a build first; the default and branded lanes fail
 fast when `extension/dist/` is absent. `NAVSENTINEL_ALLOW_MISSING_BUILD=1` opts out,
 but every extension spec then skips, so such a run is never a passing proving command.
 Specs in the other lanes may still skip without a build. The default Playwright run selects smoke,
