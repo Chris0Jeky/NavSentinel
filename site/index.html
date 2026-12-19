@@ -96,6 +96,38 @@
       </div>
     </section>
 
+    <section class="trick" data-palette aria-labelledby="trick-title">
+      <form class="wrap" autocomplete="off">
+        <div class="told">
+          <h2 id="trick-title">Fall for one, safely.</h2>
+          <p class="before">Double-click the ticket button on this pretend page, at your usual speed. Then look at what you pressed.</p>
+          <div class="result" aria-live="polite">
+            <p class="between"><strong>The page has changed under your cursor.</strong> In a real double click you would not have had time to notice. Press the same spot again to finish it.</p>
+            <div class="after">
+              <p><strong>You just pressed Allow.</strong> Your first click closed the ticket page. A permission page was waiting behind it, with its Allow button in the same place, and your second click landed there.</p>
+              <p>This is DoubleClickjacking. Heedline watches for its signs: a new window, a change to the page behind it, and a quick second click. Together they raise that click's risk score. The whole attack is not yet tested end to end in a real browser, so stay wary of any page that asks for a double click.</p>
+            </div>
+            <button class="button" type="reset">Try it again</button>
+          </div>
+        </div>
+        <div class="desk">
+          <div class="page-mock front">
+            <div class="url" aria-hidden="true">free-tickets.example</div>
+            <div class="lure"><strong>Your free ticket is ready</strong><p>Double-click the button to open it.</p></div>
+            <label class="press one"><input type="radio" name="ticket" aria-describedby="trick-keys"><span>Open my ticket</span></label>
+          </div>
+          <div class="page-mock behind">
+            <div class="url" aria-hidden="true">mail.example</div>
+            <div class="lure"><strong>Let Free Tickets read your mail?</strong><p>It will be able to see, send and delete messages.</p></div>
+            <label class="press two"><input type="radio" name="allow"><span>Allow</span></label>
+            <span class="press no" aria-hidden="true">Cancel</span>
+            <p class="done">Access allowed</p>
+          </div>
+        </div>
+        <p class="fineprint">An illustration built from two radio buttons. Nothing is opened, allowed or sent, and Heedline plays no part in it. <span id="trick-keys">With a keyboard, press Space on the ticket button, then Tab, then Space again.</span></p>
+      </form>
+    </section>
+
     <section id="watches" class="watches" aria-labelledby="watches-title">
       <div class="wrap">
         <h2 id="watches-title">Six kinds of browser trickery, scored locally.</h2>
@@ -109,7 +141,7 @@
           </article>
           <article>
             <h3>The swap between two clicks</h3>
-            <p>Some attacks open a window, wait for the first click, then move a sensitive button under the second one. Heedline correlates the timing across the page, the new tab and its opener, and warns or blocks the flow.</p>
+            <p>Some attacks open a window, wait for the first click, then move a sensitive button under the second one. Heedline looks for that pattern across the page, the new tab and its opener, and counts it towards the click's risk score.</p>
             <p class="state"><b>DoubleClickjacking</b> On in Smart and Strict</p>
           </article>
           <article>
