@@ -41,10 +41,10 @@ the visitor's system setting.
 - The cover leans toward the pointer and leaves rings behind it, through `:hover` and `:has()`. The round
   button at the lower right is a checkbox that pauses all motion; with reduced motion set, nothing moves
   and the button is hidden.
-- "Fall for one, safely" is two checkboxes laid over each other, with no script. The first click hides the
+- "Fall for one, safely" is two radio buttons laid over each other, with no script. The first click hides the
   ticket page, so the second click of a real double click lands on Allow. Both buttons must keep exactly
   the same position and size, or the trick stops working. It opens, allows and sends nothing.
-- Sizes are in `rem`, and the root size grows on windows wider than about 1600 px.
+- Sizes are in `rem`, and the root size grows on windows wider than about 1700 px.
 - `site/fonts/` has Besley and Sofia Sans, both under the SIL Open Font License 1.1, with
   their licences beside them.
 

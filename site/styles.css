@@ -16,8 +16,8 @@
   }
 }
 *, *::before, *::after { box-sizing: border-box }
-/* Everything is sized in rem, so past 1600px the whole page grows instead of leaving wide margins. */
-html { scroll-behavior: smooth; font-size: clamp(100%, 48% + .52vw, 150%) }
+/* Everything is sized in rem, so past about 1700px the whole page grows instead of leaving wide margins. Below that the kit's own size stands. */
+html { scroll-behavior: smooth; font-size: clamp(var(--step-0), 57% + .58vw, 150%) }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
 h1, h2 { font-weight: 560; letter-spacing: -.028em }
 h2 { font-size: clamp(2rem, 1.4rem + 2.3vw, 3.5rem); line-height: 1.04; max-width: 20ch }
@@ -146,8 +146,9 @@ svg .hand { fill: var(--ink); stroke: var(--ground); stroke-width: 2 }
 .gap-list span { display: block; max-width: 30ch; line-height: 1.4 }
 
 /* The double click: one pretend page lies on top of another, and the first click takes the top one away.
-   Both buttons sit in exactly the same place, so a real double click presses the second. Two checkboxes, no script. */
-.trick { background: #0c2b26; color: #eef7f1; --ink: #eef7f1; --muted: #b4cbc1; --ground: #0c2b26; --paper: #14382f; --stroke: #6fae9b }
+   Both buttons sit in exactly the same place, so a real double click presses the second. Two radio buttons, which a further
+   click cannot undo, and no script. The section has its own palette, dark in both colour schemes. */
+.trick { background: var(--ground); color: var(--ink); --ink: #eef7f1; --muted: #b4cbc1; --ground: #0c2b26; --paper: #14382f; --link: #a5e0cb; --accent: #f9b44a; --stroke: #6fae9b }
 .trick .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1.6rem clamp(1.5rem, 5vw, 5rem); align-items: start }
 .trick :is(.before, .result) { margin-block-start: 1.2rem; font-size: 1.12em; max-inline-size: 34rem; & p + p { margin-block-start: .8rem } }
 .trick .result { min-block-size: 15.5rem; & strong { color: #f9b44a } & button { margin-block-start: 1.2rem; font-size: 1rem } }
@@ -158,7 +159,7 @@ svg .hand { fill: var(--ink); stroke: var(--ground); stroke-width: 2 }
 .desk .lure p { margin-block-start: .4rem; color: #414b57 }
 .press { position: absolute; inset: auto auto 2.2rem 1.6rem; inline-size: 12.5rem; block-size: 3.5rem; display: grid; place-content: center; border-radius: 6px; background: #1f5fd0; color: #fff; font-weight: 600; cursor: pointer;
   & input { position: absolute; inset: 0; margin: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer }
-  &:has(:focus-visible) { outline: 3px solid #f5a623; outline-offset: 3px }
+  &:has(:focus-visible) { outline: 3px solid #0c2b26; outline-offset: 3px }
 }
 .press input:focus-visible { outline: none }
 .press.no { inset-inline-start: 15rem; inline-size: 7rem; background: #e6eaee; color: #1b2430; cursor: default }
@@ -170,7 +171,7 @@ svg .hand { fill: var(--ink); stroke: var(--ground); stroke-width: 2 }
 }
 .trick:has(.two :checked) {
   & .between { display: none } & .after, & .done { display: block }
-  & .two { outline: 3px dashed #f5a623; outline-offset: 5px }
+  & .two:not(:has(:focus-visible)) { outline: 3px dashed #c45a00; outline-offset: 5px }
 }
 .behind:not(.trick:has(.one :checked) *) { visibility: hidden }
 @media (prefers-reduced-motion: reduce) { .desk .front { transition: none } }
@@ -245,7 +246,7 @@ article.prose ul { padding-left: 1.2rem; display: grid; gap: .6rem }
   /* Results go below the pretend page, so nothing above the button moves between the two clicks. */
   .trick .told { display: contents } .trick .desk { order: 1 } .trick .result { order: 2; min-block-size: 0; margin: 0 } .trick .fineprint { order: 3 } .trick .before { margin: 0 }
   .desk { block-size: 23.5rem }
-  .press { inline-size: 10.5rem } .press.no { inset-inline-start: 13rem; inline-size: 5.5rem }
+  .press { inset-inline-start: 1.2rem; inline-size: calc(62% - 1.2rem) } .press.no { inset-inline: calc(62% + .6rem) 1.2rem; inline-size: auto }
   .site-footer .wrap { padding-block-end: 5rem }   /* the last links clear the pause button */
   .prose-hero .seal { position: relative; display: block; inset: auto; width: 78%; margin: 0 0 1.2rem -.5rem }
 }
