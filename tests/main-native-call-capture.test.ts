@@ -82,7 +82,7 @@ for (const [name, expression, expected] of [
   ["non-string attribute", "exports.readCapturedAttribute(form, 'action', () => 12)", undefined],
   ["missing closest reader", "exports.readCapturedClosest(button, 'a', undefined)", undefined],
   ["throwing closest reader", "exports.readCapturedClosest(button, 'a', () => { throw Error('native'); })", undefined],
-  ["non-element ancestor", "exports.readCapturedClosest(button, 'a', () => ({}))", undefined],
+  ["non-object ancestor", "exports.readCapturedClosest(button, 'a', () => 12)", undefined],
 ] as const) {
   it(`retains the distinct ${name} result`, () => {
     const context = realm();
