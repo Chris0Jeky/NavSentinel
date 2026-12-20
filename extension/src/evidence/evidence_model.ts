@@ -17,7 +17,7 @@ export const EVIDENCE_KINDS = [
  * carries: the Lab/desktop importer rejects a whole file on an unknown kind, so
  * a kind joins EVIDENCE_KINDS only together with that importer.
  */
-const JOURNAL_ONLY_KINDS = ["fullscreen_locker_exit"] as const satisfies readonly EventKind[];
+export const JOURNAL_ONLY_KINDS = ["fullscreen_locker_exit"] as const satisfies readonly EventKind[];
 const kinds = new Set<string>(EVIDENCE_KINDS);
 const journalKinds = new Set<string>([...EVIDENCE_KINDS, ...JOURNAL_ONLY_KINDS]);
 export const MAX_EVIDENCE_EVENTS = 5000;
