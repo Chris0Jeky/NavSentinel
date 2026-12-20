@@ -18,6 +18,12 @@
  *   --headed       Run browser in headed mode (visible)
  *   --timeout MS   Per-site timeout in ms (default: 30000)
  *   --resume       Resume from last incomplete run (skips already-tested sites)
+ *
+ * Login-form survey (#801): the prompt-based FP rate never exercises credential
+ * scoring, because the crawl does not focus or submit forms. Each visited page's
+ * password forms are therefore also recorded, with where they would submit, in
+ * <out>.login-forms.csv, and the report counts sites whose login forms post to
+ * an IP literal. The survey reads the DOM only; it never types or submits.
  */
 
 import { chromium } from "playwright";
@@ -27,6 +33,7 @@ import os from "node:os";
 import https from "node:https";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
+import { classifyLoginFormActions, collectLoginFormActionsInPage } from "./login-form-actions.mjs";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -309,6 +316,15 @@ const CSV_HEADER = csvRow(
   "error"
 );
 
+const LOGIN_FORMS_CSV_HEADER = csvRow(
+  "rank",
+  "domain",
+  "page_url",
+  "action_url",
+  "action_host",
+  "ip_literal"
+);
+
 // ── Browser interaction ────────────────────────────────────────────
 
 /**
@@ -384,7 +400,7 @@ async function visitSite(context, domain, timeoutMs) {
     if (pageRef.page) {
       try { await pageRef.page.close(); } catch { /* already closed */ }
     }
-    return { url, events: [], error: err.message };
+    return { url, events: [], loginForms: [], error: err.message };
   } finally {
     clearTimeout(timerId);
   }
@@ -396,6 +412,27 @@ async function visitSite(context, domain, timeoutMs) {
  */
 async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
   let page;
+  // Password forms seen on the homepage and visited subpages (#801 survey).
+  const loginForms = [];
+  const surveyLoginForms = async () => {
+    // Every frame, because the credential guard runs in all frames and some
+    // sites embed their login form in an iframe. Each frame fails on its own.
+    const seen = new Set(loginForms.map((f) => `${f.pageUrl} ${f.actionUrl}`));
+    let frames = [];
+    try { frames = page.frames(); } catch { /* page already closed */ }
+    for (const frame of frames) {
+      let found;
+      try {
+        found = await frame.evaluate(collectLoginFormActionsInPage);
+      } catch {
+        continue; // A detached, navigating or blocked frame contributes nothing
+      }
+      for (const form of classifyLoginFormActions(found)) {
+        const key = `${form.pageUrl} ${form.actionUrl}`;
+        if (!seen.has(key)) { seen.add(key); loginForms.push(form); }
+      }
+    }
+  };
 
   try {
     // Clear event log before visiting
@@ -428,6 +465,7 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
         return {
           url,
           events: [],
+          loginForms: [],
           error: `Navigation failed: ${navErr.message}`,
         };
       }
@@ -447,6 +485,7 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
     // the FP rate, and clear the log before measuring interactions.
     const initialLoadEvents = await extractEventLog(context);
     await clearEventLog(context);
+    await surveyLoginForms();
 
     // Perform basic interactions: scroll
     try {
@@ -475,6 +514,7 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
         await page.click(linkSelector, { timeout: 5000 });
         await page.waitForLoadState("domcontentloaded", { timeout: timeoutMs });
         await page.waitForTimeout(1500);
+        await surveyLoginForms();
 
         // Scroll on subpage too
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 3));
@@ -497,12 +537,14 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
     return {
       url: page.url(),
       events,
+      loginForms,
       error: null,
     };
   } catch (err) {
     return {
       url,
       events: [],
+      loginForms,
       error: err.message,
     };
   } finally {
@@ -671,6 +713,17 @@ async function main() {
     csvStream.write("\uFEFF" + CSV_HEADER + "\n");
   }
 
+  // Login-form survey sidecar (#801), next to the main report.
+  const loginFormsPath = opts.out.replace(/\.csv$/i, "") + ".login-forms.csv";
+  const loginFormsAppend = appendMode && fs.existsSync(loginFormsPath);
+  const loginFormsStream = fs.createWriteStream(loginFormsPath, {
+    flags: loginFormsAppend ? "a" : "w",
+    encoding: "utf-8",
+  });
+  if (!loginFormsAppend) {
+    loginFormsStream.write("\uFEFF" + LOGIN_FORMS_CSV_HEADER + "\n");
+  }
+
   // Launch browser with extension
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-fp-"));
 
@@ -694,6 +747,7 @@ async function main() {
   } catch (err) {
     console.error(`Failed to launch browser: ${err.message}`);
     csvStream.end();
+    loginFormsStream.end();
     fs.rmSync(userDataDir, { recursive: true, force: true });
     process.exit(1);
   }
@@ -707,6 +761,7 @@ async function main() {
     await context.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
     csvStream.end();
+    loginFormsStream.end();
     process.exit(1);
   }
 
@@ -717,6 +772,10 @@ async function main() {
   let fpSiteCount = 0;       // unique sites with at least one interaction-phase FP
   let fpEventCount = 0;      // total interaction-phase FP events (for detail reporting)
   let initialLoadFpCount = 0;
+  let loginFormSites = 0;    // sites with at least one password form seen
+  let loginFormCount = 0;    // distinct (page, action) password forms seen
+  let ipActionSites = 0;     // sites with a password form posting to an IP literal
+  let ipActionForms = 0;
   let interrupted = false;
   const startTime = Date.now();
 
@@ -748,6 +807,22 @@ async function main() {
     try {
       process.stdout.write(`${progress} Testing ${domain}... `);
       const result = await visitSite(context, domain, opts.timeout);
+
+      const forms = result.loginForms ?? [];
+      if (forms.length > 0) {
+        loginFormSites++;
+        loginFormCount += forms.length;
+        const ipForms = forms.filter((f) => f.ipLiteral);
+        if (ipForms.length > 0) {
+          ipActionSites++;
+          ipActionForms += ipForms.length;
+        }
+        for (const f of forms) {
+          loginFormsStream.write(
+            csvRow(rank, domain, f.pageUrl, f.actionUrl, f.actionHost, f.ipLiteral ? "yes" : "no") + "\n"
+          );
+        }
+      }
 
       if (result.error) {
         // Site had an error (timeout, unreachable, etc.)
@@ -843,6 +918,7 @@ async function main() {
 
   // Cleanup
   csvStream.end();
+  loginFormsStream.end();
   try {
     await context.close();
   } catch {
@@ -872,9 +948,20 @@ async function main() {
   Time elapsed:      ${elapsed}s
   Target:            < 0.1%
 ────────────────────────────────────────────
+  Login forms seen:  ${loginFormCount} on ${loginFormSites} sites
+  Posting to an IP:  ${ipActionForms} forms on ${ipActionSites} sites (#801 IP_ACTION_HOST exposure)
+────────────────────────────────────────────
   Report: ${opts.out}
+  Login forms: ${loginFormsPath}
 ════════════════════════════════════════════
 `);
+
+  if (ipActionSites > 0) {
+    console.log("Login forms posting to an IP literal (would score IP_ACTION_HOST unless the page is also an IP):");
+    const lines = fs.readFileSync(loginFormsPath, "utf-8").split("\n").filter((line) => line.endsWith(",yes"));
+    for (const line of lines.slice(0, 20)) console.log(`  ${line}`);
+    if (lines.length > 20) console.log(`  ... and ${lines.length - 20} more`);
+  }
 
   if (fpSiteCount > 0) {
     console.log("False positive details:");
