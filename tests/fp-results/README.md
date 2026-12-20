@@ -49,6 +49,25 @@ npm run measure:fp -- --resume --out tests/fp-results/report-PREVIOUS.csv
 | `is_false_positive` | `yes` if the event represents a false positive      |
 | `error`           | Error message if the site could not be tested         |
 
+## Login-form survey (`report-*.login-forms.csv`)
+
+The crawl never focuses or submits a credential form, so the FP rate above
+cannot see a credential-scoring change. Each run therefore also writes a
+sidecar file next to the main report with one row per password form seen on a
+visited page, and the final report counts sites whose login forms post to an IP
+literal. That count is the false-positive exposure of the `IP_ACTION_HOST`
+signal (#801). The survey only reads the DOM; it never types into or submits a
+form.
+
+| Column        | Description                                              |
+|---------------|----------------------------------------------------------|
+| `rank`        | Tranco ranking                                           |
+| `domain`      | Domain name from the Tranco list                         |
+| `page_url`    | Page that holds the password form                        |
+| `action_url`  | Where the form (or a submit control's `formaction`) posts |
+| `action_host` | Hostname of `action_url`                                 |
+| `ip_literal`  | `yes` if `action_host` is an IPv4 or IPv6 literal        |
+
 ## Interpreting results
 
 - **Target**: < 0.1% false positive rate (fewer than 1 in 1000 sites).
