@@ -415,14 +415,22 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
   // Password forms seen on the homepage and visited subpages (#801 survey).
   const loginForms = [];
   const surveyLoginForms = async () => {
-    try {
-      const seen = new Set(loginForms.map((f) => `${f.pageUrl} ${f.actionUrl}`));
-      for (const form of classifyLoginFormActions(await page.evaluate(collectLoginFormActionsInPage))) {
+    // Every frame, because the credential guard runs in all frames and some
+    // sites embed their login form in an iframe. Each frame fails on its own.
+    const seen = new Set(loginForms.map((f) => `${f.pageUrl} ${f.actionUrl}`));
+    let frames = [];
+    try { frames = page.frames(); } catch { /* page already closed */ }
+    for (const frame of frames) {
+      let found;
+      try {
+        found = await frame.evaluate(collectLoginFormActionsInPage);
+      } catch {
+        continue; // A detached, navigating or blocked frame contributes nothing
+      }
+      for (const form of classifyLoginFormActions(found)) {
         const key = `${form.pageUrl} ${form.actionUrl}`;
         if (!seen.has(key)) { seen.add(key); loginForms.push(form); }
       }
-    } catch {
-      // A page that navigated away or blocked evaluation contributes nothing
     }
   };
 

@@ -11,7 +11,7 @@
 import { isIP } from "node:net";
 
 /**
- * Runs inside the page (pass to page.evaluate). Returns the resolved action URL
+ * Runs inside one document (pass to frame.evaluate for each frame). Returns the resolved action URL
  * of every form that contains a password field. `form.action` is already
  * resolved by the browser and falls back to the document URL when the attribute
  * is missing or empty. A submit control's `formaction` override is included too.
@@ -27,12 +27,24 @@ export function collectLoginFormActionsInPage() {
     out.push({ pageUrl: document.location.href, actionUrl });
   };
   for (const form of Array.from(document.forms)) {
+    // Associated controls, not only descendants: a password field or submit
+    // button outside the <form> can join it with form="id", as the shipped
+    // credential guard also counts. form.elements already includes them in a
+    // browser; the id lookup covers DOMs that do not.
+    const controls = new Set(Array.from(form.elements));
+    if (form.id) {
+      for (const el of Array.from(document.querySelectorAll("[form]"))) {
+        if (el.getAttribute("form") === form.id) controls.add(el);
+      }
+    }
+    const list = Array.from(controls);
     // The type property is lower-cased, so TYPE="PASSWORD" still matches.
-    const hasPassword = Array.from(form.querySelectorAll("input")).some((input) => input.type === "password");
+    const hasPassword = list.some((el) => el.tagName === "INPUT" && /** @type {HTMLInputElement} */ (el).type === "password");
     if (!hasPassword) continue;
     push(form.action || document.location.href);
-    for (const control of Array.from(form.querySelectorAll("[formaction]"))) {
-      const override = /** @type {HTMLButtonElement | HTMLInputElement} */ (control).formAction;
+    for (const el of list) {
+      if (!el.hasAttribute("formaction")) continue;
+      const override = /** @type {HTMLButtonElement | HTMLInputElement} */ (el).formAction;
       if (override) push(override);
     }
   }

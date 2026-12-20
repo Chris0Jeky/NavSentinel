@@ -86,6 +86,20 @@ describe("collectLoginFormActionsInPage", () => {
     ]);
   });
 
+  it("counts a password field and submit button joined to the form with form=id", () => {
+    setPage(`
+      <form id="login" action="/session"></form>
+      <input type="password" form="login">
+      <button form="login" formaction="https://9.9.9.9/collect">Sign in</button>
+      <form id="search" action="/search"><input name="q"></form>
+    `);
+    const rows = classifyLoginFormActions(collectLoginFormActionsInPage());
+    expect(rows.map((r) => [r.actionHost, r.ipLiteral])).toEqual([
+      ["www.example.org", false],
+      ["9.9.9.9", true],
+    ]);
+  });
+
   it("still works from its source text alone, as page.evaluate runs it", () => {
     // Playwright serialises the function, so it must not close over module scope.
     setPage(`<form action="https://1.2.3.4/x"><input type="password"></form>`);
