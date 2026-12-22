@@ -59,13 +59,17 @@
       if (own !== undefined) button.setAttribute("formtarget", own);
       form.append(button);
       document.body.append(form);
-      if (getter) {
-        Object.defineProperty(Object.prototype, "0", {
-          configurable: true,
-          get() { form.target = "_top"; },
-        });
-      }
-      window.__nsRun = () => (legacy ? form.submit() : form.requestSubmit(button));
+      window.__nsRun = () => {
+        // Installed here, because it also breaks the test runner's own calls into the page.
+        if (getter) {
+          Object.defineProperty(Object.prototype, "0", {
+            configurable: true,
+            get() { form.target = "_top"; },
+          });
+        }
+        if (legacy) form.submit();
+        else form.requestSubmit(button);
+      };
     })();
   </script>
 </body>
