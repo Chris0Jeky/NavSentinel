@@ -23,3 +23,5 @@ feeds/
 tests/benchmark-results/*
 !tests/benchmark-results/.gitkeep
 *.stackdump
+# Local session records (npm run gym:play) and other scratch output
+.runtime/

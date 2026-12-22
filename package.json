@@ -44,6 +44,7 @@
     "demo:showcase:record": "node scripts/run_demo.mjs core --record",
     "package:ext": "npm run check:mv3-worker && npm run check:content-loader && node scripts/package.mjs",
     "gym:serve": "vite gym --port 5173 --strictPort",
+    "gym:play": "node gym/play/run.js",
     "update:psl": "node scripts/update-psl.mjs",
     "measure:fp": "node scripts/measure-fp.mjs",
     "build:bloom": "node scripts/build-bloom-filter.mjs",
