@@ -583,9 +583,11 @@ export function consentWithdrawn(): boolean {
  * off", and nothing turns that page's guards on again until it is reloaded.
  */
 export function onGuardSettingsChange(cb: (s: SuiteSettings) => void): void {
+  // Each frame has two subscribers, and both must be told.
+  let told = false;
   const check = (raw: unknown): void => {
-    if (withdrawn || isConsentGranted(raw)) return;
-    withdrawn = true;
+    if (told || (!withdrawn && isConsentGranted(raw))) return;
+    told = withdrawn = true;
     // The loader then tells the popup that nothing runs here (UI_FENCE_STATE).
     const fence = (globalThis as { __navsentinelUiFence?: { w?: boolean } }).__navsentinelUiFence;
     if (fence) fence.w = true;

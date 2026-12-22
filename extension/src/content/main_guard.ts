@@ -2086,7 +2086,7 @@ softPatchProto(documentPrototype, "execCommand", function (this: Document, comma
     // say "copy" to the browser and something else to this check; and cover
     // "cut". The selection is read first because a cut deletes it (#1166).
     const name = `${command}`;
-    const clipLike = natives.test(/^c(opy|ut)$/i, name);
+    const clipLike = !stopped && natives.test(/^c(opy|ut)$/i, name);
     let selText = "";
     if (clipLike) {
       try {

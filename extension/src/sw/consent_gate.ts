@@ -22,6 +22,8 @@ const RETRY_MS = 500;
 
 /** Whether open pages may hold running scripts, which a withdrawal then has to stop. */
 let pagesRun = false;
+/** From a no until it is carried out. A yes stored meanwhile came from a page, not the person. */
+let withdrawing = false;
 const startWork: Array<() => void> = [];
 
 /** Wrap a browser-event listener so it only ever sees events covered by consent. */
@@ -96,7 +98,7 @@ async function showPaused(paused: boolean): Promise<void> {
 }
 
 async function applyConsent(): Promise<boolean> {
-  const allowed = isConsentGranted(await readConsent());
+  const allowed = isConsentGranted(await readConsent()) && !withdrawing;
   if (allowed) {
     swState.resume();
     granted = true;
@@ -124,11 +126,11 @@ async function applyConsent(): Promise<boolean> {
   await showPaused(true).catch(() => {});
   if (pagesRun) await new Promise((resolve) => setTimeout(resolve, WITHDRAWAL_NOTICE_MS));
   await allowPagesStorage(false);
-  if (failed.length) throw failed[0];
   // Page scripts could write until now. A yes that appeared meanwhile was not the
   // person's: the consent page is still waiting for this answer.
-  if (pagesRun && isConsentGranted(await readConsent())) await writeConsent(false);
-  pagesRun = false;
+  if ((pagesRun || withdrawing) && isConsentGranted(await readConsent())) await writeConsent(false);
+  if (failed.length) throw failed[0];
+  pagesRun = withdrawing = false;
   return false;
 }
 
@@ -144,7 +146,7 @@ export function syncConsent(): Promise<boolean> {
   });
   chain = next.catch(async (err: unknown) => {
     // No scripts, or an unreadable answer: say so, and take nothing in.
-    granted = false;
+    granted = withdrawing = false;
     resolveKnown();
     await showPaused(true).catch(() => {});
     console.warn("[NavSentinel] consent sync failed; will retry on worker restart:", err);
@@ -175,7 +177,10 @@ export function startConsentGate(): void {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes[CONSENT_KEY]) return;
     // A no counts from this moment, whatever happens to the steps that follow.
-    if (granted && !isConsentGranted(changes[CONSENT_KEY].newValue)) granted = false;
+    if (granted && !isConsentGranted(changes[CONSENT_KEY].newValue)) {
+      granted = false;
+      withdrawing = true;
+    }
     void syncConsent().catch(() => {});
   });
 }

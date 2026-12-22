@@ -597,6 +597,9 @@ describe("suite storage and allowlist migration", () => {
       const { CONSENT_KEY, CONSENT_VERSION } = await import("../extension/src/shared/consent");
       const seen: string[] = [];
       onGuardSettingsChange((s) => seen.push(`${s.nav.defaultMode}/${s.credential.mode}`));
+      // The navigation and credential guards each subscribe in the same frame.
+      const second: string[] = [];
+      onGuardSettingsChange((s) => second.push(`${s.nav.defaultMode}/${s.credential.mode}`));
       const strict = { "sentinelsuite:settings_v1": { nav: { defaultMode: "strict" }, credential: { mode: "strict" } } };
 
       await chrome.storage.local.set({ [CONSENT_KEY]: { granted: true, version: CONSENT_VERSION, at: 1 } });
@@ -606,6 +609,7 @@ describe("suite storage and allowlist migration", () => {
       await chrome.storage.local.set({ [CONSENT_KEY]: { granted: true, version: CONSENT_VERSION, at: 3 } });
       await chrome.storage.local.set(strict);
       expect(seen).toEqual(["strict/strict", "off/off"]);
+      expect(second).toEqual(seen);
     });
 
     it("normalizeStoredSuiteSettings is the shared read authority for non-record values", async () => {

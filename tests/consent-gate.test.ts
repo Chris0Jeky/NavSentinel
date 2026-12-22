@@ -178,6 +178,24 @@ describe("consent gate", () => {
     expect(state.registered).toEqual([]);
   });
 
+  it.each([false, true])("does not take a page's yes that lands before the first read (a step fails: %s)", async (fails) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { chrome, store, state } = setup(YES);
+    const gate = await load();
+    gate.startConsentGate();
+    await vi.runAllTimersAsync();
+    if (fails) chrome.scripting.unregisterContentScripts.mockRejectedValueOnce(new Error("refused"));
+    void chrome.storage.local.set({ [CONSENT_KEY]: { ...YES, granted: false } });
+    void chrome.storage.local.set({ [CONSENT_KEY]: YES });
+    await vi.runAllTimersAsync();
+    expect(isConsentGranted(store[CONSENT_KEY])).toBe(false);
+    expect(state.registered).toEqual([]);
+    // The person's own later yes still works.
+    await chrome.storage.local.set({ [CONSENT_KEY]: YES });
+    await vi.runAllTimersAsync();
+    expect(state.registered).toEqual(SCRIPTS);
+  });
+
   it("stops at once and finishes the other steps when one withdrawal step fails, and says it failed", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { chrome, calls } = setup(YES);

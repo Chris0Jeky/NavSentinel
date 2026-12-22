@@ -76,8 +76,11 @@ withdrawBtn.addEventListener("click", () => { void answerConsent(false); });
 reloadBtn.addEventListener("click", () => {
   reloadBtn.hidden = true;
   void chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }).then((tabs) =>
-    Promise.allSettled(tabs.map((tab) => chrome.tabs.reload(tab.id!)))).then(() =>
-    consentText("consentNote", "Open pages were reloaded."), () => { reloadBtn.hidden = false; });
+    Promise.all(tabs.map((tab) => chrome.tabs.reload(tab.id!)))).then(() =>
+    consentText("consentNote", "Open pages were reloaded."), () => {
+    consentText("consentNote", "Some pages could not be reloaded.");
+    reloadBtn.hidden = false;
+  });
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[CONSENT_KEY] && !acceptBtn.disabled) renderConsent(isConsentGranted(changes[CONSENT_KEY].newValue));

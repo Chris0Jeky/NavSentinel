@@ -136,8 +136,8 @@ These are read-only. They are never updated at runtime and require no network ca
   during a `copy` event to detect pastejacking; it keeps only the same length
   and boolean and drops the text immediately. Ordinary copies, where the page
   does not replace what you selected, are not read at all.
-  The credential content script also reads the text of every trusted paste or
-  drop on a page; while credential protection is not Off it checks the first
+  While credential protection is not Off, the credential content script also
+  reads the text of every trusted paste or drop on a page and checks the first
   4,096 characters for a sign-in authorization code pasted onto the wrong site
   (ConsentFix). The text is never stored or sent; a blocked paste logs the page
   address and a reason code, never the text, and an "allow once" choice keeps the

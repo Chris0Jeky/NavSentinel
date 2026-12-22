@@ -73,6 +73,15 @@ test("@smoke nothing runs before the yes, everything does after it, and a no tak
   await page.waitForFunction(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1");
   expect((await stored()).session).toContain("visited-page");
 
+  // How often the page-side guard looks at the selection when the page copies.
+  const selectionReads = () => page.evaluate(() => {
+    let reads = 0;
+    document.getSelection = () => { reads++; return null; };
+    document.execCommand("copy");
+    return reads;
+  });
+  expect(await selectionReads()).toBe(1);
+
   await ask.bringToFront();
   await ask.getByRole("button", { name: "Turn off and withdraw" }).click();
   await expect(ask.getByRole("heading", { name: "Turn on Heedline?" })).toBeVisible();
@@ -97,6 +106,7 @@ test("@smoke nothing runs before the yes, everything does after it, and a no tak
   }, url);
   // The popup reads this 0 as "not running on this page", also after a new yes.
   expect(await frameAnswer()).toBe(0);
+  expect(await selectionReads()).toBe(0);
 
   const later = await context.newPage();
   await later.goto(url);

@@ -27,7 +27,7 @@ by monitoring click context and navigation patterns locally.
   correctness paths still require them, exact navigation/redirect/OAuth URLs;
 - website content and resources: bounded page text/HTML and structural
   click/element signals, plus transient clipboard text/selection used to derive
-  command metadata; raw content is processed locally but is not stored,
+  command metadata, and pasted or dropped text checked for a sign-in code; raw content is processed locally but is not stored,
   exported, or transmitted;
 - form and authentication context: password-field presence, submit destination,
   and OAuth callback context—not password values or form-field contents;

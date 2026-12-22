@@ -484,7 +484,7 @@ export class SessionStateManager {
 
   /**
    * Consent withdrawn (#455): drop every tab's state, and all of session storage,
-   * which also holds the pending decisions. Work still in flight can write nothing back.
+   * which also holds the pending decisions. Work still in flight writes none of this state back.
    */
   async forgetAll(): Promise<void> {
     this.silenced = true;
