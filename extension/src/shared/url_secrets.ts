@@ -1,19 +1,22 @@
-/**
- * Sign-in secrets carried in addresses: OAuth/OIDC codes and tokens, SAML and CAS answers.
- * Also matched percent-encoded, as in `?next=https%3A%2F%2Fapp.test%2Fcb%3Fcode%3D...`.
- */
-const SECRET =
-  /((?:[?&#;]|%3F|%26|%23)(?:code|(?:access_|id_|refresh_|oauth_)?token|oauth_verifier|client_secret|assertion|samlresponse|ticket)(?:=|%3D))(?:(?!%26|%23)[^&#;\s])+/gi;
+/** Names of parameters that carry a sign-in secret: OAuth/OIDC, OAuth 1, SAML and CAS. */
+const NAME =
+  "(?:(?:device_|user_)?code|(?:(?:access|id|refresh|oauth|auth|session|logout)_?)?token(?:_hint)?|" +
+  "oauth_verifier|client_secret|(?:client_)?assertion|samlresponse|samlart|ticket)";
 
-/** The address with every sign-in secret emptied; host, path and other parameters stay. */
+/** `?code=...`: the value runs to the next `&` or `#`, whatever is encoded inside it. */
+const PLAIN = new RegExp(`([?&#;]${NAME}=)[^&#\\s]+`, "gi");
+
+/**
+ * The same inside an address carried by another parameter, as in
+ * `?next=https%3A%2F%2Fapp.test%2Fcb%3Fcode%3D...`, at any depth of encoding. The value
+ * ends at a separator of its own depth; a deeper one belongs to it.
+ */
+const NESTED = new RegExp(
+  `(%((?:25)*)(?:3F|26|23)${NAME}(?:=|%\\2(?:3D)))(?:(?!%\\2(?:26|23))[^&#\\s])+`,
+  "gi"
+);
+
+/** The address with every known sign-in secret emptied; the rest is unchanged. */
 export function withoutSecrets(url: string): string {
-  return url.replace(SECRET, "$1");
-}
-
-/**
- * Whether a remembered address is this one. The worker keeps exact addresses while it runs
- * and stores them without secrets, so one read back after a restart matches on the rest.
- */
-export function isRememberedUrl(remembered: string | undefined, url: string): boolean {
-  return remembered === url || (remembered !== undefined && remembered === withoutSecrets(url));
+  return url.replace(PLAIN, "$1").replace(NESTED, "$1");
 }

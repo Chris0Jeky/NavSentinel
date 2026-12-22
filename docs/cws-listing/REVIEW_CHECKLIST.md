@@ -57,7 +57,8 @@
 - [x] Privacy policy and CWS disclosure contain the affirmative Chrome Web
   Store User Data Policy Limited Use declaration
 - [x] OAuth callback `code`, `access_token`, and `id_token` values are redacted
-  before storage/export/logging while host/target binding still works
+  before storage and export while host/target binding still works (debug logging,
+  off by default, still prints a page's addresses to that page's own console)
 - [x] PRIVACY.md re-verified against the exact local release package after
   visual-sim excision
 - [ ] Re-verify PRIVACY.md and the privacy disclosure against the final local

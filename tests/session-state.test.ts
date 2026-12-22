@@ -1089,6 +1089,53 @@ describe("SW integration: state persistence through session storage", () => {
     });
   });
 
+  describe("addresses that lost their sign-in secret in a restart (#455)", () => {
+    const full = "https://source.test/cb?code=s3cret&state=1";
+    const stored = "https://source.test/cb?code=&state=1";
+    const other = "https://destination.test/cb?code=s3cret";
+    const otherStored = "https://destination.test/cb?code=";
+    const start = async (session: Record<string, unknown>) => {
+      const mock = createChromeMock();
+      Object.assign(mock.sessionStore, session);
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushAsync();
+      return mock;
+    };
+    const commit = { frameId: 0, transitionType: "link", transitionQualifiers: ["client_redirect"] };
+
+    it("goes back to the full address once the page has reported itself", async () => {
+      const mock = await start({ "ns_sw:lastUrl": { "14": stored } });
+      mock.dispatchRuntimeMessage({ type: "ns-nav-context" }, { tab: { id: 14, url: full }, frameId: 0 });
+      mock.emitCommitted({ ...commit, tabId: 14, url: "https://destination.test/" });
+      const answer = mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 14 } });
+      expect(mock.tabsGet).not.toHaveBeenCalled();
+      expect(answer).toMatchObject({ shouldRollback: true, prevUrl: full });
+    });
+
+    it.each([
+      ["the approved address", other, false],
+      ["another path", "https://destination.test/pay?code=s3cret", true],
+    ])("judges a restored allowance on %s", async (_name, url, rolledBack) => {
+      const mock = await start({
+        "ns_sw:lastUrl": { "14": stored },
+        "ns_sw:allowTarget": { "14": { url: otherStored, expiresAt: Date.now() + 5000 } },
+      });
+      mock.emitCommitted({ ...commit, tabId: 14, url });
+      await flushAsync();
+      expect("14" in ((mock.sessionStore["ns_sw:pendingRollback"] ?? {}) as object)).toBe(rolledBack);
+    });
+
+    it("recognises both ends of a restored forward offer", async () => {
+      const offer = { "ns_sw:pendingForward": { "14": { url: otherStored, returnUrl: stored, ts: Date.now() } } };
+      const ask = (mock: Awaited<ReturnType<typeof start>>, currentUrl: string) =>
+        mock.dispatchRuntimeMessage({ type: "ns-check-forward", currentUrl }, { tab: { id: 14 } });
+      const mock = await start(offer);
+      expect(ask(mock, other)).toMatchObject({ status: "already_on_forward" });
+      expect(ask(mock, full)).toMatchObject({ status: "offer", url: otherStored });
+    });
+  });
+
   it("persists allow-nav state to session storage", async () => {
     const mock = createChromeMock();
     vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);

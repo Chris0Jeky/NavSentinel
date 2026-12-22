@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isStaleDelivery } from "../extension/src/content/rollback_staleness";
-import { isRememberedUrl, withoutSecrets } from "../extension/src/shared/url_secrets";
+import { withoutSecrets } from "../extension/src/shared/url_secrets";
 
 const CALLBACK = "https://app.test/cb?code=s3cret-code&state=xyz";
 
@@ -11,7 +11,12 @@ describe("withoutSecrets", () => {
     ["https://app.test/#/cb?code=s3cret", "https://app.test/#/cb?code="],
     ["https://idp.test/next?to=https%3A%2F%2Fapp.test%2Fcb%3Fcode%3Ds3cret%26state%3D1&x=2", "https://idp.test/next?to=https%3A%2F%2Fapp.test%2Fcb%3Fcode%3D%26state%3D1&x=2"],
     ["https://app.test/acs?SAMLResponse=PHNhbWw%2B&RelayState=a", "https://app.test/acs?SAMLResponse=&RelayState=a"],
-    ["https://app.test/?ticket=ST-1-s3cret", "https://app.test/?ticket="]
+    ["https://app.test/?ticket=ST-1-s3cret", "https://app.test/?ticket="],
+    ["https://idp.test/logout?id_token_hint=ey.J.x&state=1", "https://idp.test/logout?id_token_hint=&state=1"],
+    ["https://sp.test/acs?SAMLart=AAQA&RelayState=a", "https://sp.test/acs?SAMLart=&RelayState=a"],
+    ["https://app.test/cb?code=ab%23c%26d;e&state=1", "https://app.test/cb?code=&state=1"],
+    ["https://a.test/?u=b%3Fcode%3Dx%2523y%26state%3D1", "https://a.test/?u=b%3Fcode%3D%26state%3D1"],
+    ["https://a.test/?u=b%253Fcode%253Ds3cret%2526state%253D1", "https://a.test/?u=b%253Fcode%253D%2526state%253D1"]
   ])("empties the secret in %s", (url, expected) => {
     expect(withoutSecrets(url)).toBe(expected);
     expect(withoutSecrets(expected)).toBe(expected);
@@ -25,23 +30,11 @@ describe("withoutSecrets", () => {
   ])("leaves %j alone", (url) => expect(withoutSecrets(url)).toBe(url));
 });
 
-describe("isRememberedUrl", () => {
-  it("matches the same address exactly, or as it was stored", () => {
-    expect(isRememberedUrl(CALLBACK, CALLBACK)).toBe(true);
-    expect(isRememberedUrl(withoutSecrets(CALLBACK), CALLBACK)).toBe(true);
-  });
-
-  it("does not accept another code, host, path or parameter", () => {
-    expect(isRememberedUrl(CALLBACK, CALLBACK.replace("s3cret", "other"))).toBe(false);
-    for (const [a, b] of [["app.test", "evil.test"], ["/cb", "/pay"], ["xyz", "abc"]] as const) {
-      expect(isRememberedUrl(withoutSecrets(CALLBACK), CALLBACK.replace(a, b))).toBe(false);
-    }
-    expect(isRememberedUrl(undefined, CALLBACK)).toBe(false);
-  });
-
+describe("isStaleDelivery", () => {
   it("keeps a rollback deliverable after a restart", () => {
     expect(isStaleDelivery(withoutSecrets(CALLBACK), CALLBACK)).toBe(false);
     expect(isStaleDelivery(withoutSecrets(CALLBACK), "https://app.test/home")).toBe(true);
+    expect(isStaleDelivery(CALLBACK, CALLBACK.replace("s3cret", "other"))).toBe(true);
   });
 });
 
@@ -81,7 +74,14 @@ describe("stored tab state", () => {
 
     const restarted = new SessionStateManager();
     await restarted.hydrate();
-    expect(isRememberedUrl(restarted.allowStartedByTab.get(7), CALLBACK)).toBe(true);
+    const restored = restarted.allowStartedByTab.get(7);
+    expect(restarted.isRemembered(restored, CALLBACK)).toBe(true);
+    for (const [a, b] of [["app.test", "evil.test"], ["/cb", "/pay"], ["xyz", "abc"]] as const) {
+      expect(restarted.isRemembered(restored, CALLBACK.replace(a, b))).toBe(false);
+    }
+    // Remembered live, an address with an empty or another code is a different address.
+    expect(live.isRemembered(withoutSecrets(CALLBACK), CALLBACK)).toBe(false);
+    expect(live.isRemembered(CALLBACK, CALLBACK.replace("s3cret", "other"))).toBe(false);
     expect(restarted.redirectChainData.get(7)?.hops).toHaveLength(1);
   });
 });

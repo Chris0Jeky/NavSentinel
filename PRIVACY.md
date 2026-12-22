@@ -106,13 +106,16 @@ behavioural store listed in the table (#474).
 windows, gesture tokens, rollback/forward/OAuth URLs, redirect chains,
 and child-window tracking so behavior survives service-worker restarts. It is
 cleared when the browser closes. Addresses are written there without the values
-of known sign-in parameters: authorization codes, access, ID, refresh and OAuth
-tokens, client secrets, and SAML and CAS answers. The rest of the address stays,
+of parameters named like a sign-in secret: `code`, `token`, access, ID, refresh
+and OAuth tokens, client secrets and assertions, and SAML and CAS answers. The rest of the address stays,
 because a rollback or an allowance must still match the exact host, path and
 other parameters. The running worker keeps the full address in memory only. A
-secret under a parameter name Heedline does not know, or in the path, is not
-recognised. After Chrome restarts the worker, a rollback to a sign-in callback
-page opens it without its code, so that page may ask you to sign in again.
+secret under a name Heedline does not know, under a percent-encoded name, or in
+the path is not recognised. After Chrome restarts the worker, going back to or on
+to a remembered page opens it without those values: a sign-in page may ask you to
+sign in again, and an ordinary page that uses `code` or `token` for something else
+may open without it. Debug logging, off by default, prints addresses to the
+console of the page they came from; they are not stored by it.
 
 ## Build-Time Assets And Profiles
 

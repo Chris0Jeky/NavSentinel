@@ -273,6 +273,18 @@ export class SessionStateManager {
   // Redirect chain data (separate because RedirectChainTracker has its own class)
   readonly redirectChainData = new Map<number, RedirectChain>();
 
+  /** Text read back at start-up: its addresses have lost their sign-in secrets. */
+  private readonly restoredText = new Set<string>();
+
+  /**
+   * Whether a remembered address is this one. Only an address read back after a restart
+   * may differ, and only in its secrets: an address remembered live must match exactly.
+   */
+  isRemembered(remembered: string | undefined, url: string): boolean {
+    return remembered === url || (remembered !== undefined &&
+      this.restoredText.has(remembered) && remembered === withoutSecrets(url));
+  }
+
   private _hydrated = false;
   private _canPersist = false;
   private _hydratePromise: Promise<void> | null = null;
@@ -329,6 +341,10 @@ export class SessionStateManager {
       return;
     }
 
+    JSON.stringify(data, (_key, value: unknown) => {
+      if (typeof value === "string") this.restoredText.add(value);
+      return value;
+    });
     this._restoreMap(this.allowUntilByTab, data[KEYS.allowUntil], isFiniteNumber);
     this._restoreMap(this.gestureUntilByTab, data[KEYS.gestureUntil], isFiniteNumber);
     this._restoreMap(this.allowStartedByTab, data[KEYS.allowStarted], isString);
@@ -495,7 +511,7 @@ export class SessionStateManager {
     for (const store of this.stores()) store.clear();
   }
 
-  /** Every per-tab store: each Map and Set of this class is keyed by tab id. */
+  /** Every store. All are keyed by tab id but restoredText, which no tab id can match. */
   private stores(): (Map<number, unknown> | Set<number>)[] {
     return Object.values(this).filter((value) => value instanceof Map || value instanceof Set);
   }
