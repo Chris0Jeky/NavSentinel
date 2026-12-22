@@ -72,11 +72,10 @@ purpose-specific URL minimization sign-off before beta.
   are not read.
 - Text you paste or drop, including a password, is checked in memory for a
   sign-in code meant for another site. It is not stored or transmitted.
-- No password values or form-field contents are stored or transmitted. Current
-  exact operational URLs can contain OAuth authorization codes, access/ID
-  tokens, or other response parameters; RI-06/#455 must redact these before any
-  storage, export, or logging and minimize any strictly required residual while
-  preserving host/target binding.
+- No password values or form-field contents are stored or transmitted. The
+  values of known sign-in parameters (OAuth codes and tokens, client secrets,
+  SAML and CAS answers) are removed from per-tab addresses before they are
+  written to session storage; the running worker holds full addresses in memory.
 - No analytics, telemetry, or crash reports
 - No third-party tracking or advertising
 
@@ -111,9 +110,10 @@ boundaries rather than assuming onboarding satisfies both:
 scripts; the worker registers them only after the person presses "Turn on
 protection" on a page that lists the categories above, and removes them on
 withdrawal. `tests/e2e/consent.spec.ts` covers passivity, activation, withdrawal
-and restart in a real browser. **Still open:** boundary 1, and redaction of OAuth
-`code`, `access_token`, and `id_token` values before storage/export/logging.
-#455/PM-03 blocks beta until both are done.
+and restart in a real browser. OAuth `code`, `access_token` and
+`id_token` values are removed before per-tab addresses are stored
+(`tests/url-secrets.test.ts`); exported event rows already drop the query and
+fragment. **Still open:** boundary 1. #455/PM-03 blocks beta until it is done.
 
 ### Limited Use Declaration
 

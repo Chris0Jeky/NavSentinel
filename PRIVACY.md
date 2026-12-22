@@ -30,8 +30,7 @@ The answer itself is stored in `chrome.storage.local` with its date. It is not
 in the export, and importing a file cannot answer for you.
 
 Still open before a beta (#455): the store listing and its Privacy Practices
-must say the same thing before installation, and sign-in codes and tokens must
-be removed from recorded addresses.
+must say the same thing before installation.
 
 Heedline's use of information received through Chrome APIs adheres to the
 Chrome Web Store User Data Policy, including the Limited Use requirements. Data
@@ -104,14 +103,16 @@ The unified reset now exists as **Clear behavioural data** and covers every
 behavioural store listed in the table (#474).
 
 `chrome.storage.session` holds ephemeral per-tab security state such as allow
-windows, gesture tokens, exact rollback/forward/OAuth URLs, redirect chains,
+windows, gesture tokens, rollback/forward/OAuth URLs, redirect chains,
 and child-window tracking so behavior survives service-worker restarts. It is
-cleared when the browser closes. OAuth callback URLs can contain authorization
-codes, access/ID tokens, or other response parameters; RI-06/#455 must redact
-those secrets before storage, export, or logging. Exact operational URLs must
-not be stripped with a blanket sanitizer because doing so can widen an
-allowance or break recovery; RI-06 requires field-by-field purpose and TTL
-tests that preserve security-critical host/target binding.
+cleared when the browser closes. Addresses are written there without the values
+of known sign-in parameters: authorization codes, access, ID, refresh and OAuth
+tokens, client secrets, and SAML and CAS answers. The rest of the address stays,
+because a rollback or an allowance must still match the exact host, path and
+other parameters. The running worker keeps the full address in memory only. A
+secret under a parameter name Heedline does not know, or in the path, is not
+recognised. After Chrome restarts the worker, a rollback to a sign-in callback
+page opens it without its code, so that page may ask you to sign in again.
 
 ## Build-Time Assets And Profiles
 

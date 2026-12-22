@@ -15,6 +15,7 @@
  * lifetime for ephemeral tab state.
  */
 
+import { withoutSecrets } from "./url_secrets";
 import type { OAuthFlowState } from "../content/oauth_monitor";
 import type { RedirectChain } from "./redirect_chain";
 import type { EventLogEntry } from "./storage";
@@ -204,7 +205,9 @@ function mapToObj<V>(map: Map<number, V>): Record<string, V> {
   for (const [k, v] of map) {
     obj[String(k)] = v;
   }
-  return obj;
+  // Sign-in codes and tokens stay in memory and are never written (#455).
+  return JSON.parse(JSON.stringify(obj, (_key, value: unknown) =>
+    typeof value === "string" ? withoutSecrets(value) : value)) as Record<string, V>;
 }
 
 function objToMap<V>(obj: unknown): Map<number, V> {
@@ -403,23 +406,7 @@ export class SessionStateManager {
   // -----------------------------------------------------------------------
 
   deleteTab(tabId: number): void {
-    this.allowUntilByTab.delete(tabId);
-    this.gestureUntilByTab.delete(tabId);
-    this.allowStartedByTab.delete(tabId);
-    this.allowTargetByTab.delete(tabId);
-    this.suppressUntilByTab.delete(tabId);
-    this.typedOriginByTab.delete(tabId);
-    this.moveStartByTab.delete(tabId);
-    this.readyTabs.delete(tabId);
-    this.pendingRollbackByTab.delete(tabId);
-    this.pendingForwardByTab.delete(tabId);
-    this.rollbackReturnByTab.delete(tabId);
-    this.lastUrlByTab.delete(tabId);
-    this.lastCommittedByTab.delete(tabId);
-    this.childWindowByTab.delete(tabId);
-    this.tabnabPendingByTab.delete(tabId);
-    this.oauthFlowByTab.delete(tabId);
-    this.redirectChainData.delete(tabId);
+    for (const store of this.stores()) store.delete(tabId);
     // Batch persist after bulk delete
     this.persistAll();
   }
@@ -505,9 +492,12 @@ export class SessionStateManager {
   private silenced = false;
 
   private clearMaps(): void {
-    for (const value of Object.values(this)) {
-      if (value instanceof Map || value instanceof Set) value.clear();
-    }
+    for (const store of this.stores()) store.clear();
+  }
+
+  /** Every per-tab store: each Map and Set of this class is keyed by tab id. */
+  private stores(): (Map<number, unknown> | Set<number>)[] {
+    return Object.values(this).filter((value) => value instanceof Map || value instanceof Set);
   }
 
   private _restoreSet(set: Set<number>, raw: unknown): void {

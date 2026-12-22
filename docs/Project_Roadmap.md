@@ -46,7 +46,7 @@ readiness is tracked only by the outcome gates below.
 |---|---|---|
 | Release integrity | **Blocked** | RI-01 extension-origin decision authority (#356/#464/#466 merged; #601's first suspicious `_blank` Proceed-once vertical is merged via #608 and its AI-47/former-AI-39 manual check was waived on agent evidence on 2026-09-27 (D-2026-09-27-S, not a Gate-3 pass), while the remaining action classes stay open); RI-02 visual-sim excision (#514 merged under a recorded Gate-3 waiver, not a real-Chrome pass); fake DNR removed (#528); purpose-specific data minimization and reset (#468/#535); beta-off JS behavior (#532); #175/#186 bridge identity/recovery |
 | Release profile | **Implemented; Gate-3 passed** | AI-9 selected interaction-only. PR #509 merged as `3faeb1e`, closing #321. Chrome 150.0.7871.187 passed on executable/artifact head `f6815be`; default runtime/manifest/package omit reputation; deterministic `research-reputation` is unpacked-only and non-release |
-| Brand/store | **Blocked** | AI-19 name clearance; #455 store-listing disclosure and OAuth redaction (in-product consent is built); one canonical claims-verified listing; assets and fresh-install checks |
+| Brand/store | **Blocked** | AI-19 name clearance; #455 store-listing disclosure (in-product consent and OAuth redaction are built); one canonical claims-verified listing; assets and fresh-install checks |
 | Detection validation | **Open** | #417 methodology, #416/#426 rerun, confidence-aware reporting |
 | Comparative value | **Open** | #418 against current Chrome and relevant Chrome extensions; Edge/Opera remain contextual until supported |
 | Distribution | **Not started** | unlisted beta, 15 invitations, 10 activated daily-use installs, D14/D30 check-ins |

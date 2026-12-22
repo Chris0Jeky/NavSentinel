@@ -1,3 +1,5 @@
+import { isRememberedUrl } from "../shared/url_secrets";
+
 /**
  * Staleness guards for rollback/forward delivery (#774).
  *
@@ -34,5 +36,5 @@ export function isStaleDelivery(
 ): boolean {
   if (!messageUrl) return true;
   const basis = committedHref ? stripUrlFragment(committedHref) : stripUrlFragment(currentHref);
-  return basis !== stripUrlFragment(messageUrl);
+  return !isRememberedUrl(stripUrlFragment(messageUrl), basis);
 }
