@@ -537,7 +537,10 @@ describe("service worker handlers", () => {
         ok: true,
         result: {
           ok: true,
-          cleared: ["promptOutcomes", "adaptiveScores", "eventLog", "domainProfiles"],
+          cleared: [
+            "promptOutcomes", "adaptiveScores", "eventLog", "domainProfiles",
+            "navCategories", "suggestionCooldowns",
+          ],
           failed: [],
         },
       });
