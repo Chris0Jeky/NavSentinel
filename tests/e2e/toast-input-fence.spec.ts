@@ -59,6 +59,9 @@ async function setupFenceTest(pathname: string): Promise<{
     const page = await context.newPage();
     await page.goto(`${baseUrl}/${pathname}`, { waitUntil: "domcontentloaded", timeout: 20_000 });
     await waitForNavSentinelBridge(page);
+    // Chrome 159 drops a click made before a new page's first paint, with or without
+    // Heedline: no event reaches the page and nothing opens, so no notice is due.
+    await page.waitForFunction(() => performance.getEntriesByType("paint").length > 0);
     return {
       page,
       context,
