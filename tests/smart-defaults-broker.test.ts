@@ -59,6 +59,24 @@ describe("worker-owned smart-default cooldown mutations (#976)", () => {
     expect(pairs()).toEqual(["new.example|destination.example"]);
   });
 
+  it("a behavioural reset waits for a cooldown write already in flight, so nothing comes back (#474)", async () => {
+    store[key] = { "old.example|destination.example": Date.now() + 60_000 };
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    read.mockImplementationOnce(async () => {
+      const snapshot = structuredClone(store);
+      await held;
+      return snapshot;
+    });
+    const setting = first.setCooldown("new.example", "destination.example");
+    const clearing = broker.clearAllCooldowns({ marker: 1 });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    release();
+    await Promise.all([setting, clearing]);
+    expect(store[key]).toEqual({});
+    expect(store.marker).toBe(1);
+  });
+
   it("returns a clean read without messaging or rewriting", async () => {
     const map = { "source.example|destination.example": Date.now() + 60_000 };
     store[key] = map;

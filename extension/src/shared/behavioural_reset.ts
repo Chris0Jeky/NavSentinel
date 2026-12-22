@@ -15,6 +15,8 @@
  * crash-resume all behave exactly as before.
  */
 import { clearDomainProfiles } from "./domain_profile";
+import { clearNavProfile } from "./nav_anomaly";
+import { clearAllCooldowns } from "./smart_defaults";
 import {
   clearEventLogDirect,
   clearPromptOutcomesDirect,
@@ -30,14 +32,14 @@ import {
  * The declared behavioural-data boundary. This array is the SINGLE place the
  * boundary is defined and the order in which lanes are cleared.
  *
- * ASSUMPTION (the owner still owes the boundary decision — #474): the
- * behavioural-data boundary covers the event log, prompt outcomes, and caches
- * derived from them (adaptive per-domain scores and domain behaviour profiles
- * built from observed behaviour). It EXCLUDES user configuration: suite
+ * Owner decision (2026-12-22, #474): the boundary covers every persistent store
+ * built from observed behaviour: the event log, prompt outcomes, adaptive
+ * per-domain scores, domain behaviour profiles, navigation-category counts and
+ * the 24-hour suggestion cooldowns. It EXCLUDES user configuration: suite
  * settings, the user's navigation allowlist, and trusted credential domains.
  * Reason: erasing configuration the user deliberately set would be data loss,
- * whereas leaving behavioural residue is the privacy defect this slice exists
- * to fix. Reversible by widening this lane list once the owner rules.
+ * whereas leaving behavioural residue is the privacy defect this reset exists
+ * to fix. Session state is #176, not a lane here.
  *
  * Order: a source lane is cleared before the cache derived from it, matching
  * the existing "Clear stats" flow (outcomes, then adaptive scores). A lane that
@@ -49,6 +51,8 @@ export const BEHAVIOURAL_DATA_LANES = [
   "adaptiveScores",
   "eventLog",
   "domainProfiles",
+  "navCategories",
+  "suggestionCooldowns",
 ] as const;
 
 export type BehaviouralDataLane = (typeof BEHAVIOURAL_DATA_LANES)[number];
@@ -105,6 +109,10 @@ const BEHAVIOURAL_LANE_CLEARERS: Record<BehaviouralDataLane, (progressMarker?: R
   // content-script write already in flight can still land after it; that residual
   // is unchanged by this slice and is called out in PRIVACY.md.
   domainProfiles: (progressMarker) => clearDomainProfiles(progressMarker),
+  // Written directly by content scripts too, with the same in-flight residual.
+  navCategories: (progressMarker) => clearNavProfile(progressMarker),
+  // Worker-owned (#976), so this clear shares the queue every cooldown write uses.
+  suggestionCooldowns: (progressMarker) => clearAllCooldowns(progressMarker),
 };
 
 function isBehaviouralDataLane(value: unknown): value is BehaviouralDataLane {
