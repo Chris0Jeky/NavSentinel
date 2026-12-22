@@ -101,7 +101,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const seconds = JSON.parse(fs.readFileSync(path.join(root, "scripts", "ci-e2e-seconds.json"), "utf8"));
   const all = listSpecs();
   const holding = (tag) => all.filter((spec) => tag.test(fs.readFileSync(path.join(root, spec), "utf8")));
-  const { mode, specs, reason } = selectSpecs(changedPaths(), all, holding(/@smoke/), holding(/@(smoke|regression|phase2)/));
+  const { mode, specs, reason } = selectSpecs(changedPaths(), all, holding(/@smoke/), holding(/@(smoke|regression|rollback|phase2)/));
   const shards = planShards(specs, seconds);
   console.log(`${mode}: ${reason}\n${JSON.stringify(shards, null, 2)}`);
   if (process.env.GITHUB_OUTPUT) {
