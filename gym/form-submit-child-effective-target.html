@@ -30,10 +30,13 @@
         "svg-decoy": { decoy: "_self", base: "_top", legacy: true },
         // The page breaks every way to read a base target before the guard is asked.
         "tampered-base-top": { base: "_top", legacy: true, tamper: true },
+        // With no base, a read past the end of the list would run this page getter mid-check.
+        "getter-top": { getter: true },
+        "getter-top-legacy": { getter: true, legacy: true },
         "self": {},
         "own-self-over-top": { own: "_self", target: "_top", base: "_top" },
       };
-      const { own, target, base, decoy, legacy, tamper } = cases[mode];
+      const { own, target, base, decoy, legacy, tamper, getter } = cases[mode];
       if (tamper) {
         Document.prototype.querySelectorAll = () => [];
         Document.prototype.querySelector = () => null;
@@ -56,6 +59,12 @@
       if (own !== undefined) button.setAttribute("formtarget", own);
       form.append(button);
       document.body.append(form);
+      if (getter) {
+        Object.defineProperty(Object.prototype, "0", {
+          configurable: true,
+          get() { form.target = "_top"; },
+        });
+      }
       window.__nsRun = () => (legacy ? form.submit() : form.requestSubmit(button));
     })();
   </script>

@@ -224,7 +224,7 @@ test("a child form cannot reach the top page through its submitter or base targe
         await page.close();
       });
     }
-    for (const mode of ["self", "own-self-over-top"]) {
+    for (const mode of ["self", "own-self-over-top", "getter-top", "getter-top-legacy"]) {
       await test.step(mode, async () => {
         const { page, child } = await openEffectiveTargetCase(context, baseUrl, mode);
         await runEffectiveTargetCase(child);

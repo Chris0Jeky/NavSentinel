@@ -194,6 +194,20 @@ describe("native navigation dispatch through real main_guard", () => {
     }
   });
 
+  it("does not replay an approved submit after the base target changed (#688)", async () => {
+    const element = form();
+    const start = messages.length;
+    element.requestSubmit();
+    await send("ns-config", { mode: "smart" });
+    const blocked = messages.slice(start).find((message) => message.type === "ns-nav-blocked");
+    expect(blocked).toBeDefined();
+    const base = document.createElement("base");
+    base.setAttribute("target", "_blank");
+    document.body.append(base);
+    await send("ns-allow-action", { id: blocked!.id });
+    expect(requestSubmit).not.toHaveBeenCalled();
+  });
+
   it.each<[string | null, string | null, boolean]>([
     [null, null, true], [null, "zz", true], [null, "post", false], [null, "dialog", false],
     ["", "post", true], ["zz", "post", true], ["GET", "post", true], ["post", "get", false], ["dialog", "get", false],
