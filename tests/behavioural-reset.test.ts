@@ -12,6 +12,8 @@ import {
 import { ADAPTIVE_SCORES_KEY } from "../extension/src/shared/adaptive_scoring";
 import { ALLOWLIST_KEY } from "../extension/src/shared/allowlist";
 import { DOMAIN_PROFILES_KEY } from "../extension/src/shared/domain_profile";
+import { NAV_PROFILE_KEY } from "../extension/src/shared/nav_anomaly";
+import { SMART_DEFAULT_COOLDOWNS_KEY } from "../extension/src/shared/smart_defaults";
 
 type Store = Record<string, unknown>;
 
@@ -121,6 +123,8 @@ function seededBehaviouralStore(): Store {
         nrsHistory: [30, 40],
       },
     },
+    [NAV_PROFILE_KEY]: { categoryCounts: { banking: 9 }, totalNavigations: 9, lastUpdated: 1, recentBurst: [] },
+    [SMART_DEFAULT_COOLDOWNS_KEY]: { "a.example|b.example": 9_999_999_999_999 },
     // Deliberately EXCLUDED user configuration.
     [SUITE_SETTINGS_KEY]: { nav: { defaultMode: "strict", debug: true }, logLimit: 300 },
     [ALLOWLIST_KEY]: ["kept.example"],
@@ -149,6 +153,8 @@ describe("unified behavioural-data reset (RI-06 / #474)", () => {
       "adaptiveScores",
       "eventLog",
       "domainProfiles",
+      "navCategories",
+      "suggestionCooldowns",
     ]);
   });
 
@@ -167,6 +173,8 @@ describe("unified behavioural-data reset (RI-06 / #474)", () => {
     expect(store[PROMPT_OUTCOMES_KEY]).toEqual([]);
     expect(store[ADAPTIVE_SCORES_KEY]).toEqual({});
     expect(store[DOMAIN_PROFILES_KEY]).toEqual({});
+    expect(store[NAV_PROFILE_KEY]).toBeNull();
+    expect(store[SMART_DEFAULT_COOLDOWNS_KEY]).toEqual({});
 
     expectConfigurationPreserved(store);
     // A completed reset leaves no crash-window marker behind.
@@ -184,7 +192,7 @@ describe("unified behavioural-data reset (RI-06 / #474)", () => {
     const result = await clearBehaviouralData();
 
     expect(result.ok).toBe(false);
-    expect(result.cleared).toEqual(["promptOutcomes", "adaptiveScores", "eventLog"]);
+    expect(result.cleared).toEqual(BEHAVIOURAL_DATA_LANES.filter((lane) => lane !== "domainProfiles"));
     expect(result.failed).toEqual([
       { lane: "domainProfiles", error: "profile store unavailable" },
     ]);
@@ -262,7 +270,7 @@ describe("unified behavioural-data reset (RI-06 / #474)", () => {
     // One chrome.storage.local.set contains both values. A termination after
     // this committed write resumes only the remaining lanes.
     expect(promptProgress).toMatchObject({
-      pending: ["adaptiveScores", "eventLog", "domainProfiles"],
+      pending: BEHAVIOURAL_DATA_LANES.filter((lane) => lane !== "promptOutcomes"),
     });
     expect(store[PROMPT_OUTCOMES_KEY]).toEqual([]);
   });
@@ -407,9 +415,9 @@ describe("unified behavioural-data reset (RI-06 / #474)", () => {
     const { chrome, store } = createChromeMock(seededBehaviouralStore(), {
       failLocalWriteForKey: BEHAVIOURAL_RESET_STATE_KEY,
       failLocalWriteMessage: "marker cleanup store full",
-      // Preflight plus all four atomic lane checkpoints succeed. Only the
+      // Preflight plus every atomic lane checkpoint succeed. Only the
       // post-tombstone cleanup fallback fails.
-      allowLocalWritesForKey: 5,
+      allowLocalWritesForKey: 1 + BEHAVIOURAL_DATA_LANES.length,
       failLocalRemove: "remove unavailable",
     });
     vi.stubGlobal("chrome", chrome as unknown as typeof globalThis.chrome);

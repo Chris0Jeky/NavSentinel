@@ -247,6 +247,16 @@ function applyCooldownMutation(message: CooldownMutation): Promise<CooldownMap> 
   });
 }
 
+/**
+ * Drop every cooldown (#474). Service-worker only: the behavioural reset calls it,
+ * and no message operation reaches it.
+ */
+export function clearAllCooldowns(progressMarker?: Record<string, unknown>): Promise<void> {
+  return queueCooldownWrite(() =>
+    chrome.storage.local.set({ ...progressMarker, [SMART_DEFAULT_COOLDOWNS_KEY]: {} }),
+  );
+}
+
 /** Authenticated worker admission. Cooldowns never grant navigation authority. */
 export async function handleSmartDefaultCooldownMessage(
   value: unknown,
