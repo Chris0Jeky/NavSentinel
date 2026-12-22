@@ -129,16 +129,8 @@ function ensureHost() {
   host = document.createElement("div");
   registerExtensionOwnedOverlayElement(host);
   host.id = "__navsentinel_toast_host";
-  host.style.all = "initial";
-  host.style.position = "fixed";
-  host.style.right = "16px";
-  host.style.bottom = "16px";
-  host.style.zIndex = "2147483647";
-  // Stack multiple notices (e.g. a prompt above the burst pill) without overlap.
-  host.style.display = "flex";
-  host.style.flexDirection = "column";
-  host.style.alignItems = "flex-end";
-  host.style.gap = "8px";
+  // A column, so several notices (e.g. a prompt above the burst pill) stack without overlap.
+  host.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;flex-direction:column;align-items:flex-end;gap:8px";
 
   // Closed (#1142, as #894 did for the credential prompt): with an open root,
   // page script could reach the buttons and focus() "Allow once" or "Trust
@@ -214,8 +206,7 @@ function renderFullCard(opts: ToastOptions): void {
   const label = document.createElement("span");
   label.className = "head-label";
   label.textContent = "Heedline";
-  head.appendChild(dot);
-  head.appendChild(label);
+  head.append(dot, label);
 
   const body = document.createElement("div");
   body.className = "body";
@@ -244,6 +235,11 @@ function renderFullCard(opts: ToastOptions): void {
     if (notifyDismiss && !actionClicked && opts.onDismiss) opts.onDismiss();
   };
   cardRemovers.set(wrap, remove);
+  const startTimeout = () => {
+    window.clearTimeout(timeout);
+    const t = opts.timeoutMs ?? (opts.briefRecovery ? BRIEF_RECOVERY_DISMISS_MS : 4000);
+    if (t > 0) timeout = window.setTimeout(remove, t, !opts.briefRecovery);
+  };
 
   const actions = opts.actions ?? [];
   for (const a of actions) {
@@ -251,7 +247,12 @@ function renderFullCard(opts: ToastOptions): void {
     btn.className = "action";
     btn.textContent = a.label;
     bindControl(btn, (event) => {
-      if (!visibility?.accepts(btn, event)) return false;
+      if (!visibility?.accepts(btn, event)) {
+        // In the message, because the card grows upwards and its buttons stay put.
+        if (wrap.lastElementChild === row) body.textContent = `${opts.message} (not ready yet, press again)`;
+        startTimeout();
+        return false;
+      }
       actionClicked = true;
       try { a.onClick(); } finally {
         remove();
@@ -267,9 +268,7 @@ function renderFullCard(opts: ToastOptions): void {
     bindControl(dismiss, () => remove(true));
     row.appendChild(dismiss);
   }
-  wrap.appendChild(head);
-  wrap.appendChild(body);
-  wrap.appendChild(row);
+  wrap.append(head, body, row);
 
   root.appendChild(wrap);
   const visibility = actions.length ? visibleActionGate(host!, root, wrap) : null;
@@ -283,10 +282,7 @@ function renderFullCard(opts: ToastOptions): void {
     document.addEventListener("pointerdown", outsidePointerDown, true);
   }
 
-  const t = opts.timeoutMs ?? (opts.briefRecovery ? BRIEF_RECOVERY_DISMISS_MS : 4000);
-  if (t > 0) {
-    timeout = window.setTimeout(() => remove(!opts.briefRecovery), t);
-  }
+  startTimeout();
 }
 
 // --- Burst coalescing ---

@@ -6,8 +6,8 @@ export function armVisibleControl(control: HTMLElement): MouseEvent {
   return new MouseEvent("click", { detail: 0 });
 }
 
-/** The service worker's tab-wide Picture-in-Picture answer (#1244); null never answers. */
-export const tabPip: { open: boolean | null | "reject" } = { open: false };
+/** The service worker's tab-wide Picture-in-Picture answer (#1244); null waits for release(). */
+export const tabPip: { open: boolean | null | "reject"; release: (open: boolean) => void } = { open: false, release: () => {} };
 
 /** happy-dom has no layout, top layer, or hit testing. Model those browser APIs. */
 export function stubVisibleUi(): void {
@@ -19,6 +19,7 @@ export function stubVisibleUi(): void {
       then: (answer: (open: boolean) => void, fail?: (error: Error) => void) => {
         if (tabPip.open === "reject") fail?.(new Error("Could not establish connection."));
         else if (tabPip.open !== null) answer(tabPip.open);
+        else tabPip.release = answer;
       },
     })) } });
     popoverDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");

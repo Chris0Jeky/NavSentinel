@@ -43,25 +43,32 @@ if (!loaderRecord && typeof window === "object") {
 // Video and Document Picture-in-Picture windows stay on top of ours without
 // taking focus, by default over the corner where the toast sits (#1236), here
 // or from another frame of this tab (#1242). The service worker asks every frame
-// of the tab (#1244); only a fresh 'closed' answer arms, so a missing, stale or
-// failed answer refuses, and so does a query in flight for over 300 ms. Residual:
+// of the tab (#1244); a press needs a fresh 'closed' answer, so a missing, stale or
+// failed one refuses, and so does a query in flight for over 300 ms. Only a window
+// that was seen restarts the exposure delay: the worker can stall for seconds on a
+// busy machine, and restarting on every late answer refused press after press.
+// Residual: a frame that stalls its own answer can open and close PiP unseen, and
 // PiP from another tab, including automatic PiP on a tab switch, and a 'closed'
 // answer taken just before another frame opens PiP, which still arms until the
 // next query answers or times out: about 0.6 s (250 ms cadence + 300 ms flight).
 let tabPipClosedAt = -Infinity;
 let pipAskedAt = -Infinity;
 let pipAsking = false;
+let tabPipOpen = false; // The last answer was yes, not merely late or failed.
 function askTabPip(): void {
   const sent = performance.now();
   if (pipAsking || sent - pipAskedAt < 250) return;
   pipAsking = true;
   pipAskedAt = sent;
-  const answer = (open: unknown) => { tabPipClosedAt = open === false ? sent : -Infinity; pipAsking = false; };
-  try { chrome.runtime.sendMessage({ type: "ns-pip" }).then(answer, answer); } catch { answer(true); }
+  const answer = (open?: unknown) => { tabPipOpen = open === true; tabPipClosedAt = open === false ? sent : -Infinity; pipAsking = false; };
+  try { chrome.runtime.sendMessage({ type: "ns-pip" }).then(answer, answer); } catch { answer(); }
+}
+function pipSeen(): boolean {
+  return tabPipOpen || !!(document.pictureInPictureElement ||
+    (window as { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window);
 }
 function pipOpen(): boolean {
-  return !!(document.pictureInPictureElement ||
-    (window as { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window) ||
+  return pipSeen() ||
     performance.now() - tabPipClosedAt > 1000 || (pipAsking && performance.now() - pipAskedAt > 300);
 }
 
@@ -143,7 +150,7 @@ export function visibleActionGate(host: HTMLElement, root: ShadowRoot, surface: 
     // Residual: Chrome's native <select>, date and colour pickers neither blur
     // the window nor change hasFocus(), so they stay undetectable here. So does a
     // top page focusing its own iframe, which keeps the blur from the top window.
-    if ((fence.h && !focused) || pipOpen() || !topLayer() || !rendered(host) || !rendered(surface)) return false;
+    if ((fence.h && !focused) || pipSeen() || !topLayer() || !rendered(host) || !rendered(surface)) return false;
     const rect = surface.getBoundingClientRect();
     return hit(surface, rect.x + rect.width / 2, rect.y + rect.height / 2);
   }
@@ -201,7 +208,7 @@ export function visibleActionGate(host: HTMLElement, root: ShadowRoot, surface: 
       const now = performance.now();
       const exposure = buttonExposure.get(button);
       // A button the browser never reported painted-visible is never armed.
-      let allowed = !disposed && !!event && visibleSince !== null &&
+      let allowed = !disposed && !!event && visibleSince !== null && !pipOpen() &&
         now - visibleSince >= DBLCLICK_WINDOW_MS && exposure !== undefined &&
         now - exposure.since >= DBLCLICK_WINDOW_MS && now - fence.u >= DBLCLICK_WINDOW_MS && rendered(button) &&
         (!paint || now - (painted.get(button) ?? now) >= DBLCLICK_WINDOW_MS);
@@ -217,7 +224,8 @@ export function visibleActionGate(host: HTMLElement, root: ShadowRoot, surface: 
         visibleSince = null;
         buttonExposure.clear();
         // Otherwise Allow once and Proceed once would silently do nothing (#1242).
-        if (!hint && pipOpen()) {
+        // Only for a window that was seen: a late answer is not Picture-in-Picture.
+        if (!hint && pipSeen()) {
           hint = surface.appendChild(document.createElement("p"));
           hint.className = "body";
           hint.setAttribute("role", "status");
