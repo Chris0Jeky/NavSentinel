@@ -90,7 +90,6 @@ const ROLLBACK_SUPPRESS_MS = 6000;
 const ROLLBACK_RETURN_TTL_MS = 5000;
 const TYPED_ORIGIN_TTL_MS = 5_000;
 const TYPED_ORIGIN_MAX_MS = 15_000;
-const USER_NAV_CONTEXT_TTL_MS = 10_000;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
 const TABNAB_MAX_AGE_MS = 30 * 60_000;
@@ -106,7 +105,6 @@ const allowUntilByTab = swState.allowUntilByTab;
 const gestureUntilByTab = swState.gestureUntilByTab;
 const allowStartedByTab = swState.allowStartedByTab;
 const allowTargetByTab = swState.allowTargetByTab;
-const userNavContextUntilByTab = swState.userNavContextUntilByTab;
 const suppressUntilByTab = swState.suppressUntilByTab;
 const typedOriginByTab = swState.typedOriginByTab;
 const readyTabs = swState.readyTabs;
@@ -606,26 +604,6 @@ function getActiveRollbackReturn(tabId: number): { url: string; expiresAt: numbe
   return entry;
 }
 
-function hasRecentUserNavigationContext(tabId: number, now: number): boolean {
-  const contextUntil = userNavContextUntilByTab.get(tabId);
-  if (contextUntil !== undefined) {
-    if (now <= contextUntil) return true;
-    userNavContextUntilByTab.delete(tabId);
-  }
-
-  const gestureUntil = gestureUntilByTab.get(tabId);
-  if (gestureUntil !== undefined && now <= gestureUntil + USER_NAV_CONTEXT_TTL_MS) {
-    return true;
-  }
-
-  const priorCommit = lastCommittedByTab.get(tabId);
-  return !!priorCommit?.allowedAtCommit && now - priorCommit.ts <= USER_NAV_CONTEXT_TTL_MS;
-}
-
-function rememberUserNavigationContext(tabId: number, now: number): void {
-  userNavContextUntilByTab.set(tabId, now + USER_NAV_CONTEXT_TTL_MS);
-}
-
 function pruneExpiredGesture(tabId: number, now: number): void {
   const gestureUntil = gestureUntilByTab.get(tabId);
   if (gestureUntil !== undefined && now > gestureUntil) {
@@ -867,7 +845,6 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
           // supplied in the message.
           lastUrlByTab.set(tabId, topUrl);
         }
-        rememberUserNavigationContext(tabId, now);
         typedOriginByTab.delete(tabId);
         swState.persistAll();
       }
@@ -1303,7 +1280,6 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   if (isHistoryTraversal) {
     allowStartedByTab.delete(details.tabId);
     typedOriginByTab.delete(details.tabId);
-    userNavContextUntilByTab.delete(details.tabId);
     lastCommittedByTab.delete(details.tabId);
     swState.persistAll();
     return;
@@ -1336,7 +1312,6 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   const startedAllowed = startedUrl === details.url;
   const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed;
   allowStartedByTab.delete(details.tabId);
-  const recentUserNavigationContext = hasRecentUserNavigationContext(details.tabId, now);
   pruneExpiredGesture(details.tabId, now);
 
   const entry = {
@@ -1349,7 +1324,6 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
 
   if (allowedAtCommit) {
     lastCommittedByTab.set(details.tabId, entry);
-    rememberUserNavigationContext(details.tabId, now);
     swState.persistAll();
     return;
   }
@@ -1360,7 +1334,9 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     return;
   }
 
-  if (!recentUserNavigationContext && isSameRegistrableNavigation(prevUrl, details.url)) {
+  // A site moving between its own pages is never undone, however late it moves after a
+  // click: it could show the same content in place. The hop off the site still is.
+  if (isSameRegistrableNavigation(prevUrl, details.url)) {
     lastCommittedByTab.delete(details.tabId);
     swState.persistAll();
     return;

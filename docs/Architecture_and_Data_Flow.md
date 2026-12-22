@@ -184,8 +184,7 @@ using a plain `location.assign(...)`.
 6. **A previous top-frame URL is known** — `lastUrlByTab` has a `prevUrl` for
    the tab. Without one there is no rollback destination, so nothing is queued
    (this covers a tab's first commit and state lost before the commit).
-7. **Not a same-registrable-domain hop without recent user-navigation context**
-   — see the subsection below.
+7. **Not a same-registrable-domain hop** — see the subsection below.
 8. **Not inside the rollback-suppress window** — `ROLLBACK_SUPPRESS_MS` (6 s)
    after the previous rollback queued for that tab.
 
@@ -195,23 +194,18 @@ running on the destination page (otherwise the entry stays queued in
 `defaultMode` must not be `off`.
 
 The accurate summary is therefore: **a top-frame script redirect is rolled back
-after it commits when it crosses to a different registrable domain, or when it
-stays on the same registrable domain but follows recent user-navigation context
-— and in both cases only if no allowance covers it and none of the suppression
-windows above is open.** A same-registrable-domain redirect with no recent user
-navigation is not rolled back at all.
+after it commits when it crosses to a different registrable domain, no allowance
+covers it and none of the suppression windows above is open.** A redirect that
+stays on the same registrable domain is never rolled back.
 
-The second half of that is the `@rollback` lane's own case: gym Level 10's
-delayed redirect is same-origin (`localhost`), but the user clicked ~2 s
-earlier, so the 1.5 s gesture allowance has expired (no longer allowed at
-commit) while the 10 s user-navigation context is still open (so the same-domain
-exclusion does not apply) and the rollback fires.
+The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
+1.5 s gesture allowance expires, and at 2 s the page moves the tab from
+`127.0.0.1` to `localhost` (or the reverse), which is rolled back.
 
 ##### The same-registrable-domain exclusion is deliberate
 
-Condition 7 is
-`if (!recentUserNavigationContext && isSameRegistrableNavigation(prevUrl, details.url)) return;`.
-Concretely, on `example.com` with no user interaction:
+Condition 7 is `if (isSameRegistrableNavigation(prevUrl, details.url)) return;`.
+Concretely, on `example.com`:
 
 ```js
 setTimeout(() => location.assign("https://example.com/phish"), 5000);
@@ -219,8 +213,12 @@ setTimeout(() => location.assign("https://example.com/phish"), 5000);
 
 commits and is **not** rolled back: the destination shares `example.com`'s
 registrable domain (eTLD+1, PSL-derived, so `a.example.com` -> `b.example.com`
-counts as same-domain too) and the tab has had no user-navigation context — a
-gesture or an allowed commit — within `USER_NAV_CONTEXT_TTL_MS` (10 s).
+counts as same-domain too).
+
+Until 2026-12-22 such a hop was still rolled back within 10 s of a click or an
+allowed navigation. That undid ordinary slow pages, such as a checkout that
+answers two seconds after the button, and the reasoning below holds after a
+click just as it does without one.
 
 This is a deliberate false-positive trade, not an oversight. In-site script
 navigation is what ordinary sites do constantly: SPA bootstraps, auth handoffs,

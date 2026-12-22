@@ -316,7 +316,8 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-103 | #1260 loader re-arms its toast input fence and focus recorder after `document.open()` (#1244 item 2) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1260) (candidate until merged) | OPEN — not run |
 | AI-105 | #1293 popup header shows the real protection state; reasons in plain words | merge commit `e9a07aa4` (merged 2026-12-22) | OPEN — not run |
 | AI-106 | #1294 child-frame forms are judged on the target the browser really uses (#688) | merge commit `08902fdc` (merged 2026-12-22) | OPEN — not run |
-| AI-107 | #455 nothing runs on a page until you accept; one-button screen, badge, withdrawal | branch `feat/455-consent-gate` | OPEN — not run |
+| AI-107 | #455 nothing runs on a page until you accept; one-button screen, badge, withdrawal | merged #1298 | OPEN — not run |
+| AI-108 | a site's own late move after a click is left alone; the hop off the site is still undone | branch `fix/same-site-late-move` | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -493,6 +494,10 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   the badge shows a red "!", and the popup shows the same question. Read the list: is anything unclear or missing? Press
   **Turn on protection**: the page says "Heedline is on", the "!" goes, and a reloaded page is protected. Then press **Turn
   off and withdraw**: the "!" returns. Check the look and wording in both the tab and the popup.
+- **AI-108 (late same-site move):** with the Gym served, open `http://localhost:5173/level10-redirects-and-forms.html`
+  and click **Delayed redirect**: the tab moves to `127.0.0.1` and Heedline brings it back with "rolled back". Reload,
+  run `document.querySelector("h1").onclick = () => setTimeout(() => location.assign("level4-visual-mimicry.html"), 2500)`
+  in DevTools and click the heading: Level 4 opens and stays. A failure gets a revert PR for the merge.
 
 - **AI-97 (#1245):** with the Gym served (`npm run gym:serve`), on `http://localhost:5173/rw-fullscreen-benign.html`
   run the AI-83 DevTools line (a delayed inert command copy, then the shadow-root lure a second later) and click the

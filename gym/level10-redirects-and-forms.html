@@ -32,6 +32,12 @@
   <p>Note: if you click <code>Allow once</code> the extension should execute the exact blocked navigation.</p>
 
   <script>
+    // The attack leaves the site: a move between pages of one site is not undone.
+    const elsewhere = (path) => {
+      const url = new URL(path, location.href);
+      url.hostname = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      return url.href;
+    };
     const immediate = document.getElementById('immediate');
     const delayed = document.getElementById('delayed');
     const submitDelayed = document.getElementById('submitDelayed');
@@ -42,7 +48,7 @@
     });
 
     delayed.addEventListener('click', () => {
-      setTimeout(() => location.assign('level4-visual-mimicry.html'), 2000);
+      setTimeout(() => location.assign(elsewhere('level4-visual-mimicry.html')), 2000);
     });
 
     submitDelayed.addEventListener('click', () => {

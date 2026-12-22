@@ -181,12 +181,6 @@ describe("SessionStateManager", () => {
         "82": "9999999999999999",
         "83": 500,
       },
-      // userNavContextUntil: a NaN/string value would fake a recent-user-nav context and
-      // suppress rollback triggering; previously had NO test of any kind. (#365 review F-2)
-      "ns_sw:userNavContextUntil": {
-        "84": NaN,
-        "85": 1000,
-      },
       // simple string map: a numeric value would break domain parsing on prevUrl.
       "ns_sw:lastUrl": {
         "90": 42,
@@ -239,8 +233,6 @@ describe("SessionStateManager", () => {
     expect(mgr.allowUntilByTab.get(81)).toBe(12345);
     expect(mgr.suppressUntilByTab.has(82)).toBe(false); // numeric string coerces under `<=`
     expect(mgr.suppressUntilByTab.get(83)).toBe(500);
-    expect(mgr.userNavContextUntilByTab.has(84)).toBe(false); // NaN
-    expect(mgr.userNavContextUntilByTab.get(85)).toBe(1000);
     expect(mgr.lastUrlByTab.has(90)).toBe(false); // numeric, not a string
     expect(mgr.lastUrlByTab.get(91)).toBe("https://ok.test/");
     expect(mgr.redirectChainData.has(100)).toBe(false); // startedAt "bad"
@@ -968,7 +960,6 @@ describe("SW integration: state persistence through session storage", () => {
     expect(mock.sessionStore["ns_sw:gestureUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowTarget"]).toBeUndefined();
-    expect(mock.sessionStore["ns_sw:userNavContextUntil"]).toBeUndefined();
 
     mock.setTabUrl(9, "https://origin.test/spa-route");
     mock.dispatchRuntimeMessage(
@@ -993,7 +984,6 @@ describe("SW integration: state persistence through session storage", () => {
     expect(mock.sessionStore["ns_sw:gestureUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowTarget"]).toBeUndefined();
-    expect(mock.sessionStore["ns_sw:userNavContextUntil"]).toBeUndefined();
   });
 
   it("does not let a stale nav context rewind a newer top-frame commit", async () => {
