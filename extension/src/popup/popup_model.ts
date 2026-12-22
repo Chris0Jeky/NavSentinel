@@ -9,7 +9,6 @@ export interface PopupSiteState {
   siteLabel: string;
   registrableDomain: string;
   isTrusted: boolean;
-  trustStatus: string;
   canTrust: boolean;
   canUntrust: boolean;
 }
@@ -31,9 +30,6 @@ export function derivePopupSiteState(activeTabUrl: string, trustedDomains: strin
     siteLabel: registrableDomain || host || "(no host)",
     registrableDomain,
     isTrusted,
-    trustStatus: isTrusted
-      ? "Trusted for credential submits."
-      : "Not trusted (credential prompts may appear).",
     canTrust: !isTrusted && !!registrableDomain,
     canUntrust: isTrusted && !!registrableDomain
   };
@@ -68,7 +64,7 @@ export function formatPopupEventLine(
  * reason code is dash-prefixed, so every chip rendered as a warning. (#205)
  */
 export function signalChipClass(reasonCode: string): "signal-chip--ok" | "signal-chip--warn" {
-  return isRiskReducingReason(reasonCode) ? "signal-chip--ok" : "signal-chip--warn";
+  return isRiskReducingReason(reasonCode) || reasonCode === "SRI_PRESENT_ON_CREDENTIAL_PAGE" ? "signal-chip--ok" : "signal-chip--warn";
 }
 
 /**

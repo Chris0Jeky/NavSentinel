@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
  * The variants are enumerated from `popup.css` rather than hard-coded, so a new
  * chip category added later is covered automatically.
  *
- * Chip font-size is 9.5px, i.e. normal text — the 3:1 "large text" allowance
+ * Chip font-size is 11px, i.e. normal text — the 3:1 "large text" allowance
  * does not apply.
  */
 

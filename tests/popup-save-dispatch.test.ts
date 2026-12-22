@@ -103,7 +103,7 @@ describe("popup save dispatch (real module)", () => {
     state.log = [];
     state.openOptionsPage.mockReset();
     vi.stubGlobal("chrome", {
-      tabs: { query: async () => [{ url: state.tabUrl }] },
+      tabs: { query: async () => [{ url: state.tabUrl }], onUpdated: { addListener: () => {} } },
       runtime: {
         getManifest: () => ({ version: "test" }),
         onMessage: { addListener: () => {} },

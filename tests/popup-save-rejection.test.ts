@@ -24,48 +24,42 @@ describe("popup settings saves handle messaging rejections (#849)", () => {
   );
 
   const HELPER = "function resyncAfterFailedSave(";
-  const NAV_START = 'navSeg.addEventListener("click"';
-  const CRED_START = 'credSeg.addEventListener("click"';
+  const SAVE_START = "function saveModeOnClick(";
+  const NAV_START = 'saveModeOnClick(navSeg, "nav mode", setNavMode);';
+  const CRED_START = 'saveModeOnClick(credSeg, "cred mode", setCredMode);';
   const AUTO_START = 'autoDismiss.addEventListener("change"';
   // Statement that immediately follows the three handlers; anchors the end
   // of the auto-dismiss region without brace matching.
   const END_ANCHOR = "initSegKeyboard(navSeg);";
 
   const helperAt = source.indexOf(HELPER);
+  const saveAt = source.indexOf(SAVE_START);
   const navAt = source.indexOf(NAV_START);
   const credAt = source.indexOf(CRED_START);
   const autoAt = source.indexOf(AUTO_START);
   const endAt = source.indexOf(END_ANCHOR);
 
   it("locates the helper and the three save handlers in order", () => {
-    for (const at of [helperAt, navAt, credAt, autoAt, endAt]) {
+    for (const at of [helperAt, saveAt, navAt, credAt, autoAt, endAt]) {
       expect(at).toBeGreaterThanOrEqual(0);
     }
-    expect(helperAt).toBeLessThan(navAt);
+    expect(helperAt).toBeLessThan(saveAt);
+    expect(saveAt).toBeLessThan(navAt);
     expect(navAt).toBeLessThan(credAt);
     expect(credAt).toBeLessThan(autoAt);
     expect(autoAt).toBeLessThan(endAt);
   });
 
   it("warns and resyncs from persisted truth in the shared helper", () => {
-    const region = source.slice(helperAt, navAt);
+    const region = source.slice(helperAt, saveAt);
     expect(region).toContain("console.warn(");
     expect(region).toContain("refreshUi()");
   });
 
-  it("routes nav-mode save failures through the helper", () => {
-    const region = source.slice(navAt, credAt);
-    expect(region).toContain("setNavMode(");
-    expect(region).toContain("try {");
-    expect(region).toContain("catch");
-    expect(region).toContain("resyncAfterFailedSave(");
-  });
-
-  it("routes cred-mode save failures through the helper", () => {
-    const region = source.slice(credAt, autoAt);
-    expect(region).toContain("setCredMode(");
-    expect(region).toContain("try {");
-    expect(region).toContain("catch");
+  it("routes both mode saves' failures through the helper", () => {
+    const region = source.slice(saveAt, navAt);
+    expect(region).toContain("save(");
+    expect(region).toContain(".catch(");
     expect(region).toContain("resyncAfterFailedSave(");
   });
 
