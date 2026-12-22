@@ -8,7 +8,7 @@ import { createRecord } from "../../gym/play/lib/record.js";
 import { startGymServer } from "../../gym/play/lib/server.js";
 import { createSession } from "../../gym/play/lib/session.js";
 import { createSchedule } from "../../gym/play/lib/schedule.js";
-import { waitForNavSentinelBridge, waitForToastText } from "./extension_test_utils";
+import { waitForNavSentinelBridge } from "./extension_test_utils";
 
 const extensionPath = process.env.EXTENSION_PATH
   ? path.resolve(process.env.EXTENSION_PATH)
