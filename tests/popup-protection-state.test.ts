@@ -133,6 +133,8 @@ describe("popup header shows the real protection state", () => {
     vi.stubGlobal("location", { replace });
     Object.assign(chrome.tabs, { query });
     Object.assign(chrome.storage.local, { get: async () => ({}) });
+    vi.resetModules();
+    document.documentElement.innerHTML = readFileSync("extension/src/popup/popup.html", "utf8");
     await import("../extension/src/popup/popup");
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("../onboarding/onboarding.html?popup"));
     expect(query).not.toHaveBeenCalled();
