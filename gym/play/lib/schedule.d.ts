@@ -1,5 +1,5 @@
 export const HARMLESS: "harmless";
-export const SLOTS: Readonly<Record<string, { site: string; harmless: string }>>;
+export const SLOTS: Readonly<Record<string, { site: string; path: string; harmless: string }>>;
 export const ATTACKS: Readonly<Record<string, {
   name: string;
   slots: readonly string[];

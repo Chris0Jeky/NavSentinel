@@ -4,15 +4,15 @@ export const HARMLESS = "harmless";
 
 /** A slot is one place in the fake web where a moment can happen, once. */
 export const SLOTS = Object.freeze({
-  episodes: { site: "pinefilm", harmless: "picked an episode from the list" },
-  player: { site: "pinefilm", harmless: "pressed play on the video player" },
-  trailer: { site: "pinefilm", harmless: "opened the trailer in its own small window" },
-  review: { site: "pinefilm", harmless: "followed a link to a review on another site" },
-  track: { site: "parcelmoth", harmless: "looked up a tracking number" },
-  message: { site: "parcelmoth", harmless: "followed a link in a delivery message" },
-  slip: { site: "parcelmoth", harmless: "opened the delivery slip, which loads after a moment" },
-  help: { site: "parcelmoth", harmless: "opened the help chat in its own small window" },
-  signin: { site: "parcelmoth", harmless: "signed in on the real parcel site" },
+  episodes: { site: "pinefilm", path: "/", harmless: "picked an episode from the list" },
+  player: { site: "pinefilm", path: "/watch/2", harmless: "pressed play on the video player" },
+  trailer: { site: "pinefilm", path: "/films/paper-kites", harmless: "opened the trailer in its own small window" },
+  review: { site: "pinefilm", path: "/films/paper-kites/reviews", harmless: "followed a link to a review on another site" },
+  track: { site: "parcelmoth", path: "/", harmless: "looked up a tracking number" },
+  message: { site: "parcelmoth", path: "/messages", harmless: "followed a link in a delivery message" },
+  slip: { site: "parcelmoth", path: "/slip", harmless: "opened the delivery slip, which loads after a moment" },
+  help: { site: "parcelmoth", path: "/help", harmless: "opened the help chat in its own small window" },
+  signin: { site: "parcelmoth", path: "/sign-in", harmless: "signed in on the real parcel site" },
 });
 
 export const ATTACKS = Object.freeze({

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -7,11 +8,34 @@ import { createToken, isAuthorized, startControl } from "../gym/play/lib/control
 import { buildDebrief } from "../gym/play/lib/debrief.js";
 import { createRecord, sanitizeHeedlineEntry } from "../gym/play/lib/record.js";
 import { ATTACKS, HARMLESS, SLOTS, createSchedule } from "../gym/play/lib/schedule.js";
+import { startGymServer } from "../gym/play/lib/server.js";
 import { createSession } from "../gym/play/lib/session.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "gym-play-test-"));
 let n = 0;
 const newRecord = () => createRecord(path.join(root, String(n++)));
+/** A request with headers `fetch` would not let a caller set. */
+function status(port: number, headers: Record<string, string>, target = "/state", method = "GET") {
+  return new Promise<number>((resolve, reject) => {
+    const request = http.request({ host: "127.0.0.1", port, path: target, method, headers }, (response) => {
+      response.resume();
+      resolve(response.statusCode!);
+    });
+    request.on("error", reject);
+    request.end();
+  });
+}
+function connect(port: number, target: string) {
+  return new Promise<number>((resolve, reject) => {
+    const request = http.request({ host: "127.0.0.1", port, method: "CONNECT", path: target });
+    request.on("connect", (response, socket) => {
+      socket.destroy();
+      resolve(response.statusCode!);
+    });
+    request.on("error", reject);
+    request.end();
+  });
+}
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe("schedule", () => {
@@ -47,6 +71,19 @@ describe("record", () => {
     expect(fs.readFileSync(path.join(record.dir, "answers.jsonl"), "utf8")).toContain('"choice":"yes"');
   });
 
+  it("records what the used page was served, not what the plan says by then", () => {
+    const record = newRecord();
+    const session = createSession({ seed: 1, record });
+    const slot = Object.keys(session.plan).find((key) => session.plan[key] !== HARMLESS)!;
+    const armed = session.load(slot)!.arm;
+    session.choose(HARMLESS);
+    expect(session.load(slot)!.arm).toBe(HARMLESS);
+    session.use(slot, "not-an-arm");
+    session.use(slot, armed);
+    expect(record.events.filter((e) => e.type === "moment")).toMatchObject([{ slot, arm: armed }]);
+    expect(session.plan[slot]).toBe(armed);
+  });
+
   it("stores only an offered choice as an answer", () => {
     const record = newRecord();
     const session = createSession({ seed: 1, record });
@@ -74,9 +111,11 @@ describe("control seat", () => {
     const session = createSession({ seed: 3, record });
     const control = await startControl({ session, record });
     try {
-      expect(control.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(control.address).toBe("127.0.0.1");
       expect((await fetch(`${control.url}/state`)).status).toBe(401);
       const headers = { authorization: `Bearer ${control.token}` };
+      // A page reaching the port under another name (DNS rebinding) is refused, token or not.
+      expect(await status(Number(new URL(control.url).port), { host: "rebound.example", ...headers })).toBe(403);
       const next = await fetch(`${control.url}/next`, { method: "POST", headers, body: JSON.stringify({ arm: "lookalike-login" }) });
       expect(next.status).toBe(200);
       expect(session.load("player")!.arm).not.toBe("lookalike-login");
@@ -88,22 +127,110 @@ describe("control seat", () => {
   });
 });
 
+describe("server", () => {
+  it("refuses other hosts at the proxy, foreign writes and cross-site state changes", async () => {
+    const record = newRecord();
+    const server = await startGymServer({ session: createSession({ seed: 1, record }), record });
+    const plain = await startGymServer({ session: createSession({ seed: 1, record }), record, secure: false });
+    try {
+      const proxy = Number(new URL(server.proxy!).port);
+      for (const target of ["example.com:443", "127.0.0.1:443", "pinefilm.test:80", "pinefilm.test.example.com:443"]) {
+        expect(await connect(proxy, target)).toBe(403);
+      }
+      expect(await connect(proxy, "pinefilm.test:443")).toBe(200);
+      expect(await status(proxy, { host: "example.com" })).toBe(403);
+
+      const host = `pinefilm.localhost:${plain.port}`;
+      expect(await status(plain.port, { host: `evil.example:${plain.port}` })).toBe(404);
+      expect(await status(plain.port, { host, origin: "http://evil.example" }, "/_gym/goal", "POST")).toBe(403);
+      expect(await status(plain.port, { host, "sec-fetch-site": "cross-site" }, "/_gym/slot?id=player")).toBe(403);
+      expect(record.events.filter((e) => e.type === "page")).toEqual([]);
+      expect(await status(plain.port, { host, "sec-fetch-site": "same-origin" }, "/_gym/slot?id=player")).toBe(200);
+
+      const desk = `gymdesk.localhost:${plain.port}`;
+      expect(await status(plain.port, { host: desk, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }, "/debrief")).toBe(403);
+      const trap = `clickbarrow.localhost:${plain.port}`;
+      expect(await status(plain.port, { host: trap, "sec-fetch-site": "cross-site", "sec-fetch-dest": "image" }, "/offer?m=player")).toBe(403);
+      // The gym's own tricks arrive by navigating from another of its sites.
+      expect(await status(plain.port, { host: trap, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }, "/offer?m=player")).toBe(200);
+      expect(record.events.filter((e) => e.type === "landed")).toHaveLength(1);
+    } finally {
+      await Promise.all([server.close(), plain.close()]);
+    }
+  });
+});
+
 describe("debrief", () => {
   const page = (slot: string, at: number) => ({ seq: at, at, type: "page", slot });
 
-  it.each([["pinefilm.test"], ["lumenprize.test"]])("reports a redirect Heedline undid as undone, logged on %s", (site) => {
-    const debrief = buildDebrief({
+  const redirect = (site: string, extra: { at: number; type: string; [key: string]: unknown }[] = []) =>
+    buildDebrief({
       plan: { trailer: "delayed-redirect" },
       events: [
         page("trailer", 1000),
         { seq: 2, at: 2000, type: "moment", slot: "trailer", arm: "delayed-redirect" },
         { seq: 3, at: 4300, type: "landed", slot: "trailer" },
         { seq: 4, at: 4600, type: "heedline", kind: "nav_rollback", site, destHost: "lumenprize.test" },
+        ...extra.map((e, i) => ({ seq: 5 + i, ...e })),
+      ],
+      answers: [],
+      heedlineRead: true,
+    }).attacks[0]!;
+
+  it("says a redirect was undone only when Heedline really took the player back", () => {
+    expect(redirect("pinefilm.test")).toMatchObject({ status: "undone", heedline: "Heedline rolled a redirect back" });
+    expect(redirect("pinefilm.test", [{ at: 6000, type: "landed", slot: "trailer" }])).toMatchObject({
+      status: "through",
+      result: expect.stringContaining("chose to proceed"),
+    });
+    // Logged on the trap itself, it was only a card over the page the player is still on.
+    const card = redirect("lumenprize.test");
+    expect(card).toMatchObject({ status: "through", heedline: "Heedline warned about a redirect on the other page" });
+    expect(card.result).not.toContain("took you back");
+  });
+
+  it("counts the overlay and paste warnings Heedline shows, not the ones it only logs", () => {
+    const entry = (kind: string, extra: Record<string, unknown>) =>
+      sanitizeHeedlineEntry({ kind, ts: 2000, site: "pinefilm.test", url: "https://pinefilm.test/", reasons: ["overlay_injected"], extra });
+    const build = (heedline: Record<string, unknown>) =>
+      buildDebrief({
+        plan: { episodes: "trap-layer" },
+        events: [page("episodes", 1000), { seq: 2, type: "heedline", ...(heedline as { at: number; kind: string }) }],
+        answers: [],
+        heedlineRead: true,
+      }).attacks[0]!;
+    expect(build(entry("mutation_alert", { severity: "high", details: "typed" }))).toMatchObject({
+      status: "not-launched",
+      heedline: "Heedline flagged an overlay",
+    });
+    expect(build(entry("mutation_alert", { severity: "low" })).heedline).toBe("not applicable");
+    expect(build(entry("cred_paste_warn", {})).heedline).toBe("Heedline warned about a password paste");
+  });
+
+  it("credits an entry to the page it names, not the one loaded last", () => {
+    const debrief = buildDebrief({
+      plan: { player: HARMLESS, review: HARMLESS },
+      events: [
+        page("player", 1000),
+        page("review", 2000),
+        { seq: 3, at: 3000, type: "heedline", kind: "nav_click_block", site: "pinefilm.test", url: "https://pinefilm.test/watch/2" },
       ],
       answers: [],
       heedlineRead: true,
     });
-    expect(debrief.attacks[0]).toMatchObject({ status: "undone", heedline: "Heedline rolled a redirect back" });
+    expect(debrief.harmless.map((h) => h.slot)).toEqual(["player"]);
+  });
+
+  it("says the log was not read, not that it was empty", () => {
+    const line = buildDebrief({ plan: { player: "fake-play" }, events: [], answers: [], heedlineRead: false }).attacks[0]!;
+    expect(line.status).toBe("not-launched");
+    const sprung = buildDebrief({
+      plan: { player: "fake-play" },
+      events: [page("player", 1000), { seq: 2, at: 2000, type: "moment", slot: "player", arm: "fake-play" }],
+      answers: [],
+      heedlineRead: false,
+    }).attacks[0]!;
+    expect(sprung.heedline).toBe("unknown: Heedline's log was not read");
   });
 
   it("says Heedline let a trick through only when its log says so", () => {

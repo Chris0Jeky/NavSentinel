@@ -72,6 +72,7 @@ export async function startControl({ session, record, sync = async () => {}, tok
     server.listen(port, "127.0.0.1", resolve);
   });
   return {
+    address: server.address().address,
     url: `http://127.0.0.1:${server.address().port}`,
     token,
     close: () => new Promise((resolve) => {

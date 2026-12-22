@@ -23,7 +23,7 @@
   let arm = "harmless";
   let target = "";
   const used = () => {
-    if (slot) void post("/_gym/used", { slot });
+    if (slot) void post("/_gym/used", { slot, arm });
   };
   const spring = () => {
     used();

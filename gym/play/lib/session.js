@@ -6,8 +6,9 @@ const MAX_CHOICE = 40;
 
 export function createSession({ seed, record }) {
   const plan = createSchedule(seed);
-  const loaded = new Set();
   const used = new Set();
+  // What each slot's pages were told to do; a tab keeps its own after the plan changes.
+  const served = new Map();
   const goals = new Set();
   let queued = null;
   let question = null;
@@ -36,15 +37,23 @@ export function createSession({ seed, record }) {
       if (!Object.hasOwn(SLOTS, slot)) return null;
       applyQueued(slot);
       const spent = used.has(slot);
-      loaded.add(slot);
       record.event("page", { slot });
-      return { arm: spent ? HARMLESS : plan[slot] };
+      const arm = spent ? HARMLESS : plan[slot];
+      served.set(slot, (served.get(slot) ?? new Set()).add(arm));
+      return { arm };
     },
     /** The player did the thing the slot waits for. */
-    use(slot) {
-      if (!loaded.has(slot) || used.has(slot)) return;
+    use(slot, arm) {
+      // Only what a page of this slot was really served, so a page cannot invent one.
+      if (used.has(slot) || !served.get(slot)?.has(arm)) return;
       used.add(slot);
-      record.event("moment", { slot, arm: plan[slot] });
+      if (arm !== HARMLESS) {
+        for (const [other, planned] of Object.entries(plan)) {
+          if (planned === arm && !used.has(other)) plan[other] = HARMLESS;
+        }
+      }
+      plan[slot] = arm;
+      record.event("moment", { slot, arm });
     },
     goal(id) {
       if (goals.has(id)) return;

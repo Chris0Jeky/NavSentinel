@@ -52,6 +52,9 @@ async function main(args) {
   })());
   process.once("SIGINT", () => void stop());
   process.once("SIGTERM", () => void stop());
+  // Sent when the terminal window is closed.
+  process.once("SIGHUP", () => void stop());
+  console.log(`Agent seat: ${agentFile}`);
 
   if (everyday) {
     console.log(`Open ${server.to("gymdesk")}/ in your browser. Press Ctrl+C here when you are done.`);
@@ -67,6 +70,8 @@ async function main(args) {
     const { chromium } = require("playwright-core");
     browser = await launchGymBrowser({ chromium, server, record, extensionPath });
     read = browser.read;
+    // Ctrl+C during start-up ran the shutdown before there was a browser to close.
+    if (stopping) return void (await browser.close());
     const page = await browser.context.newPage();
     // The extension opens its welcome page on first install; the list comes first.
     for (const other of browser.context.pages()) if (other !== page) await other.close().catch(() => undefined);
@@ -83,9 +88,9 @@ async function main(args) {
     await page.bringToFront();
     browser.context.once("close", () => void stop());
     console.log("The gym is open. Close that Chrome window, or press Ctrl+C here, to end.");
-    console.log(`Agent seat: ${agentFile}`);
   } catch (error) {
     await stop();
+    await browser?.close();
     throw error;
   }
 }

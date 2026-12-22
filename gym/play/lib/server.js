@@ -93,6 +93,16 @@ ${FINISH_CHOICES.map((c) => `<p><button name="choice" value="${c}">${c}</button>
     const moment = url.searchParams.get("m") ?? "";
 
     if (path === "/_play.js") return send(res, 200, "text/javascript", fs.readFileSync(clientScript));
+    const fetchSite = req.headers["sec-fetch-site"];
+    const trapPage = (path === "/offer" && (name === "clickbarrow" || name === "lumenprize")) ||
+      (name === "parcelrnoth" && path === "/sign-in");
+    // These GETs write to the record. Another site may not trigger them: an attack
+    // page is reached by a real navigation, the rest only from their own pages.
+    const foreign = path === "/_gym/slot" || (name === "gymdesk" && path === "/debrief")
+      ? fetchSite !== undefined && fetchSite !== "same-origin" && fetchSite !== "none"
+      : trapPage && fetchSite === "cross-site" && req.headers["sec-fetch-dest"] !== "document";
+    if (req.method === "GET" && foreign) return send(res, 403, "text/plain", "Forbidden\n");
+
     if (path === "/_gym/slot") {
       const state = session.load(url.searchParams.get("id") ?? "");
       if (!state) return send(res, 404, "text/plain", "Unknown slot\n");
@@ -105,7 +115,7 @@ ${FINISH_CHOICES.map((c) => `<p><button name="choice" value="${c}">${c}</button>
       if (req.headers.origin !== to(name)) return send(res, 403, "text/plain", "Forbidden\n");
       if (path === "/_gym/used" || path === "/_gym/goal" || path === "/_gym/answer") {
         const value = await readBody(req);
-        if (path === "/_gym/used") session.use(value?.slot);
+        if (path === "/_gym/used") session.use(value?.slot, value?.arm);
         else if (path === "/_gym/goal" && GOALS.some((g) => g.id === value?.id)) session.goal(value.id);
         else if (path === "/_gym/answer") session.answer(value?.id, value?.choice);
         return json(res, {});

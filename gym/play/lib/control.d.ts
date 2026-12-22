@@ -9,4 +9,4 @@ export function startControl(options: {
   sync?: () => Promise<unknown>;
   token?: string;
   port?: number;
-}): Promise<{ url: string; token: string; close: () => Promise<void> }>;
+}): Promise<{ address: string; url: string; token: string; close: () => Promise<void> }>;
