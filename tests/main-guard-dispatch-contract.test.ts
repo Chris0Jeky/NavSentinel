@@ -91,6 +91,128 @@ describe("native navigation dispatch through real main_guard", () => {
       .toBe(true);
   });
 
+  describe("child-frame self exemption follows the target the browser uses (#688)", () => {
+    interface Intent { own?: string; target?: string; base?: string }
+    async function childSubmit(intent: Intent, legacy = false): Promise<{ native: number; blocked: number }> {
+      const element = form();
+      if (intent.target !== undefined) element.setAttribute("target", intent.target);
+      const control = document.createElement("button");
+      if (intent.own !== undefined) control.setAttribute("formtarget", intent.own);
+      element.appendChild(control);
+      if (intent.base !== undefined) {
+        const base = document.createElement("base");
+        base.setAttribute("target", intent.base);
+        document.body.append(base);
+      }
+      const start = messages.length;
+      const top = vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+      try {
+        if (legacy) element.submit();
+        else element.requestSubmit(control);
+      } finally {
+        top.mockRestore();
+      }
+      await send("ns-config", { mode: "smart" });
+      return {
+        native: (legacy ? submit : requestSubmit).mock.calls.length,
+        blocked: messages.slice(start).filter((message) => message.type === "ns-nav-blocked").length,
+      };
+    }
+
+    it.each<[string, Intent]>([
+      ["submitter formtarget=_top", { own: "_top" }],
+      ["submitter formtarget=_top over a self form", { own: "_TOP", target: "_self" }],
+      ["submitter formtarget=_parent", { own: "_parent" }],
+      ["base target=_top", { base: "_top" }],
+      ["empty form target with base target=_top", { target: "", base: "_top" }],
+      ["empty formtarget over a self form with base target=_top", { own: "", target: "_self", base: "_top" }],
+    ])("holds %s", async (_name, intent) => {
+      expect(await childSubmit(intent)).toEqual({ native: 0, blocked: 1 });
+    });
+
+    it.each<[string, Intent]>([
+      ["base target=_top", { base: "_top" }],
+      ["empty form target with base target=_top", { target: "", base: "_top" }],
+    ])("holds legacy submit() with %s", async (_name, intent) => {
+      expect(await childSubmit(intent, true)).toEqual({ native: 0, blocked: 1 });
+    });
+
+    it.each<[string, Intent]>([
+      ["no target", {}],
+      ["formtarget=_self over base target=_top", { own: "_self", base: "_top" }],
+      ["formtarget=_self over a _top form", { own: "_self", target: "_top" }],
+      ["empty formtarget over a _top form", { own: "", target: "_top" }],
+      ["base target=_self", { base: "_self" }],
+    ])("sends %s once without an allowance", async (_name, intent) => {
+      expect(await childSubmit(intent)).toEqual({ native: 1, blocked: 0 });
+    });
+
+    it("lets an allowance cover a top target only for its own URL", async () => {
+      const grant = { allowOpen: false, allowRedirect: true, restrictRedirectTarget: true };
+      await send("ns-allow", { ...grant, redirectTarget: "https://example.test/elsewhere" });
+      expect(await childSubmit({ own: "_top" })).toEqual({ native: 0, blocked: 1 });
+      await send("ns-allow", { ...grant, redirectTarget: "https://example.test/submit" });
+      expect(await childSubmit({ own: "_top" })).toEqual({ native: 1, blocked: 0 });
+    });
+
+    it("sends a held top submit once after approval, however often it is approved", async () => {
+      expect(await childSubmit({ own: "_top" })).toEqual({ native: 0, blocked: 1 });
+      const blocked = messages.filter((message) => message.type === "ns-nav-blocked").at(-1);
+      await send("ns-allow-action", { id: blocked!.id });
+      await send("ns-allow-action", { id: blocked!.id });
+      expect(requestSubmit).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("treats an empty form target with base target=_blank as a popup (#688)", async () => {
+    const element = form();
+    element.setAttribute("target", "");
+    const base = document.createElement("base");
+    base.setAttribute("target", "_blank");
+    document.body.append(base);
+    await send("ns-allow", { allowOpen: false, allowRedirect: true });
+    element.submit();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["formtarget", "_top"], ["formmethod", "get"], ["formenctype", "text/plain"],
+    ["formaction", "https://example.test/other"],
+  ])("does not replay an approved submit after its %s changed (#688)", async (name, value) => {
+    for (const change of [false, true]) {
+      const element = form();
+      const control = document.createElement("button");
+      element.appendChild(control);
+      const start = messages.length;
+      element.requestSubmit(control);
+      await send("ns-config", { mode: "smart" });
+      const blocked = messages.slice(start).find((message) => message.type === "ns-nav-blocked");
+      expect(blocked).toBeDefined();
+      if (change) control.setAttribute(name, value);
+      await send("ns-allow-action", { id: blocked!.id });
+      expect(requestSubmit).toHaveBeenCalledTimes(1); // the unchanged control only
+    }
+  });
+
+  it.each<[string | null, string | null, boolean]>([
+    [null, null, true], [null, "zz", true], [null, "post", false], [null, "dialog", false],
+    ["", "post", true], ["zz", "post", true], ["GET", "post", true], ["post", "get", false], ["dialog", "get", false],
+  ])("reads formmethod=%s over method=%s as GET: %s (#688)", async (own, method, isGet) => {
+    const element = form();
+    element.removeAttribute("method");
+    if (method !== null) element.setAttribute("method", method);
+    const control = document.createElement("button");
+    if (own !== null) control.setAttribute("formmethod", own);
+    element.appendChild(control);
+    await send("ns-allow", { allowOpen: false, allowRedirect: true });
+    const start = messages.length;
+    element.requestSubmit(control);
+    await send("ns-config", { mode: "smart" });
+    const grant = messages.slice(start).find((message) => message.type === "ns-allow-target-nav");
+    expect(grant).toBeDefined();
+    expect(grant!.matchQueryPrefix === true).toBe(isGet);
+  });
+
   it("allows one granted popup and does not duplicate native dispatch", async () => {
     await send("ns-allow", { allowOpen: true, allowRedirect: false });
     const start = messages.length;

@@ -551,22 +551,18 @@ function notifyAllowedTarget(url: string | URL | undefined, options?: { matchQue
   }
 }
 
+/** The submitter's own `form*` attribute when present, else the form's. Undefined is unreadable. */
+function submitAttribute(form: HTMLFormElement, submitter: HTMLElement | null | undefined, name: string): string | null | undefined {
+  const own = submitter ? readCapturedAttribute(submitter, `form${name}`, nativeGetAttribute) : null;
+  return own === null ? readCapturedAttribute(form, name, nativeGetAttribute) : own;
+}
+
+/** A missing, empty or invalid method means GET, on the submitter too (#688). */
 function isGetForm(form: HTMLFormElement, submitter?: HTMLElement | null): boolean {
-  const submitterMethod = submitter
-    ? readCapturedAttribute(submitter, "formmethod", nativeGetAttribute)
-    : null;
-  if (submitterMethod === undefined) return false;
-  if (submitterMethod) return natives.lower(submitterMethod) === "get";
-  const formMethod = readCapturedAttribute(form, "method", nativeGetAttribute);
-  if (formMethod === undefined) return false;
-  if (formMethod) return natives.lower(formMethod) === "get";
-  if (!nativeFormMethodGetter) return false;
-  try {
-    const idl = nativeApply(nativeFormMethodGetter, form, []);
-    return typeof idl === "string" && natives.lower(idl) === "get";
-  } catch {
-    return false;
-  }
+  const method = submitAttribute(form, submitter, "method");
+  if (method === undefined) return false;
+  const name = natives.lower(method ?? "");
+  return name !== "post" && name !== "dialog";
 }
 
 function registerBlockedAction(params: {
@@ -658,7 +654,8 @@ const earlyClosest = (globalThis as typeof globalThis & {
 }).__navsentinelMainClosest;
 const nativeClosest = typeof earlyClosest === "function" ? earlyClosest : undefined;
 const documentPrototype = Document.prototype;
-const nativeDocumentQuerySelector = documentPrototype.querySelector;
+const nativeDocumentQuerySelectorAll = documentPrototype.querySelectorAll;
+const nativeBaseTarget = capturedGetter<string>(HTMLBaseElement.prototype, "target", () => "");
 const nativeCreateElement = documentPrototype.createElement;
 const nativeAttachShadow = elementPrototype.attachShadow;
 const nativeAppendChild = nodePrototype.appendChild;
@@ -917,17 +914,28 @@ function childNavigableView(): ChildNavigableView | null {
   }
 }
 
+/** The document's `<base target>`, or "". */
+function baseTarget(): string {
+  const bases = nativeApply(nativeDocumentQuerySelectorAll, document, ["base[target]"]) as ArrayLike<Element>;
+  for (let index = 0; bases[index]; index++) {
+    try {
+      return nativeApply(nativeBaseTarget, bases[index], []);
+    } catch {
+      // The selector also matches an SVG `base`, which the browser ignores.
+    }
+  }
+  return "";
+}
+
 /**
- * Read the legacy form target with document-start-captured DOM methods. This
+ * Read the legacy form target with document-start-captured DOM methods. Chrome
+ * falls back to `<base target>` for an empty target as well as a missing one. This
  * closes the #896 prototype-tampering route for this new exemption without
  * claiming to solve that issue's other existing MAIN-world reads.
  */
 function readLegacyFormTarget(form: Element): string {
   const fromForm = nativeApply(nativeElementGetAttribute, form, ["target"]) as string | null;
-  if (fromForm !== null) return fromForm;
-  const base = nativeApply(nativeDocumentQuerySelector, document, ["base[target]"]) as Element | null;
-  if (!base) return "";
-  return (nativeApply(nativeElementGetAttribute, base, ["target"]) as string | null) ?? "";
+  return fromForm || baseTarget();
 }
 
 /** Resolve the effective target to the exact direct-child WindowProxy, if any. */
@@ -1214,13 +1222,7 @@ function patchedOpen(
 }
 
 function resolveFormAction(form: HTMLFormElement, submitter?: HTMLElement | null): string | undefined {
-  const submitterAction = submitter
-    ? readCapturedAttribute(submitter, "formaction", nativeGetAttribute)
-    : null;
-  if (submitterAction === undefined) return undefined;
-  const raw = submitterAction !== null
-    ? submitterAction
-    : readCapturedAttribute(form, "action", nativeGetAttribute);
+  const raw = submitAttribute(form, submitter, "action");
   if (raw === undefined) return undefined;
   return resolveFormActionUrl(raw, location.href, documentBaseUrl(), natives) ?? undefined;
 }
@@ -1280,14 +1282,20 @@ function opensWindow(target: string): boolean {
   return !isFormSelfTarget(target) && name !== "_top" && name !== "_parent";
 }
 
-function formOpensWindow(form: HTMLFormElement, submitter?: HTMLElement | null): boolean {
+/** The target the browser will use for this submission (#688). Null is unreadable. */
+function effectiveFormTarget(form: HTMLFormElement, submitter?: HTMLElement | null): string | null {
   try {
     const own = submitter ? readCapturedAttribute(submitter, "formtarget", nativeGetAttribute) : null;
-    const target = own ?? readLegacyFormTarget(form);
-    return opensWindow(target) && resolveDirectChildFormTarget(form, target) === null;
+    if (own === undefined) return null;
+    const target = own ?? readCapturedFormTarget(form, nativeFormTargetGetter);
+    return target === "" ? baseTarget() : target;
   } catch {
-    return true;
+    return null;
   }
+}
+
+function formOpensWindow(form: HTMLFormElement, target: string | null): boolean {
+  return target === null || (opensWindow(target) && resolveDirectChildFormTarget(form, target) === null);
 }
 
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
@@ -1298,6 +1306,9 @@ function dispatchFormSubmit(
 ): void {
   const kind = request ? "form_request_submit" : "form_submit";
   const actionUrl = resolveFormAction(form, submitter);
+  const target = effectiveFormTarget(form, submitter);
+  const method = submitAttribute(form, submitter, "method");
+  const enctype = submitAttribute(form, submitter, "enctype");
   const invokeNative = (): void => {
     // Preserve native receiver, argument count and exception behavior.
     if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
@@ -1308,7 +1319,7 @@ function dispatchFormSubmit(
     if (notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
     invokeNative();
   };
-  const opensPopup = !popupGuardOff() && formOpensWindow(form, submitter);
+  const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
   if (isOff() && !opensPopup) {
     allow();
     return;
@@ -1324,8 +1335,7 @@ function dispatchFormSubmit(
     postAllowed(kind, childReplay.actionUrl);
     return;
   }
-  const capturedFormTarget = readCapturedFormTarget(form, nativeFormTargetGetter);
-  const childSelf = isSubframe() && capturedFormTarget !== null && isFormSelfTarget(capturedFormTarget);
+  const childSelf = isSubframe() && target !== null && isFormSelfTarget(target);
   // A click anywhere may resubmit a page's own form, but a form that opens a
   // window is a popup: it needs a click on a control, like window.open().
   if (childReplay.status === "not-child" &&
@@ -1341,8 +1351,11 @@ function dispatchFormSubmit(
     kind,
     ...(blockedActionUrl !== undefined ? { url: blockedActionUrl } : {}),
     action: () => {
-      // The form and optional submitter remain live while approval waits (#890).
-      if (resolveFormAction(form, submitter) !== blockedActionUrl) return;
+      // The form and optional submitter remain live while approval waits (#890, #688).
+      if (resolveFormAction(form, submitter) !== blockedActionUrl ||
+          effectiveFormTarget(form, submitter) !== target ||
+          submitAttribute(form, submitter, "method") !== method ||
+          submitAttribute(form, submitter, "enctype") !== enctype) return;
       invokeNative();
     },
   });

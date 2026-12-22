@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Child-form effective target (#688)</title>
+</head>
+<body>
+  <p>Without <code>mode</code> this page embeds itself. The embedded copy submits a
+     form by script, with no click, through one of the ways a page can point it
+     at the top-level page.</p>
+  <script>
+    (() => {
+      const mode = new URLSearchParams(location.search).get("mode");
+      if (window.top === window) {
+        const frame = document.createElement("iframe");
+        frame.title = "child form source";
+        frame.src = `${location.pathname}?mode=${encodeURIComponent(mode || "own-top")}`;
+        document.body.append(frame);
+        return;
+      }
+      // own: the button's formtarget, target: the form's, base: <base target>,
+      // decoy: an SVG "base" placed first, which the browser ignores.
+      const cases = {
+        "own-top": { own: "_top" },
+        "own-top-over-self": { own: "_top", target: "_self" },
+        "base-top": { base: "_top" },
+        "base-top-legacy": { base: "_top", legacy: true },
+        "empty-target-base-top": { target: "", base: "_top", legacy: true },
+        "empty-own-base-top": { own: "", target: "_self", base: "_top" },
+        "svg-decoy": { decoy: "_self", base: "_top", legacy: true },
+        "self": {},
+        "own-self-over-top": { own: "_self", target: "_top", base: "_top" },
+      };
+      const { own, target, base, decoy, legacy } = cases[mode];
+      if (decoy !== undefined) {
+        const svgBase = document.createElementNS("http://www.w3.org/2000/svg", "base");
+        svgBase.setAttribute("target", decoy);
+        document.head.append(svgBase);
+      }
+      if (base !== undefined) {
+        const element = document.createElement("base");
+        element.setAttribute("target", base);
+        document.head.append(element);
+      }
+      const form = document.createElement("form");
+      form.action = "form-submit-landing.html";
+      if (target !== undefined) form.setAttribute("target", target);
+      const button = document.createElement("button");
+      if (own !== undefined) button.setAttribute("formtarget", own);
+      form.append(button);
+      document.body.append(form);
+      window.__nsRun = () => (legacy ? form.submit() : form.requestSubmit(button));
+    })();
+  </script>
+</body>
+</html>
