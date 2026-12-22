@@ -49,7 +49,7 @@ describe("browser-test shard plan", () => {
 
 describe("browser-test selection", () => {
   const smoke = ["tests/e2e/navsentinel.spec.ts"];
-  const tagged = specs.filter((spec) => spec !== "tests/e2e/navsentinel.stress.spec.ts");
+  const tagged = specs.filter((spec) => spec !== "tests/e2e/corpus-validation.spec.ts");
   const mode = (...changed: string[]) => selectSpecs(changed, specs, smoke, tagged).mode as string;
 
   it("runs the full suite when there is no pull-request diff", () => {
@@ -77,7 +77,7 @@ describe("browser-test selection", () => {
   });
 
   it("runs the full suite for a changed spec the default projects do not select", () => {
-    expect(mode("tests/e2e/navsentinel.stress.spec.ts")).toBe("full");
+    expect(mode("tests/e2e/corpus-validation.spec.ts")).toBe("full");
     expect(selectSpecs(["tests/e2e/deleted.spec.ts"], specs, [], tagged).mode).toBe("full");
   });
 
