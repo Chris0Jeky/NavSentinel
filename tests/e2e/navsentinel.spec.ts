@@ -70,6 +70,8 @@ test("Level 1 blocks new tabs @smoke", async () => {
       });
 
       await waitForNavSentinelBridge(page);
+      // Chrome 159 drops a click made before a new page's first paint; see toast-input-fence.spec.ts.
+      await page.waitForFunction(() => performance.getEntriesByType("paint").length > 0);
 
       const serviceWorker = await getServiceWorker(context);
       await serviceWorker.evaluate(async (eventLogKey) => {
