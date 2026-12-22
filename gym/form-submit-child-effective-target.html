@@ -28,6 +28,11 @@
         "empty-target-base-top": { target: "", base: "_top", legacy: true },
         "empty-own-base-top": { own: "", target: "_self", base: "_top" },
         "svg-decoy": { decoy: "_self", base: "_top", legacy: true },
+        // The page breaks every way to read a base target before the guard is asked.
+        "tampered-base-top": { base: "_top", legacy: true, tamper: true },
+        // With no base, a read past the end of the list would run this page getter mid-check.
+        "getter-top": { getter: true },
+        "getter-top-legacy": { getter: true, legacy: true },
         "self": {},
         "own-self-over-top": { own: "_self", target: "_top", base: "_top" },
         // late: what the page changes inside that event, after the guard's check (#898).
@@ -40,12 +45,17 @@
         "late-shadow": { late: ["submit", () => { form.target = "_top"; }], shadow: true },
         "late-harmless": { late: ["submit", () => { form.elements.note.value = "set late"; }] },
       };
-      const { own, target, base, decoy, legacy, late, cover, reattach, shadow } = cases[mode];
+      const { own, target, base, decoy, legacy, tamper, getter, late, cover, reattach, shadow } = cases[mode];
       const addBase = (value) => {
         const element = document.createElement("base");
         element.setAttribute("target", value);
         document.head.append(element);
       };
+      if (tamper) {
+        Document.prototype.querySelectorAll = () => [];
+        Document.prototype.querySelector = () => null;
+        Object.defineProperty(HTMLBaseElement.prototype, "target", { get() { throw new Error("tampered"); } });
+      }
       if (decoy !== undefined) {
         const svgBase = document.createElementNS("http://www.w3.org/2000/svg", "base");
         svgBase.setAttribute("target", decoy);
@@ -78,7 +88,17 @@
       if (late) form.addEventListener(late[0], late[1]);
       // Hide the change again before any listener on the form itself could see it.
       if (cover) document.addEventListener("formdata", () => { form.target = "_self"; }, true);
-      window.__nsRun = () => (legacy ? form.submit() : form.requestSubmit(button));
+      window.__nsRun = () => {
+        // Installed here, because it also breaks the test runner's own calls into the page.
+        if (getter) {
+          Object.defineProperty(Object.prototype, "0", {
+            configurable: true,
+            get() { form.target = "_top"; },
+          });
+        }
+        if (legacy) form.submit();
+        else form.requestSubmit(button);
+      };
     })();
   </script>
 </body>

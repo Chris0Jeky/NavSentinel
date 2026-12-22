@@ -655,7 +655,9 @@ const earlyClosest = (globalThis as typeof globalThis & {
 }).__navsentinelMainClosest;
 const nativeClosest = typeof earlyClosest === "function" ? earlyClosest : undefined;
 const documentPrototype = Document.prototype;
+// Page script cannot get here first: the guard is one classic document_start script (#1219).
 const nativeDocumentQuerySelectorAll = documentPrototype.querySelectorAll;
+const nativeNodeListItem = NodeList.prototype.item;
 const nativeBaseTarget = capturedGetter<string>(HTMLBaseElement.prototype, "target", () => "");
 const nativeCreateElement = documentPrototype.createElement;
 const nativeAttachShadow = elementPrototype.attachShadow;
@@ -921,10 +923,11 @@ function childNavigableView(): ChildNavigableView | null {
 
 /** The document's `<base target>`, or "". */
 function baseTarget(): string {
-  const bases = nativeApply(nativeDocumentQuerySelectorAll, document, ["base[target]"]) as ArrayLike<Element>;
-  for (let index = 0; bases[index]; index++) {
+  const bases = nativeApply(nativeDocumentQuerySelectorAll, document, ["base[target]"]) as NodeListOf<Element>;
+  // Not `bases[index]`: past the end that reads the prototype, where a page getter could retarget the form.
+  for (let index = 0, base: Element | null; (base = nativeApply(nativeNodeListItem, bases, [index]) as Element | null); index++) {
     try {
-      return nativeApply(nativeBaseTarget, bases[index], []);
+      return nativeApply(nativeBaseTarget, base, []);
     } catch {
       // The selector also matches an SVG `base`, which the browser ignores.
     }

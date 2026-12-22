@@ -235,8 +235,8 @@ test("a child form cannot reach the top page through its submitter or base targe
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
   await expectEffectiveTargets(
     ["own-top", "own-top-over-self", "base-top", "base-top-legacy",
-      "empty-target-base-top", "empty-own-base-top", "svg-decoy"],
-    ["self", "own-self-over-top"],
+      "empty-target-base-top", "empty-own-base-top", "svg-decoy", "tampered-base-top"],
+    ["self", "own-self-over-top", "getter-top", "getter-top-legacy"],
   );
 });
 
