@@ -15,6 +15,7 @@
  * lifetime for ephemeral tab state.
  */
 
+import { withoutSecrets } from "./url_secrets";
 import type { OAuthFlowState } from "../content/oauth_monitor";
 import type { RedirectChain } from "./redirect_chain";
 import type { EventLogEntry } from "./storage";
@@ -204,7 +205,9 @@ function mapToObj<V>(map: Map<number, V>): Record<string, V> {
   for (const [k, v] of map) {
     obj[String(k)] = v;
   }
-  return obj;
+  // Sign-in codes and tokens stay in memory and are never written (#455).
+  return JSON.parse(JSON.stringify(obj, (_key, value: unknown) =>
+    typeof value === "string" ? withoutSecrets(value) : value)) as Record<string, V>;
 }
 
 function objToMap<V>(obj: unknown): Map<number, V> {
@@ -270,6 +273,18 @@ export class SessionStateManager {
   // Redirect chain data (separate because RedirectChainTracker has its own class)
   readonly redirectChainData = new Map<number, RedirectChain>();
 
+  /** Text read back at start-up: its addresses have lost their sign-in secrets. */
+  private readonly restoredText = new Set<string>();
+
+  /**
+   * Whether a remembered address is this one. Only an address whose text was read back
+   * after a restart may differ, and only in its secrets; any other must match exactly.
+   */
+  isRemembered(remembered: string | undefined, url: string): boolean {
+    return remembered === url || (remembered !== undefined &&
+      this.restoredText.has(remembered) && remembered === withoutSecrets(url));
+  }
+
   private _hydrated = false;
   private _canPersist = false;
   private _hydratePromise: Promise<void> | null = null;
@@ -326,6 +341,10 @@ export class SessionStateManager {
       return;
     }
 
+    JSON.stringify(data, (_key, value: unknown) => {
+      if (typeof value === "string") this.restoredText.add(value);
+      return value;
+    });
     this._restoreMap(this.allowUntilByTab, data[KEYS.allowUntil], isFiniteNumber);
     this._restoreMap(this.gestureUntilByTab, data[KEYS.gestureUntil], isFiniteNumber);
     this._restoreMap(this.allowStartedByTab, data[KEYS.allowStarted], isString);
@@ -356,25 +375,24 @@ export class SessionStateManager {
 
   /** Persist a single Map to session storage. Suppressed until a successful hydrate (#228.2). */
   persistMap<V>(map: Map<number, V>, key: keyof typeof KEYS): void {
-    if (!this._canPersist || this.silenced) return;
-    const storageKey = KEYS[key];
-    void chrome.storage.session.set({ [storageKey]: mapToObj(map) }).catch((err) => {
-      console.warn("[NavSentinel] session persist failed:", err);
-    });
+    this.write(() => ({ [KEYS[key]]: mapToObj(map) }));
   }
 
   /** Persist the readyTabs Set to session storage. Suppressed until a successful hydrate (#228.2). */
   persistReadyTabs(): void {
+    this.write(() => ({ [KEYS.readyTabs]: setToArray(this.readyTabs) }));
+  }
+
+  private write(data: () => Record<string, unknown>): void {
     if (!this._canPersist || this.silenced) return;
-    void chrome.storage.session.set({ [KEYS.readyTabs]: setToArray(this.readyTabs) }).catch((err) => {
+    void chrome.storage.session.set(data()).catch((err) => {
       console.warn("[NavSentinel] session persist failed:", err);
     });
   }
 
   /** Persist all state in a single batch write. Suppressed until a successful hydrate (#228.2). */
   persistAll(): void {
-    if (!this._canPersist || this.silenced) return;
-    const data: Record<string, unknown> = {
+    this.write(() => ({
       [KEYS.allowUntil]: mapToObj(this.allowUntilByTab),
       [KEYS.gestureUntil]: mapToObj(this.gestureUntilByTab),
       [KEYS.allowStarted]: mapToObj(this.allowStartedByTab),
@@ -392,10 +410,7 @@ export class SessionStateManager {
       [KEYS.tabnabPending]: mapToObj(this.tabnabPendingByTab),
       [KEYS.oauthFlow]: mapToObj(this.oauthFlowByTab),
       [KEYS.redirectChains]: mapToObj(this.redirectChainData),
-    };
-    void chrome.storage.session.set(data).catch((err) => {
-      console.warn("[NavSentinel] session persistAll failed:", err);
-    });
+    }));
   }
 
   // -----------------------------------------------------------------------
@@ -403,23 +418,7 @@ export class SessionStateManager {
   // -----------------------------------------------------------------------
 
   deleteTab(tabId: number): void {
-    this.allowUntilByTab.delete(tabId);
-    this.gestureUntilByTab.delete(tabId);
-    this.allowStartedByTab.delete(tabId);
-    this.allowTargetByTab.delete(tabId);
-    this.suppressUntilByTab.delete(tabId);
-    this.typedOriginByTab.delete(tabId);
-    this.moveStartByTab.delete(tabId);
-    this.readyTabs.delete(tabId);
-    this.pendingRollbackByTab.delete(tabId);
-    this.pendingForwardByTab.delete(tabId);
-    this.rollbackReturnByTab.delete(tabId);
-    this.lastUrlByTab.delete(tabId);
-    this.lastCommittedByTab.delete(tabId);
-    this.childWindowByTab.delete(tabId);
-    this.tabnabPendingByTab.delete(tabId);
-    this.oauthFlowByTab.delete(tabId);
-    this.redirectChainData.delete(tabId);
+    for (const store of this.stores()) store.delete(tabId);
     // Batch persist after bulk delete
     this.persistAll();
   }
@@ -505,9 +504,12 @@ export class SessionStateManager {
   private silenced = false;
 
   private clearMaps(): void {
-    for (const value of Object.values(this)) {
-      if (value instanceof Map || value instanceof Set) value.clear();
-    }
+    for (const store of this.stores()) store.clear();
+  }
+
+  /** Every store. All are keyed by tab id but restoredText, which no tab id can match. */
+  private stores(): (Map<number, unknown> | Set<number>)[] {
+    return Object.values(this).filter((value) => value instanceof Map || value instanceof Set);
   }
 
   private _restoreSet(set: Set<number>, raw: unknown): void {

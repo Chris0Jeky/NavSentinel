@@ -1,3 +1,5 @@
+import { withoutSecrets } from "../shared/url_secrets";
+
 /**
  * Staleness guards for rollback/forward delivery (#774).
  *
@@ -34,5 +36,7 @@ export function isStaleDelivery(
 ): boolean {
   if (!messageUrl) return true;
   const basis = committedHref ? stripUrlFragment(committedHref) : stripUrlFragment(currentHref);
-  return basis !== stripUrlFragment(messageUrl);
+  // After a restart the worker sends an address without its sign-in secrets (#455).
+  const target = stripUrlFragment(messageUrl);
+  return basis !== target && withoutSecrets(basis) !== target;
 }

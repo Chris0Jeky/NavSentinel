@@ -880,7 +880,9 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
           sendResponse?.({ ok: true });
           return;
         }
-        if (existingBaseline === senderUrl) {
+        if (swState.isRemembered(existingBaseline, senderUrl)) {
+          // Restores what a restart dropped, before the page can move the tab.
+          lastUrlByTab.set(tabId, senderUrl);
           sendResponse?.({ ok: true });
           return;
         }
@@ -982,7 +984,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
         const returnUrl =
           typeof message.returnUrl === "string" && message.returnUrl ? message.returnUrl : undefined;
         const existing = pendingForwardByTab.get(tabId);
-        if (existing && existing.url === message.url) {
+        if (existing && swState.isRemembered(existing.url, message.url)) {
           // Same destination as the offer already in the slot (the normal case: handleRollback
           // sends this to attach a returnUrl to the offer onCommitted just stored). ENRICH THAT
           // ENTRY IN PLACE rather than replacing it with a fresh object.
@@ -1036,11 +1038,11 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof tabId === "number") {
         const forward = pendingForwardByTab.get(tabId);
         const currentUrl = typeof message.currentUrl === "string" ? message.currentUrl : "";
-        if (forward && currentUrl && forward.url === currentUrl) {
+        if (forward && currentUrl && swState.isRemembered(forward.url, currentUrl)) {
           sendResponse?.({ status: "already_on_forward", url: "" });
           return;
         }
-        if (forward && currentUrl && forward.returnUrl === currentUrl) {
+        if (forward && currentUrl && swState.isRemembered(forward.returnUrl, currentUrl)) {
           pendingForwardByTab.delete(tabId);
           swState.persistMap(pendingForwardByTab, "pendingForward");
           sendResponse?.({ status: "offer", url: forward.url });
@@ -1164,7 +1166,7 @@ function onBeforeNavigateHandler(details: chrome.webNavigation.WebNavigationPare
   const forward = pendingForwardByTab.get(details.tabId);
   const rollbackReturn = getActiveRollbackReturn(details.tabId);
   const preserveForwardOffer =
-    !!forward && !!rollbackReturn && rollbackReturn.url === details.url;
+    !!forward && !!rollbackReturn && swState.isRemembered(rollbackReturn.url, details.url);
   clearPendingTabState(details.tabId, { preserveForwardOffer });
   if (!preserveForwardOffer) {
     rollbackReturnByTab.delete(details.tabId);
@@ -1323,7 +1325,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
 
   const allowUntil = allowUntilByTab.get(details.tabId) ?? 0;
   const startedUrl = allowStartedByTab.get(details.tabId);
-  const startedAllowed = startedUrl === details.url;
+  const startedAllowed = swState.isRemembered(startedUrl, details.url);
   const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed;
   allowStartedByTab.delete(details.tabId);
   pruneExpiredGesture(details.tabId, now);
@@ -1400,7 +1402,7 @@ function allowTargetMatchesCommit(
   targetAllowance: { url: string; matchQueryPrefix?: boolean },
   committedUrl: string
 ): boolean {
-  if (targetAllowance.url === committedUrl) return true;
+  if (swState.isRemembered(targetAllowance.url, committedUrl)) return true;
   if (!targetAllowance.matchQueryPrefix) return false;
   try {
     const allowed = new URL(targetAllowance.url);
@@ -1424,7 +1426,7 @@ function onErrorOccurredHandler(details: { tabId: number; frameId: number; url?:
   const forward = pendingForwardByTab.get(details.tabId);
   const rollbackReturn = getActiveRollbackReturn(details.tabId);
   const preserveForwardOffer =
-    !!forward && !!rollbackReturn && !!details.url && forward.url === details.url;
+    !!forward && !!rollbackReturn && !!details.url && swState.isRemembered(forward.url, details.url);
   clearPendingTabState(details.tabId, { preserveForwardOffer });
   if (!preserveForwardOffer) {
     // Mirror onBeforeNavigateHandler: keep the rollback-return + suppress window alive when
@@ -1622,7 +1624,7 @@ function onUpdatedHandler(
   if (changeInfo.status !== "complete" && !changeInfo.url) return;
   const currentUrl = tab.url ?? changeInfo.url ?? "";
   if (!currentUrl) return;
-  if (currentUrl === forward.url) return;
+  if (swState.isRemembered(forward.url, currentUrl)) return;
   if (!readyTabs.has(tabId)) return;
   // tab+URL key (#360): any same-URL entry written while a send is in flight stays guarded
   // here — the ns-store-forward returnUrl enrichment (now applied in place) and a genuinely

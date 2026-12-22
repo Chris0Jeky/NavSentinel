@@ -1465,6 +1465,22 @@ describe("service worker handlers", () => {
     });
   });
 
+  it("does not offer to go on to the page the tab is on, when a restart dropped its code (#455)", async () => {
+    const mock = createChromeMock();
+    mock.chrome.storage.session._store["ns_sw:pendingForward"] = {
+      "8": { url: "https://safe.test/cb?code=", ts: Date.now() },
+    };
+    mock.chrome.storage.session._store["ns_sw:readyTabs"] = [8];
+    await loadSw(mock);
+    await vi.runAllTimersAsync();
+    const offers = () =>
+      mock.sentMessages.filter((m) => (m.message as { type: string }).type === "ns-forward-offer").length;
+    mock.emitTabUpdated(8, { status: "complete" }, { url: "https://safe.test/cb?code=s3cret" });
+    expect(offers()).toBe(0);
+    mock.emitTabUpdated(8, { status: "complete" }, { url: "https://safe.test/other" });
+    expect(offers()).toBe(1);
+  });
+
   describe("dblclick child window lifecycle", () => {
     it("tracks child tab creation with openerTabId", async () => {
       const mock = createChromeMock();

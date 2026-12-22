@@ -14,7 +14,7 @@
   hostile page code cannot become or suppress the trusted peer
 - [ ] PM-03/#455 keeps fresh installs passive until prominent disclosure and
   affirmative activation, with revocation/reset and no early data handling
-  (built and tested 2026-12-22; listing disclosure and OAuth redaction remain)
+  (built and tested 2026-12-22; listing disclosure remains)
 - [x] AI-9 selected interaction-only; package, claims, privacy text, and profile receipt agree
 - [x] MAIN-world compatibility repair #356 merged and issue #349 closed
 - [ ] Decide whether to recreate or defer closed #273 from current `main`;
@@ -56,8 +56,9 @@
   are tested
 - [x] Privacy policy and CWS disclosure contain the affirmative Chrome Web
   Store User Data Policy Limited Use declaration
-- [ ] OAuth callback `code`, `access_token`, and `id_token` values are redacted
-  before storage/export/logging while host/target binding still works
+- [x] OAuth callback `code`, `access_token`, and `id_token` values are redacted
+  before storage and export while host/target binding still works (debug logging,
+  off by default, still prints a page's addresses to that page's own console)
 - [x] PRIVACY.md re-verified against the exact local release package after
   visual-sim excision
 - [ ] Re-verify PRIVACY.md and the privacy disclosure against the final local
