@@ -315,8 +315,8 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-102 | #1246 and #1255 built pages without indentation, recompressed icons, compact manifest | merge commits `cc1700bc` and `2053f883` (merged 2026-10-30) | OPEN — not run |
 | AI-103 | #1260 loader re-arms its toast input fence and focus recorder after `document.open()` (#1244 item 2) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1260) (candidate until merged) | OPEN — not run |
 | AI-105 | #1293 popup header shows the real protection state; reasons in plain words | merge commit `e9a07aa4` (merged 2026-12-22) | OPEN — not run |
-| AI-106 | #1294 child-frame forms are judged on the target the browser really uses (#688) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1294) (candidate until merged) | OPEN — not run |
-| AI-107 | A child-frame form cannot be pointed elsewhere after the check (#898) | this row's PR merge (candidate until merged) | OPEN — not run |
+| AI-106 | #1294 child-frame forms are judged on the target the browser really uses (#688) | merge commit `08902fdc` (merged 2026-12-22) | OPEN — not run |
+| AI-107 | #1295 a child-frame form cannot be pointed elsewhere after the check (#898) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1295) (candidate until merged) | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
