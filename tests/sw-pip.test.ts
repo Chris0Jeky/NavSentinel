@@ -132,6 +132,12 @@ it("answers not known when a frame's reply trails the asking frame's, unless one
   expect((await ask()).reply).toBe(true);
   answers.set(3, () => new Promise((_, reject) => setTimeout(() => reject(new Error("gone")), 400)));
   expect((await ask()).reply, "a frame removed while it lagged").toBe(null);
+  // Measured from the asking frame, not the top one.
+  answers.set(3, after(400, false));
+  expect((await ask({ tab: { id: 7 }, frameId: 3 })).reply).toBe(false);
+  // Also when Chrome's list omits the asking frame.
+  answers.set(5, after(400, false));
+  expect((await ask({ tab: { id: 7 }, frameId: 5 })).reply).toBe(false);
   // Every frame late together is a stalled worker or PC, not one frame hiding something.
   answers.set(0, after(400, false));
   answers.set(3, after(410, false));

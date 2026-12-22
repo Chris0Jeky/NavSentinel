@@ -63,7 +63,8 @@ function askTabPip(): void {
   pipAskedAt = sent;
   const answer = (open?: unknown) => {
     if (typeof open === "boolean") tabPipOpen = open;
-    if (open === null) fence.u = performance.now();
+    // In the shared record, so a prompt that did not sample in between restarts too.
+    if (open === true || open === null) fence.u = performance.now();
     tabPipClosedAt = open === false ? sent : -Infinity;
     pipAsking = false;
   };

@@ -703,13 +703,13 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
     chrome.webNavigation.getAllFrames({ tabId })
       .then(async (frames) => {
         if (!frames?.length) return null;
-        let own = Date.now();
-        const answers = await Promise.all([ask({ type: "ns-pip", any: true }), ...frames.map(async ({ frameId }) => {
+        let own = performance.now();
+        const answers = await Promise.all([ask({ type: "ns-pip", any: true }), ...[...new Set([...frames.map((frame) => frame.frameId), sender.frameId ?? 0])].map(async (frameId) => {
           const open = await ask({ type: "ns-pip" }, { frameId });
-          if (frameId === sender.frameId) own = Date.now();
+          if (frameId === (sender.frameId ?? 0)) own = performance.now();
           return open;
         })]);
-        return answers.includes(true) || (Date.now() - own > 300 ? null : false);
+        return answers.includes(true) || (performance.now() - own > 300 ? null : false);
       })
       .then(sendResponse, () => sendResponse(null));
     return true;

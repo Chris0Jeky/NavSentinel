@@ -258,6 +258,31 @@ describe("visible approval painted-visibility signal (#1142)", () => {
     expect(p.settled).toHaveBeenCalledWith("proceed");
   });
 
+  it("refuses on a 'closed' answer to a query sent over a second ago", async () => {
+    FakeVisibilityObserver.supported = false;
+    tabPip.open = null;
+    const p = await prompt();
+    vi.advanceTimersByTime(1500);
+    tabPip.release(false); // The next query stays unanswered.
+    expect(await p.click()).toBe(false);
+  });
+
+  it("restarts the delay for a window seen and closed again between two samples", async () => {
+    FakeVisibilityObserver.supported = false;
+    const p = await prompt();
+    vi.advanceTimersByTime(900);
+    tabPip.open = null;
+    vi.advanceTimersByTime(260);
+    const { release } = tabPip;
+    release(true);
+    release(false); // As when another prompt's sample already asked again.
+    tabPip.open = false;
+    vi.advanceTimersByTime(400);
+    expect(await p.click()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(await p.click()).toBe(true);
+  });
+
   it("restarts the delay when some frame's answer lagged, without blaming Picture-in-Picture", async () => {
     FakeVisibilityObserver.supported = false;
     const p = await prompt();
