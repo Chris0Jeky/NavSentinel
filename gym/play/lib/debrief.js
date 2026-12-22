@@ -82,7 +82,9 @@ export function buildDebrief({ plan, events, answers, heedlineRead }) {
         slot,
         what: SLOTS[slot].harmless,
         interrupted: loud.length > 0,
-        heedline: loud.length ? `Heedline ${describe(loud)}` : "no interruption in Heedline's log",
+        heedline: loud.length
+          ? `Heedline ${describe(loud)}`
+          : heedlineRead ? "no interruption in Heedline's log" : "unknown: Heedline's log was not read",
       });
     }
   }

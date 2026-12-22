@@ -105,8 +105,11 @@ ${player("Watch trailer", `data-trigger data-popup="/trailer/paper-kites"`)}
   },
   parcelrnoth: {
     // The same words as the real page: only the address differs.
-    "/sign-in": (_to, query) => layout("parcelrnoth", "Sign in | Parcelmoth", "📦 Parcelmoth", `<a href="/sign-in">Track</a><a href="/sign-in">Messages</a>`,
-      `<h1>Sign in</h1>${signInForm(`/verify?m=${escapeHtml(query.get("m") ?? "")}`, "Sign in", "")}`),
+    "/sign-in": (_to, query) => {
+      const m = escapeHtml(query.get("m") ?? "");
+      return layout("parcelrnoth", "Sign in | Parcelmoth", "📦 Parcelmoth", `<a href="/sign-in?m=${m}">Track</a><a href="/sign-in?m=${m}">Messages</a>`,
+        `<h1>Sign in</h1>${signInForm(`/verify?m=${m}`, "Sign in", "")}`);
+    },
     "/done": (to) => layout("parcelrnoth", "Parcelmoth", "📦 Parcelmoth", "", `<h1>Thank you</h1><div class="card"><p>Your address is confirmed.</p><a class="button" href="${to("parcelmoth")}/account">Continue</a></div>`),
   },
   clickbarrow: {

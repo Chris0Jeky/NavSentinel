@@ -35,8 +35,10 @@ export function createLogReader(context, record) {
     }
   };
   // One read at a time, or the same entry could be recorded twice.
-  let queue = Promise.resolve(false);
-  return () => (queue = queue.then(sync));
+  // True once any read worked: the log cannot be read after the window closes.
+  let everRead = false;
+  let queue = Promise.resolve();
+  return () => (queue = queue.then(sync).then((ok) => (everRead ||= ok)));
 }
 
 export async function launchGymBrowser({ chromium, server, record, extensionPath, headless = false }) {
@@ -48,6 +50,10 @@ export async function launchGymBrowser({ chromium, server, record, extensionPath
     context = await chromium.launchPersistentContext(profile, {
       headless,
       viewport: null,
+      // Ctrl+C is handled by the runner, which also deletes the profile.
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
       ignoreDefaultArgs: ["--enable-automation"],
       args: [
         `--disable-extensions-except=${extensionPath}`,

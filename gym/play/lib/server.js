@@ -44,13 +44,11 @@ export function renderDebrief(debrief) {
 }
 
 export async function startGymServer({ session, record, secure = true, port = 0, sync = async () => {} }) {
-  let heedlineRead = false;
   let pagePort = port;
   const to = (name) => (secure ? `https://${name}.test` : `http://${name}.localhost:${pagePort}`);
 
   const debrief = async () => {
-    // A closed browser cannot be read again; an earlier read still counts.
-    heedlineRead = (await sync()) === true || heedlineRead;
+    const heedlineRead = (await sync()) === true;
     const result = buildDebrief({ plan: session.plan, events: record.events, answers: record.answers, heedlineRead });
     record.file("debrief.json", result);
     return result;
