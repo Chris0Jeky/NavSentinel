@@ -181,6 +181,13 @@ describe("SessionStateManager", () => {
         "82": "9999999999999999",
         "83": 500,
       },
+      // moveStart: where a rollback returns; it must survive a worker restart.
+      "ns_sw:moveStart": {
+        "86": { url: "https://start.test/", ts: 5 },
+        "87": { url: 3, ts: 5 },
+        "88": { url: "https://start.test/", ts: "5" },
+        "89": null,
+      },
       // simple string map: a numeric value would break domain parsing on prevUrl.
       "ns_sw:lastUrl": {
         "90": 42,
@@ -231,6 +238,7 @@ describe("SessionStateManager", () => {
     expect(mgr.typedOriginByTab.has(73)).toBe(false); // deadline Infinity
     expect(mgr.allowUntilByTab.has(80)).toBe(false); // non-number
     expect(mgr.allowUntilByTab.get(81)).toBe(12345);
+    expect([...mgr.moveStartByTab]).toEqual([[86, { url: "https://start.test/", ts: 5 }]]);
     expect(mgr.suppressUntilByTab.has(82)).toBe(false); // numeric string coerces under `<=`
     expect(mgr.suppressUntilByTab.get(83)).toBe(500);
     expect(mgr.lastUrlByTab.has(90)).toBe(false); // numeric, not a string
@@ -587,6 +595,8 @@ describe("SessionStateManager", () => {
     mgr.redirectChainData.set(8, { hops: [], startedAt: 0 });
 
     // Delete tab 7
+    mgr.moveStartByTab.set(7, { url: "https://start.test/", ts: 1 });
+    mgr.moveStartByTab.set(8, { url: "https://start.test/", ts: 2 });
     mgr.deleteTab(7);
     await new Promise((r) => setTimeout(r, 0));
 
@@ -609,6 +619,7 @@ describe("SessionStateManager", () => {
     // Verify session storage also persisted the cleanup
     const stored = await sessionStorage.mock.get("ns_sw:allowUntil");
     expect(stored["ns_sw:allowUntil"]).toEqual({ "8": 200 });
+    expect([...mgr.moveStartByTab.keys()]).toEqual([8]);
   });
 
   // -----------------------------------------------------------------------

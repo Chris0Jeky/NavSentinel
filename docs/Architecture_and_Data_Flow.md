@@ -237,7 +237,7 @@ which frame started a move.
 
 ##### Several moves in a row
 
-Moves a page makes within 5 s of each other (`MOVE_JOURNEY_MS`) are one journey,
+Moves a page makes within 10 s of each other (`MOVE_JOURNEY_MS`) are one journey,
 judged from the page the person was on before the first (`moveStartByTab`). That
 page is also where a rollback returns, so an interstitial that sends the tab
 straight on is not where they end up. A click, an allowed, typed or form

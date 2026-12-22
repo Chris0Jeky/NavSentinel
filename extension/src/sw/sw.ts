@@ -91,7 +91,7 @@ const ROLLBACK_RETURN_TTL_MS = 5000;
 const TYPED_ORIGIN_TTL_MS = 5_000;
 const TYPED_ORIGIN_MAX_MS = 15_000;
 /** Script moves closer together than this are one journey, judged from where it began. */
-const MOVE_JOURNEY_MS = 5_000;
+const MOVE_JOURNEY_MS = 10_000;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
 const TABNAB_MAX_AGE_MS = 30 * 60_000;
@@ -1298,7 +1298,13 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     typedOriginByTab.delete(details.tabId);
   }
 
-  if (isUserTyped || (!isRedirect && !isLinkish)) {
+  // A page can move the tab several times in a row. Judge each move from the page the
+  // person was on before the first, and return them there. A reload stays in the journey.
+  const started = moveStartByTab.get(details.tabId);
+  const journey = started && now - started.ts <= MOVE_JOURNEY_MS ? started.url : undefined;
+  const reloaded = details.transitionType === "reload" && journey !== undefined;
+
+  if (isUserTyped || (!isRedirect && !isLinkish && !reloaded)) {
     moveStartByTab.delete(details.tabId);
     swState.persistAll();
     return;
@@ -1322,11 +1328,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   allowStartedByTab.delete(details.tabId);
   pruneExpiredGesture(details.tabId, now);
 
-  // A page can move the tab several times in a row. Judge each move from the page the
-  // person was on before the first, and return them there.
-  const started = moveStartByTab.get(details.tabId);
-  const from = started && now - started.ts <= MOVE_JOURNEY_MS ? started.url : prevUrl;
-
+  const from = journey ?? prevUrl;
   const entry = {
     url: details.url,
     ...(from !== undefined ? { prevUrl: from } : {}),
@@ -1347,7 +1349,8 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     swState.persistAll();
     return;
   }
-  moveStartByTab.set(details.tabId, { url: from, ts: now });
+  // Only a web page can be returned to, so only a web page starts a journey.
+  if (/^https?:/i.test(from)) moveStartByTab.set(details.tabId, { url: from, ts: now });
 
   // A site moving between its own pages is never undone, however late it moves after a
   // click: it could show the same content in place. The hop off the site still is.

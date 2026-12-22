@@ -369,7 +369,34 @@ describe("service worker rollback gating", () => {
     it("returns to the page being read once the moves have settled", async () => {
       const { move } = await journey();
       expect(move(2.2, "https://www.example.test/article").shouldRollback).toBe(false);
-      expect(move(8, "https://elsewhere.test/").entry?.prevUrl).toBe("https://www.example.test/article");
+      expect(move(13, "https://elsewhere.test/").entry?.prevUrl).toBe("https://www.example.test/article");
+    });
+
+    it("keeps a reload of the landing page in the journey", async () => {
+      const { move } = await journey();
+      move(2.2, "https://elsewhere.test/");
+      expect(move(2.4, "https://elsewhere.test/", "reload").entry?.prevUrl).toBe(start);
+      expect(move(2.6, "https://elsewhere.test/landing").entry?.prevUrl).toBe(start);
+    });
+
+    it("leaves a reload alone when nothing moved the tab before it", async () => {
+      const { move } = await journey();
+      expect(move(2.2, start, "reload").shouldRollback).toBe(false);
+    });
+
+    it("does not start from a page it could not return to", async () => {
+      const { click, move } = await journey();
+      click("chrome-extension://newtab/index.html");
+      move(2.2, "https://shop.test/");
+      expect(move(2.6, "https://shop.test/home").shouldRollback).toBe(false);
+    });
+
+    it("forgets the journey when the tab closes", async () => {
+      const { mock, move } = await journey();
+      move(2.2, "https://www.example.test/out");
+      mock.emitTabRemoved(12);
+      move(2.4, "https://shop.test/");
+      expect(move(2.6, "https://shop.test/home").shouldRollback).toBe(false);
     });
 
     it("starts afresh at a click", async () => {
