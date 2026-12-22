@@ -23,6 +23,9 @@ Pick an errand from the list. When you are done, choose "I am finished" on the
 list page, then close the window (or press Ctrl+C in the terminal). The profile
 is deleted.
 
+The runner accepts Heedline's consent question in that throwaway profile only, and
+refuses to start if Heedline is not running on the gym page.
+
 - Repeat a run: `npm run gym:play -- --seed 1234` (the seed is printed at the end).
 - With an AI agent sitting in: see [gym/play/AGENT.md](../../gym/play/AGENT.md).
 

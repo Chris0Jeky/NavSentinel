@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { assertProtected } from "../gym/play/lib/browser.js";
 import { createToken, isAuthorized, startControl } from "../gym/play/lib/control.js";
 import { buildDebrief } from "../gym/play/lib/debrief.js";
 import { createRecord, sanitizeHeedlineEntry } from "../gym/play/lib/record.js";
@@ -265,5 +266,11 @@ describe("debrief", () => {
     expect(player).toMatchObject({ status: "not-through", heedline: expect.stringContaining("unknown") });
     expect(message).toMatchObject({ status: "through", heedline: "Heedline stopped a password submit to ask you" });
     expect(debrief.harmless).toEqual([]);
+  });
+
+  it("refuses to go on when Heedline's page scripts are not on the page", async () => {
+    const off = { waitForFunction: () => Promise.reject(new Error("timeout")) };
+    await expect(assertProtected(off as never)).rejects.toThrow("not protecting pages");
+    await expect(assertProtected({ waitForFunction: () => Promise.resolve() } as never)).resolves.toBeUndefined();
   });
 });

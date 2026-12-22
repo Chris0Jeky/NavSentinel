@@ -7,7 +7,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { randomInt } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { assertExtensionBuild, launchGymBrowser } from "./lib/browser.js";
+import { assertExtensionBuild, assertProtected, launchGymBrowser } from "./lib/browser.js";
 import { startControl } from "./lib/control.js";
 import { createRecord, sessionDirName } from "./lib/record.js";
 import { startGymServer } from "./lib/server.js";
@@ -67,6 +67,9 @@ async function main(args) {
     process.env.NAVSENTINEL_BRANDED_CHROME ||= "1";
     process.env.NAVSENTINEL_REALISTIC_CHROME ||= "1";
     require("../../tests/branded/branded-chrome-preload.cjs");
+    // Accepts Heedline's consent question in the throwaway profile (#455) and waits for
+    // its page scripts. It must wrap the preload, which hides --load-extension.
+    await import("../../scripts/accept-consent.mjs");
     const { chromium } = require("playwright-core");
     browser = await launchGymBrowser({ chromium, server, record, extensionPath });
     read = browser.read;
@@ -86,6 +89,7 @@ async function main(args) {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     await page.bringToFront();
+    await assertProtected(page);
     browser.context.once("close", () => void stop());
     console.log("The gym is open. Close that Chrome window, or press Ctrl+C here, to end.");
   } catch (error) {

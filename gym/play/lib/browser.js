@@ -13,6 +13,28 @@ export function assertExtensionBuild(extensionPath) {
   }
 }
 
+/**
+ * Throws unless Heedline's page scripts are running on this gym page. Stored
+ * consent is not proof: the marks below are set by the scripts themselves.
+ */
+export async function assertProtected(page, timeout = 15_000) {
+  try {
+    await page.waitForFunction(
+      () => ["capture-ready", "bridge-ready"].every(
+        (mark) => document.documentElement.getAttribute(`data-navsentinel-${mark}`) === "1",
+      ),
+      undefined,
+      { timeout },
+    );
+  } catch (error) {
+    throw new Error(
+      "Heedline is not protecting pages in the gym Chrome, so the session was not started. "
+        + "Run npm run build and try again.",
+      { cause: error },
+    );
+  }
+}
+
 /** Copies new log entries into the record. Returns false if the log could not be read. */
 export function createLogReader(context, record) {
   const seen = new Set();

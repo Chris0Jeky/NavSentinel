@@ -1,8 +1,9 @@
-import type { BrowserContext, BrowserType } from "@playwright/test";
+import type { BrowserContext, BrowserType, Page } from "@playwright/test";
 import type { GymRecord } from "./record.js";
 import type { GymServer } from "./server.js";
 
 export function assertExtensionBuild(extensionPath: string): void;
+export function assertProtected(page: Page, timeout?: number): Promise<void>;
 export function launchGymBrowser(options: {
   chromium: BrowserType;
   server: GymServer;

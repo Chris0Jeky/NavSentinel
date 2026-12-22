@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { chromium, expect, test } from "@playwright/test";
 
-import { launchGymBrowser } from "../../gym/play/lib/browser.js";
+import { assertProtected, launchGymBrowser } from "../../gym/play/lib/browser.js";
 import { createRecord } from "../../gym/play/lib/record.js";
 import { startGymServer } from "../../gym/play/lib/server.js";
 import { createSession } from "../../gym/play/lib/session.js";
@@ -39,6 +39,9 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
       await waitForNavSentinelBridge(page);
       await page.waitForSelector("body[data-ready='1']");
     };
+
+    await page.goto(`${server.to("gymdesk")}/`);
+    await assertProtected(page);
 
     await page.goto(`${server.to("pinefilm")}/`);
     await ready();
