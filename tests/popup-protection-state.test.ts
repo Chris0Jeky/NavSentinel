@@ -129,7 +129,8 @@ describe("popup header shows the real protection state", () => {
 
   it("does not look at the current tab without consent (#455)", async () => {
     const query = vi.fn(async () => []);
-    const replace = vi.spyOn(location, "replace").mockImplementation(() => {});
+    const replace = vi.fn();
+    vi.stubGlobal("location", { replace });
     Object.assign(chrome.tabs, { query });
     Object.assign(chrome.storage.local, { get: async () => ({}) });
     await import("../extension/src/popup/popup");
