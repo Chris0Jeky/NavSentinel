@@ -654,6 +654,7 @@ const earlyClosest = (globalThis as typeof globalThis & {
 }).__navsentinelMainClosest;
 const nativeClosest = typeof earlyClosest === "function" ? earlyClosest : undefined;
 const documentPrototype = Document.prototype;
+// Page script cannot get here first: the guard is one classic document_start script (#1219).
 const nativeDocumentQuerySelectorAll = documentPrototype.querySelectorAll;
 const nativeBaseTarget = capturedGetter<string>(HTMLBaseElement.prototype, "target", () => "");
 const nativeCreateElement = documentPrototype.createElement;

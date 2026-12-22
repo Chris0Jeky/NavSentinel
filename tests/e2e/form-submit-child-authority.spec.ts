@@ -213,7 +213,7 @@ test("a child form cannot reach the top page through its submitter or base targe
   await withExtension(async (context, baseUrl) => {
     for (const mode of [
       "own-top", "own-top-over-self", "base-top", "base-top-legacy",
-      "empty-target-base-top", "empty-own-base-top", "svg-decoy",
+      "empty-target-base-top", "empty-own-base-top", "svg-decoy", "tampered-base-top",
     ]) {
       await test.step(mode, async () => {
         const { page, child } = await openEffectiveTargetCase(context, baseUrl, mode);

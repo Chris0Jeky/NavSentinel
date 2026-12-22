@@ -28,10 +28,17 @@
         "empty-target-base-top": { target: "", base: "_top", legacy: true },
         "empty-own-base-top": { own: "", target: "_self", base: "_top" },
         "svg-decoy": { decoy: "_self", base: "_top", legacy: true },
+        // The page breaks every way to read a base target before the guard is asked.
+        "tampered-base-top": { base: "_top", legacy: true, tamper: true },
         "self": {},
         "own-self-over-top": { own: "_self", target: "_top", base: "_top" },
       };
-      const { own, target, base, decoy, legacy } = cases[mode];
+      const { own, target, base, decoy, legacy, tamper } = cases[mode];
+      if (tamper) {
+        Document.prototype.querySelectorAll = () => [];
+        Document.prototype.querySelector = () => null;
+        Object.defineProperty(HTMLBaseElement.prototype, "target", { get() { throw new Error("tampered"); } });
+      }
       if (decoy !== undefined) {
         const svgBase = document.createElementNS("http://www.w3.org/2000/svg", "base");
         svgBase.setAttribute("target", decoy);
