@@ -3,14 +3,29 @@
 Heedline is designed to be local-first.
 
 Local handling still counts as user-data handling under current Chrome Web
-Store policy. The current development build starts content scripts at
-`document_start` before an affirmative activation gate exists. #455/PM-03
-blocks beta on two separate boundaries: before installation, the CWS listing
-and Privacy Practices must disclose every category/use and dated evidence or
-CWS support confirmation must establish affirmative install consent; after
-installation and before handling, the extension must remain passive until
-in-product disclosure and explicit activation. Revocation/reset must also be
-available and tested.
+Store policy, so Heedline asks first.
+
+## Before You Say Yes
+
+After installation Heedline runs nothing on any page. A page opens that lists
+what it handles, with one button to turn protection on. Until that button is
+pressed the toolbar badge shows a red "!", no script runs in a page, and
+navigation events the browser delivers are dropped unread. People who used
+Heedline before this question existed are asked once, and protection is paused
+until they accept.
+
+You can withdraw on the same page (Options → Analytics links to it). Heedline
+then stops running on pages you open, forgets its per-tab state, and loses
+access to its own storage from pages that are still open. The guards in those
+pages switch off, and the last of the code goes when you reload or close them.
+Settings and history are kept until you clear them.
+
+The answer itself is stored in `chrome.storage.local` with its date. It is not
+in the export, and importing a file cannot answer for you.
+
+Still open before a beta (#455): the store listing and its Privacy Practices
+must say the same thing before installation, and sign-in codes and tokens must
+be removed from recorded addresses.
 
 Heedline's use of information received through Chrome APIs adheres to the
 Chrome Web Store User Data Policy, including the Limited Use requirements. Data

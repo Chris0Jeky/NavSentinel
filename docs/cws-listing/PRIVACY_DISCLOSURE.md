@@ -15,7 +15,7 @@ by monitoring click context and navigation patterns locally.
 | `scripting` | Registers the bundled content scripts only after the person accepts the in-product disclosure, and removes them when they withdraw. It never injects code from anywhere else. |
 | `webNavigation` | Monitors navigation commits to detect redirect chains, rollback suspicious navigations, and correlate gesture tokens with navigation events. |
 | `tabs` | Tracks tab creation/closure for DoubleClickjacking detection (child window monitoring) and rollback affordances. |
-| `<all_urls>` (`host_permissions` and `content_scripts.matches`) | Content scripts must run on all pages to detect click deception, credential risks, and overlay attacks. Interaction data is processed locally and configured security history may be stored locally; nothing is transmitted. |
+| `<all_urls>` (`host_permissions` and `content_scripts.matches`) | After the person accepts, content scripts must run on all pages to detect click deception, credential risks, and overlay attacks. Interaction data is processed locally and configured security history may be stored locally; nothing is transmitted. |
 
 ### Data Usage Disclosure
 
@@ -105,13 +105,13 @@ boundaries rather than assuming onboarding satisfies both:
    passive until an in-product disclosure repeats the categories/uses and the
    user affirmatively enables protection.
 
-The current development build starts content scripts at `document_start` and
-does not yet have that activation boundary. #455/PM-03 therefore blocks beta:
-fresh installs must remain passive until the pre-install listing and in-product
-onboarding disclose every category/use above and the user affirmatively enables
-protection. Tests must cover pre-consent passivity, activation, revocation,
-reset, and redaction of OAuth `code`, `access_token`, and `id_token` values
-before storage/export/logging.
+**State of boundary 2 (2026-12-22):** built. The package declares no content
+scripts; the worker registers them only after the person presses "Turn on
+protection" on a page that lists the categories above, and removes them on
+withdrawal. `tests/e2e/consent.spec.ts` covers passivity, activation, withdrawal
+and restart in a real browser. **Still open:** boundary 1, and redaction of OAuth
+`code`, `access_token`, and `id_token` values before storage/export/logging.
+#455/PM-03 blocks beta until both are done.
 
 ### Limited Use Declaration
 

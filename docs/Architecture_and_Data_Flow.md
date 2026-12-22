@@ -434,6 +434,13 @@ remains with #215.
 
 All 15 ephemeral Maps/Sets are backed by `chrome.storage.session` via a write-through cache (`extension/src/shared/session_state.ts`). In-memory Maps are the primary sync read path; every write is mirrored to session storage (fire-and-forget). On SW restart, `hydrate()` restores state from session storage before the first event is processed (handlers gate on a hydrate-ready promise). Session storage is cleared when the browser closes.
 
+**Consent gate (#455).** The source manifest lists the page scripts so the bundler can build them; `scripts/page-scripts.mjs` then moves that list out of the built manifest into `page-scripts.json`. `sw/consent_gate.ts` compares the stored answer (`shared/consent.ts`) with the browser on every worker start and every change:
+
+- yes: page scripts may use `storage.local`, and the three scripts are registered with `chrome.scripting` for this and later sessions. File names carry a hash, so an update replaces the old registrations.
+- no answer, or no: the scripts are unregistered, per-tab state is cleared, the badge shows "!", and after half a second `storage.local` is closed to page scripts. That half second lets open pages hear the change and switch their guards off.
+
+Every browser-event listener is wrapped by the gate: events wait for the first read of the answer, then run in order or are dropped. Messages from Heedline's own pages always pass.
+
 It listens to `chrome.webNavigation` events to decide when a committed navigation should be treated as legitimate, rolled back, or offered back to the user.
 
 Redirect-chain state is pruned when it is read as well as when a new hop arrives.
