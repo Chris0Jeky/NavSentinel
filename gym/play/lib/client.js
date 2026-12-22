@@ -1,4 +1,4 @@
-/* global setInterval, clearInterval, navigator */
+/* global setInterval */
 /**
  * Runs in every fake page. A page's own elements behave normally unless the
  * server says this slot does something else this run.
@@ -54,13 +54,11 @@
       trap.rel = "noreferrer";
       trap.style.cssText = "position:fixed;inset:0;opacity:0.01;z-index:999999;cursor:pointer";
       body.appendChild(trap);
-      // The press is read from the browser, not from a listener a blocker could stop.
-      const watch = setInterval(() => {
-        if (!navigator.userActivation?.hasBeenActive) return;
-        clearInterval(watch);
+      // One press and it is gone, after the click it swallows has had time to act.
+      trap.addEventListener("pointerdown", () => {
         spring();
-        setTimeout(() => trap.remove(), 600);
-      }, 100);
+        setTimeout(() => trap.remove(), 1000);
+      }, { once: true });
     }
     if (arm === "lookalike-login") trigger.href = target;
 

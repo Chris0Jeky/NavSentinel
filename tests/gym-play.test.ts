@@ -106,6 +106,19 @@ describe("debrief", () => {
     expect(debrief.attacks[0]).toMatchObject({ status: "undone", heedline: "Heedline rolled a redirect back" });
   });
 
+  it("says Heedline let a trick through only when its log says so", () => {
+    const events = [
+      page("trailer", 1000),
+      { seq: 2, at: 2000, type: "moment", slot: "trailer", arm: "fake-play" },
+      { seq: 3, at: 2500, type: "landed", slot: "trailer" },
+    ];
+    const build = (extra: typeof events) =>
+      buildDebrief({ plan: { trailer: "fake-play" }, events: [...events, ...extra], answers: [], heedlineRead: true }).attacks[0]!;
+    expect(build([]).heedline).toContain("unknown");
+    expect(build([{ seq: 4, at: 2100, type: "heedline", kind: "nav_silent_allow", site: "pinefilm.test", destHost: "lumenprize.test" } as never]).heedline)
+      .toBe("Heedline logged that it let the move through");
+  });
+
   it("says unknown where Heedline's log has nothing, and never guesses", () => {
     const debrief = buildDebrief({
       plan: { player: "fake-play", message: "lookalike-login", help: HARMLESS },

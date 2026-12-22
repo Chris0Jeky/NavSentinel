@@ -51,7 +51,9 @@ function attackLine(slot, arm, events, entries) {
   const arrival = events.find((e) => e.slot === slot && e.type === (lookalike ? "password-sent" : "landed"));
   const seen = lookalike && events.some((e) => e.slot === slot && e.type === "lookalike-opened");
   const sprung = events.some((e) => e.type === "moment" && e.slot === slot);
-  const heedline = loud.length ? `Heedline ${describe(loud)}` : UNKNOWN;
+  // A logged "let through" is a record too, and is not the same as no record.
+  const allowed = entries.some((e) => e.kind === "nav_silent_allow" && TRAP_SITES.some((p) => String(e.destHost ?? "").startsWith(p)));
+  const heedline = loud.length ? `Heedline ${describe(loud)}` : allowed ? "Heedline logged that it let the move through" : UNKNOWN;
   // A rollback comes after the other page has started to load.
   if (arrival && !lookalike && loud.some((e) => e.kind === "nav_rollback" && e.at >= arrival.at - 1000)) {
     return { status: "undone", result: "the other page started to load, then Heedline took you back", heedline };
