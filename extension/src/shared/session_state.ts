@@ -375,25 +375,24 @@ export class SessionStateManager {
 
   /** Persist a single Map to session storage. Suppressed until a successful hydrate (#228.2). */
   persistMap<V>(map: Map<number, V>, key: keyof typeof KEYS): void {
-    if (!this._canPersist || this.silenced) return;
-    const storageKey = KEYS[key];
-    void chrome.storage.session.set({ [storageKey]: mapToObj(map) }).catch((err) => {
-      console.warn("[NavSentinel] session persist failed:", err);
-    });
+    this.write(() => ({ [KEYS[key]]: mapToObj(map) }));
   }
 
   /** Persist the readyTabs Set to session storage. Suppressed until a successful hydrate (#228.2). */
   persistReadyTabs(): void {
+    this.write(() => ({ [KEYS.readyTabs]: setToArray(this.readyTabs) }));
+  }
+
+  private write(data: () => Record<string, unknown>): void {
     if (!this._canPersist || this.silenced) return;
-    void chrome.storage.session.set({ [KEYS.readyTabs]: setToArray(this.readyTabs) }).catch((err) => {
+    void chrome.storage.session.set(data()).catch((err) => {
       console.warn("[NavSentinel] session persist failed:", err);
     });
   }
 
   /** Persist all state in a single batch write. Suppressed until a successful hydrate (#228.2). */
   persistAll(): void {
-    if (!this._canPersist || this.silenced) return;
-    const data: Record<string, unknown> = {
+    this.write(() => ({
       [KEYS.allowUntil]: mapToObj(this.allowUntilByTab),
       [KEYS.gestureUntil]: mapToObj(this.gestureUntilByTab),
       [KEYS.allowStarted]: mapToObj(this.allowStartedByTab),
@@ -411,10 +410,7 @@ export class SessionStateManager {
       [KEYS.tabnabPending]: mapToObj(this.tabnabPendingByTab),
       [KEYS.oauthFlow]: mapToObj(this.oauthFlowByTab),
       [KEYS.redirectChains]: mapToObj(this.redirectChainData),
-    };
-    void chrome.storage.session.set(data).catch((err) => {
-      console.warn("[NavSentinel] session persistAll failed:", err);
-    });
+    }));
   }
 
   // -----------------------------------------------------------------------
