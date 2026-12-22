@@ -71,6 +71,15 @@ async function main(args) {
     // The extension opens its welcome page on first install; the list comes first.
     for (const other of browser.context.pages()) if (other !== page) await other.close().catch(() => undefined);
     await page.goto(`${server.to("gymdesk")}/`);
+    // The welcome page can also arrive a moment after start-up; it would cover the list.
+    for (let attempt = 0; attempt < 15; attempt += 1) {
+      const welcome = browser.context.pages().find((other) => other.url().includes("onboarding.html"));
+      if (welcome) {
+        await welcome.close().catch(() => undefined);
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
     await page.bringToFront();
     browser.context.once("close", () => void stop());
     console.log("The gym is open. Close that Chrome window, or press Ctrl+C here, to end.");
