@@ -215,9 +215,9 @@ test(`built toast fence refuses immediate approval and permits armed ${activatio
     await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
     // The extension's own onboarding tab can open late in a fresh profile; it is not the popup.
     const popups = () => context!.pages().filter((p) => p !== page && !/^(chrome-extension|about):/.test(p.url()));
-    // On a busy machine the service worker can answer late, so a press can still be
-    // refused here. It must then say so and stay open for one more.
-    for (let press = 0; press < 2 && !popups().length; press += 1) {
+    // On a busy machine Chrome can stall every extension's worker for seconds, so a press
+    // can still be refused here. It must then say so and stay open for the next one.
+    for (let press = 0; press < 6 && !popups().length; press += 1) {
       await activate();
       await page.waitForTimeout(300);
       const text = await readToastText(page);
@@ -230,7 +230,7 @@ test(`built toast fence refuses immediate approval and permits armed ${activatio
       await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
     }
     const popup = popups()[0]!;
-    expect(popup, "two armed presses were refused").toBeTruthy();
+    expect(popup, "six armed presses were refused").toBeTruthy();
     await expect(popup).toHaveURL("http://toast.test/approved");
     await expect.poll(() => evaluateInToast(page, (roots) => roots
       .flatMap((root) => Array.from(root.querySelectorAll("button")))

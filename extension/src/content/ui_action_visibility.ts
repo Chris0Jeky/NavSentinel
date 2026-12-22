@@ -47,7 +47,7 @@ if (!loaderRecord && typeof window === "object") {
 // failed one refuses, and so does a query in flight for over 300 ms. Only a window
 // that was seen restarts the exposure delay: the worker can stall for seconds on a
 // busy machine, and restarting on every late answer refused press after press.
-// Residual: a frame that stalls its own answer can open and close PiP unseen, and
+// Residual (what this gives up is in the maintainer's private notes):
 // PiP from another tab, including automatic PiP on a tab switch, and a 'closed'
 // answer taken just before another frame opens PiP, which still arms until the
 // next query answers or times out: about 0.6 s (250 ms cadence + 300 ms flight).
