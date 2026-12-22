@@ -416,7 +416,7 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
 
 - **WAIVED, nothing to do. AI-90 (#1065, MAIN world):** popup-intent detection still treats a click inside a link or button as the user's
   intent: a Gym popup scenario opened by a real click is allowed, and the deceptive one is still caught. Automated:
-  `main-native-call-capture.spec.ts`. A failure gets a revert PR for `10e1b98a`.
+  `navsentinel.spec.ts`, `main-native-call-capture.spec.ts`. A failure gets a revert PR for `10e1b98a`.
 
 - **WAIVED, nothing to do. AI-91 (#1214):** a normal credential prompt and toast arm and accept clicks as before, including while hovered.
   In DevTools, paint a click-through cover over Proceed once:

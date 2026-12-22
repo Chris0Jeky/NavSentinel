@@ -21,12 +21,13 @@ browser's own protection. Everything runs on your computer.
 ### What Heedline handles
 
 To warn you about tricks, Heedline has to look at the pages you visit. After you
-install it, it does nothing until you read this same list and press "Turn on
-protection". From then on it handles:
+install it, it does nothing until you press "Turn on protection" on a page that
+describes the same data. From then on it handles:
 
 - **Sites and addresses you visit**, including redirects and sign-in hand-offs.
-  Addresses it needs to undo a bad redirect are kept until you close the
-  browser, without the sign-in codes it recognises.
+  The full addresses of pages in your open tabs, which can hold search words, are
+  kept until you close the browser. Sign-in codes Heedline recognises are removed
+  before that; others may remain.
 - **What is on the page**: text, buttons and layout, to spot fake buttons. This
   is checked and not kept.
 - **Text you copy, paste or drop**, and text a page puts on your clipboard, to
@@ -35,10 +36,15 @@ protection". From then on it handles:
 - **Sign-in forms**: that a password box exists and where the form goes. Never
   what is typed in it.
 - **A history** of warnings and what you chose, and of page moves and sign-ins
-  that gave no warning. It keeps the time, the site, the address without the part
-  after "?", and the type, size and position of what you clicked.
-- **Counts and last-visit times per site and kind of site**, your trusted sites
-  and your settings, so later warnings fit you.
+  that gave no warning. It keeps the time, the site you were on, the site you were
+  heading to, the address without the part after "?", a risk score with its
+  reasons, your window size, whether you used the mouse or keyboard, and details
+  of what you clicked and anything under it: type, size, style and label length,
+  not the words. It stays after you close the browser, until you clear it or newer
+  entries replace it.
+- **For each site**: visit counts, the last visit, risk scores and reasons. Also
+  counts per kind of site, your trusted sites and your settings, so later
+  warnings fit you.
 
 It uses this only to warn you and to block or undo risky actions. Nothing is sent
 to us or anyone else: no account, no tracking, no ads. You can clear the history
@@ -69,8 +75,9 @@ Page moves and sign-ins each have their own setting.
 
 - **Smart** (default): warns, blocks or undoes when the signs are strong enough.
 - **Strict**: acts on weaker signs, so it interrupts you more often.
-- **Off**: turns that guard off. The other one keeps its own setting, and some
-  events may still be recorded.
+- **Off**: stops that guard's warnings and blocking. The other one keeps its own
+  setting. Heedline stays active on pages, still handles the addresses you visit
+  and may record some events; to stop that, turn protection off on the page where you turned it on.
 
 ### Also included
 

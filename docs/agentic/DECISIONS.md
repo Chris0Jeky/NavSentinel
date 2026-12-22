@@ -30,17 +30,19 @@ no retries: 77 tests passed, 0 failed, 0 skipped.
 
 | Row | What the test does | Spec |
 | --- | --- | --- |
-| AI-54 | A login form written with `document.open()` still prompts; Cancel sends nothing; Proceed once sends once | `tests/e2e/credential-document-open.spec.ts` |
+| AI-54 | A login form written with `document.open()` still prompts; Cancel sends nothing; Proceed once sends once; a normal login still goes through | `tests/e2e/credential-document-open.spec.ts`, `credential-modal-visibility.spec.ts` |
 | AI-56 | A background form into the page's own iframe is neither blocked nor announced; a faked `baseURI` does not steer the guard | `tests/acceptance/fp-iframe-target-form.spec.ts`, `tests/e2e/blocked-submit-action-swap.spec.ts` |
 | AI-87 | Focusing the password field warns on the risky page and stays quiet on the benign one | `tests/e2e/credential-focus-warning.spec.ts` |
-| AI-90 | Real clicks inside links and buttons open their popups; deceptive ones are blocked | `tests/e2e/navsentinel.spec.ts` (popup and new-tab tests), `tests/acceptance/fp-link-child.spec.ts`, `tests/e2e/main-native-call-capture.spec.ts` |
+| AI-90 | Real clicks on buttons, links and elements inside links open their popups; deceptive ones are blocked | `tests/e2e/navsentinel.spec.ts` (popup and new-tab tests), `tests/acceptance/fp-link-child.spec.ts`, `tests/e2e/main-native-call-capture.spec.ts` |
 | AI-91 | Prompts arm while hovered; a click-through cover refuses approval until it is removed; a cross-site iframe prompt works | `tests/e2e/credential-modal-visibility.spec.ts`, `credential-modal-hover.spec.ts`, `credential-modal-iframe.spec.ts` |
 | AI-93 | The off-site refresh is named in the prompt; the same-site one is not | `tests/e2e/meta-refresh-credential.spec.ts` |
 | AI-96 | A deceptive popup and a sign-in still warn, a real popup opens, no `[NavSentinel]` console errors | `tests/e2e/hand-check-smoke.spec.ts` |
 | AI-97 | A late lure's command is replaced; the user's own later copy survives | `tests/e2e/hand-check-smoke.spec.ts` |
 
 **Limits:** AI-87 runs the Gym pages on a mapped test host, because the warning
-depends on the address. Every run used a fresh test profile, not an everyday one.
+depends on the address. AI-56's spec could then mark a blocked iframe post as an
+expected failure; the run receipt shows both of its steps passed, and that marking
+is now removed. Every run used a fresh test profile, not an everyday one.
 
 **To reverse:** set the row back to OPEN in `ACTION_ITEMS.md`; its steps are kept.
 
