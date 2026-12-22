@@ -113,6 +113,14 @@ export default defineConfig({
               priority: 10
             },
             {
+              // The behavioural reset imports this and nav_anomaly, so both have the
+              // same consumers and would fuse, losing the budgeted chunk (#474).
+              name: "domain_profile",
+              test: /[\\/]src[\\/]shared[\\/]domain_profile\.ts$/,
+              entriesAware: false,
+              priority: 10
+            },
+            {
               // Keep Options presentation/operation helpers separate as the
               // settings editor grows; total-dist budget still covers both.
               name: "options-model",
