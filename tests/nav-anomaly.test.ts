@@ -1050,6 +1050,20 @@ describe("getAnomalyScoreSync rarity gate (D-ANOM R2: sync path matches async ra
     expect(score).toBe(0);
   });
 
+  it("a profile cleared by another context disarms this page's gate at its next record (#474)", async () => {
+    const now = Date.now();
+    store[NAV_PROFILE_KEY] = makeEstablishedProfile(now);
+    await primeAnomalySession();
+    // The worker's behavioural reset clears storage only; this page's memory stays.
+    store[NAV_PROFILE_KEY] = null;
+    await recordNavigationAnomaly("binance.com", now + 1000);
+    await recordNavigationAnomaly("coinbase.com", now + 2000);
+    // Two navigations are not a baseline, so nothing can be called rare yet.
+    expect(getAnomalyScoreSync("youtube.com", now + 3000)).toBe(0);
+    await recordNavigationAnomaly("youtube.com", now + 3000);
+    expect(getAnomalyScoreSync("youtube.com", now + 4000)).toBe(0);
+  });
+
   it("clearNavProfile is serialized: a concurrent in-flight record cannot resurrect it", async () => {
     const now = Date.now();
     store[NAV_PROFILE_KEY] = makeEstablishedProfile(now);

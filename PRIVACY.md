@@ -30,18 +30,18 @@ The current development build stores:
 | Prompt outcomes | Latest 500 entries | Export/import; **Clear stats**; **Clear behavioural data** |
 | Adaptive per-domain scores | Up to 200 domains | Exported; ignored on import and recomputed from imported prompt outcomes; **Clear stats**; **Clear behavioural data** |
 | Domain behavior profiles | Up to 500 domains; per-domain NRS history capped at 50; old counts decay | Not in export; **Clear domain profiles**; **Clear behavioural data** |
-| Navigation-category profile | Category counts normalized after 10,000 observations; recent burst list capped at 20 and pruned after 24 hours | Not in export; no current user-facing clear control |
-| Smart-default cooldown pairs | Up to 200 source/destination pairs; each expires after 24 hours | Not in export; no current user-facing clear control |
+| Navigation-category profile | Category counts normalized after 10,000 observations; recent burst list capped at 20 and pruned after 24 hours | Not in export; **Clear behavioural data** |
+| Smart-default cooldown pairs | Up to 200 source/destination pairs; each expires after 24 hours | Not in export; **Clear behavioural data** |
 
 **Clear behavioural data** (Options → Analytics) is the single reset control. It
-erases the event log, prompt outcomes, adaptive per-domain scores, and domain
-behaviour profiles in one service-worker-owned pass, and deliberately KEEPS
+erases the event log, prompt outcomes, adaptive per-domain scores, domain
+behaviour profiles, navigation-category counts, and smart-default cooldowns in
+one service-worker-owned pass, and deliberately KEEPS
 suite settings, the navigation allowlist, and trusted credential domains —
-erasing configuration you set on purpose would be data loss. Navigation-category
-counts and smart-default cooldowns are not in that boundary and still have no
-clear control. The recorded #535 / AI-28 waiver accepts this limited reset for
-the current merge wave; it does not close RI-06/#474 or claim a full
-behavioural-data reset.
+erasing configuration you set on purpose would be data loss. Session state is
+separate and is cleared when the browser closes. A page that is already open
+keeps its in-memory copy of the category counts until it next records a
+navigation or is reloaded.
 
 The reset records its remaining lanes in `chrome.storage.local` before the first
 destructive write, so a service-worker termination or browser restart part-way
@@ -78,11 +78,8 @@ before beta: minimize persistent logs/profiles to the least identifying form;
 retain exact URLs in `chrome.storage.session` only where target authorization,
 rollback, redirect, or OAuth correctness requires them; bind them to a tab and
 short TTL; and add one user-facing reset that clears every behavioral store.
-The unified reset now exists as **Clear behavioural data**, scoped to the four
-stores listed in the table. The recorded #535 / AI-28 waiver accepts that
-limited boundary for the current merge wave; RI-06/#474 remains open until the
-excluded navigation-category and cooldown stores are resolved without calling
-the reset complete.
+The unified reset now exists as **Clear behavioural data** and covers every
+behavioural store listed in the table (#474).
 
 `chrome.storage.session` holds ephemeral per-tab security state such as allow
 windows, gesture tokens, exact rollback/forward/OAuth URLs, redirect chains,
@@ -154,9 +151,10 @@ This is for operator convenience and reproducibility. Treat exported files as lo
 
 - clear the event log before recording demos if you do not want earlier decisions preserved
 - use **Clear behavioural data** to reset the event log, prompt outcomes,
-  adaptive scores, and domain profiles together; the per-store **Clear log**,
+  adaptive scores, domain profiles, navigation-category counts, and
+  smart-default cooldowns together; the per-store **Clear log**,
   **Clear stats**, and **Clear domain profiles** controls remain for narrower
-  resets. Navigation-category and cooldown reset controls are still missing
+  resets
 - export state only when you actually need to reproduce or share a configuration
 - avoid trusting domains casually; trusted-domain state affects credential prompts
 
@@ -164,9 +162,7 @@ This is for operator convenience and reproducibility. Treat exported files as lo
 
 Bounds and controls are listed in the table above. Extension removal clears its
 local/session storage. The in-product **Clear behavioural data** reset covers the
-four behavioural stores named above; the navigation-category profile and
-smart-default cooldowns are still outside it. The recorded #535 / AI-28 waiver
-accepts the limited boundary for this merge wave, while RI-06/#474 remains open.
+six behavioural stores named above.
 
 ## Scope
 

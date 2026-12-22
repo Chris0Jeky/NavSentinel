@@ -206,8 +206,14 @@ test("Protection activity: categories, recovery, import/reset and accessible lay
       expect(JSON.parse(backup).eventLog).toEqual(records);
       options.once("dialog", dialog => void dialog.accept());
       await trustedClick(options, '.nav-btn[data-section="analytics"]');
+      await session.setStorageLocal({
+        "sentinelsuite:nav_profile_v1": { categoryCounts: { banking: 9 }, totalNavigations: 9, lastUpdated: 1, recentBurst: [] },
+        "sentinelsuite:smart_default_cooldowns_v1": { "a.example|b.example": Date.now() + 86_400_000 },
+      });
       await trustedClick(options, "#clearBehavioural");
       await expect(options.locator("#status")).toContainText("Behavioural data cleared");
+      expect(await session.storageLocal("sentinelsuite:nav_profile_v1")).toBeNull();
+      expect(await session.storageLocal("sentinelsuite:smart_default_cooldowns_v1")).toEqual({});
       await center.bringToFront();
       await expect(center.locator("#total")).toHaveText("0");
       await expect(center.locator("#milestone")).toHaveText("No retained activity yet");

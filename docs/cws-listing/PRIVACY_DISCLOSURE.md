@@ -51,13 +51,11 @@ by monitoring click context and navigation patterns locally.
 The current export includes settings, allow/trust lists, event log, prompt
 outcomes, and adaptive scores. Domain/category profiles and cooldowns are not
 exported. Options can clear the log, prompt/adaptive stats, and domain profiles
-individually, and **Clear behavioural data** (Analytics pane) resets all four of
-those stores in one service-worker-owned pass while keeping settings, the
-allowlist, and trusted domains. Navigation-category counts and smart-default
-cooldowns are NOT covered by that reset and still have no user-facing clear
-control. The behavioural-data boundary is a stated implementation assumption
-until the owner rules on #474; RI-06 also still requires purpose-specific URL
-minimization sign-off before beta.
+individually, and **Clear behavioural data** (Analytics pane) resets those
+stores plus navigation-category counts and smart-default cooldowns in one
+service-worker-owned pass while keeping settings, the allowlist, and trusted
+domains (owner decision, 2026-12-22, #474). RI-06 still requires
+purpose-specific URL minimization sign-off before beta.
 
 **Data not transmitted or retained as raw content**:
 - No browsing history sent anywhere

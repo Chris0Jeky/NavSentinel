@@ -638,8 +638,11 @@ export function recordNavigationAnomaly(
 
       // Update the session gate + frequency snapshot ONLY after a successful save,
       // so a rejected save can't leave sessionNavCount armed against a stale cache
-      // (which would bias the sync path toward over-detection).
-      sessionNavCount = Math.max(sessionNavCount, profile.totalNavigations);
+      // (which would bias the sync path toward over-detection). Assigned, not
+      // Math.max: after a behavioural reset in another context the stored total
+      // restarts, and a gate still armed over near-empty counts would call every
+      // category rare (#474).
+      sessionNavCount = profile.totalNavigations;
       refreshFrequencyCache(profile);
 
       return anomalyScore;
@@ -736,11 +739,12 @@ export function primeAnomalySession(): Promise<void> {
  * Serialized through the same `pending` chain as recordNavigationAnomaly /
  * primeAnomalySession so a concurrent in-flight record cannot resurrect the
  * cleared profile (its load-compute-save would otherwise complete after the
- * clear and re-persist the stale profile + re-arm the gate/cache).
+ * clear and re-persist the stale profile + re-arm the gate/cache). The chain is
+ * per context: pages already open keep their snapshot until their next record.
  */
-export function clearNavProfile(): Promise<void> {
+export function clearNavProfile(progressMarker?: Record<string, unknown>): Promise<void> {
   const next = pending.then(async (): Promise<void> => {
-    await chrome.storage.local.set({ [NAV_PROFILE_KEY]: null });
+    await chrome.storage.local.set({ ...progressMarker, [NAV_PROFILE_KEY]: null });
     recentNavs.length = 0;
     // Reset the session gate + frequency cache so a stale high seed doesn't keep
     // anomaly scoring active against a now-empty profile.

@@ -907,7 +907,8 @@ clearBehaviouralBtn.addEventListener(
         confirm: () =>
           window.confirm(
             "Clear all behavioural data?\n\nThis erases the event log, prompt outcomes, " +
-            "adaptive scores, and domain risk profiles.\n\nYour settings, allowlist, and " +
+            "adaptive scores, domain risk profiles, site-category counts, and " +
+            "paused \"Always allow\" suggestions.\n\nYour settings, allowlist, and " +
             "trusted domains are kept."
           ),
         reset: clearBehaviouralData,

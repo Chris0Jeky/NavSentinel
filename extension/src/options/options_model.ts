@@ -253,6 +253,8 @@ export const BEHAVIOURAL_LANE_LABELS: Record<BehaviouralDataLane, string> = {
   adaptiveScores: "adaptive scores",
   eventLog: "event log",
   domainProfiles: "domain profiles",
+  navCategories: "site-category counts",
+  suggestionCooldowns: "paused suggestions",
 };
 
 /** What the clear-all control keeps. Kept next to the lane labels so the copy
