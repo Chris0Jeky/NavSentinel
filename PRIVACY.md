@@ -22,6 +22,10 @@ supports that; older versions may not). Its idle code stays there until the page
 is reloaded or closed; a button on the same screen reloads them for you.
 Settings and history are kept until you clear them.
 
+Your yes stays valid when Heedline is updated or reloaded, but Heedline has to
+register its page scripts again then. A page that loads in that short moment is
+not covered until you reload it; the popup says "not running on this page".
+
 The answer itself is stored in `chrome.storage.local` with its date. It is not
 in the export, and importing a file cannot answer for you.
 

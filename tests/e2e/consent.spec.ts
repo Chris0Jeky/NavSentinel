@@ -136,8 +136,19 @@ test("@regression the popup asks while protection is off, and a yes there surviv
   await popup.waitForURL(/popup\.html/);
   await expect(popup.locator("#protectionStatus")).toBeVisible();
 
+  // An installed extension keeps these across a browser restart.
+  const persists = await (await getServiceWorker(context)).evaluate(async () =>
+    (await chrome.scripting.getRegisteredContentScripts()).map((script) => script.persistAcrossSessions));
+  expect(persists).toEqual([true, true, true]);
+
   await context.close();
   context = await launch(KEEP_CONSENT_UNANSWERED);
+  // This launch installs the build again, as an update does, and that drops the scripts.
+  // The worker must put them back from the stored yes, without asking again. A page that
+  // loads before then stays uncovered until it is reloaded (PRIVACY.md).
+  await expect.poll(async () => (await getServiceWorker(context)).evaluate(async () =>
+    (await chrome.scripting.getRegisteredContentScripts()).length)).toBe(3);
+  expect((await stored()).badge).toBe("");
   const page = await context.newPage();
   await page.goto(url);
   expect((await marks(page)).early).toBe(true);
