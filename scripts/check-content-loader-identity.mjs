@@ -9,6 +9,7 @@ import {
   assertUiFocusFence,
   assertUiGuardRevision,
 } from "./content-loader-contract.mjs";
+import { assertPageScriptsDeferred, pageScriptFile } from "./page-scripts.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "extension", "dist");
@@ -18,15 +19,12 @@ if (!fs.existsSync(manifestPath)) {
   throw new Error("Built extension manifest is missing; run npm run build first");
 }
 
-const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-const captureScript = manifest.content_scripts
-  ?.find((entry) => entry.world === "ISOLATED" && /capture_isolated/.test(entry.js?.[0] ?? ""))
-  ?.js?.[0];
-if (!captureScript) throw new Error("Isolated-world capture content-script loader is missing");
+assertPageScriptsDeferred(dist);
+const captureScript = pageScriptFile(dist, "capture_isolated");
 
 const loaderPath = path.join(dist, captureScript);
 if (!fs.existsSync(loaderPath)) {
-  throw new Error(`Manifest isolated-world capture loader does not exist: ${captureScript}`);
+  throw new Error(`Isolated-world capture loader does not exist: ${captureScript}`);
 }
 
 const loader = fs.readFileSync(loaderPath, "utf8");
@@ -34,12 +32,9 @@ const digest = assertContentAddressedLoader(captureScript, loader);
 const revision = assertUiGuardRevision(loader);
 assertUiFocusFence(loader);
 
-const mainScript = manifest.content_scripts
-  ?.find((entry) => entry.world === "MAIN" && /main_guard/.test(entry.js?.[0] ?? ""))
-  ?.js?.[0];
-if (!mainScript) throw new Error("MAIN-world guard content-script loader is missing");
+const mainScript = pageScriptFile(dist, "main_guard");
 const mainPath = path.join(dist, mainScript);
-if (!fs.existsSync(mainPath)) throw new Error(`Manifest MAIN-world guard loader does not exist: ${mainScript}`);
+if (!fs.existsSync(mainPath)) throw new Error(`MAIN-world guard loader does not exist: ${mainScript}`);
 const mainLoader = fs.readFileSync(mainPath, "utf8");
 assertContentAddressedLoader(mainScript, mainLoader);
 assertEarlyMainPrelude(mainLoader);

@@ -28,39 +28,39 @@
         </div>
       </section>
 
-      <!-- How it works -->
-      <section class="section">
-        <div class="section-kicker ns-uc">Detection layers</div>
-        <h2 class="section-title">How it works</h2>
-
-        <div class="feature-grid">
-          <div class="feature-card">
-            <div class="feature-icon feature-icon--amber" id="iconCursor" aria-hidden="true"></div>
-            <h3 class="feature-name">Monitors clicks</h3>
-            <p class="feature-copy">
-              Watches for suspicious overlay patterns, hidden elements, and double-click
-              hijacking that trick you into unintended actions.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <div class="feature-icon feature-icon--amber" id="iconBolt" aria-hidden="true"></div>
-            <h3 class="feature-name">Analyzes navigation</h3>
-            <p class="feature-copy">
-              Scores navigation risk — cross-site jumps, redirect chains, and suspicious
-              interaction context can raise the risk level.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <div class="feature-icon feature-icon--green" id="iconLock" aria-hidden="true"></div>
-            <h3 class="feature-name">Protects credentials</h3>
-            <p class="feature-copy">
-              Warns about credential entry on suspicious or lookalike domains before your
-              password leaves the browser.
-            </p>
-          </div>
-        </div>
+      <!-- Consent (#455): nothing runs on a page until the button here is pressed. -->
+      <section class="section consent" id="consent" aria-labelledby="consentTitle">
+        <div class="section-kicker ns-uc" id="consentKicker">Protection is off</div>
+        <h2 class="section-title" id="consentTitle">Turn on Heedline?</h2>
+        <p class="section-copy">
+          To warn you about tricks, Heedline has to look at the pages you visit. It does not
+          look at any page while it is off. If you turn it on, it handles this on your computer:
+        </p>
+        <ul class="consent-list">
+          <li><strong>Sites and addresses you visit</strong>, including redirects and sign-in
+            hand-offs. Full addresses, which can hold search words or sign-in codes, are kept
+            until you close the browser.</li>
+          <li><strong>What is on the page</strong>: text, buttons and layout, to spot fake
+            buttons. This is checked and not kept.</li>
+          <li><strong>Text you copy, paste or drop</strong>, and text a page puts on your
+            clipboard, to spot harmful commands and stolen sign-in codes. A password you paste
+            passes through this check. The text is never kept.</li>
+          <li><strong>Sign-in forms</strong>: that a password box exists and where the form goes.
+            Never what is typed in it.</li>
+          <li><strong>A history</strong> of warnings and what you chose, and of page moves and
+            sign-ins that gave no warning. It keeps the time, the site, the address without the part after
+            “?”, and the type, size and position of what you clicked.</li>
+          <li><strong>Counts and last-visit times per site and kind of site</strong>, your trusted sites and
+            your settings, so later warnings fit you. You can clear the history and counts in Options.</li>
+        </ul>
+        <p class="section-copy">
+          Nothing is sent anywhere: no account, no tracking, no ads. You can turn this off again
+          here at any time.
+        </p>
+        <p class="consent-note" id="consentNote" role="status"></p>
+        <button id="consentAccept" class="btn-cta">Turn on protection</button>
+        <button id="consentWithdraw" class="btn-cta btn-cta--quiet" hidden>Turn off and withdraw</button>
+        <button id="consentReload" class="btn-cta btn-cta--quiet" hidden>Reload open pages (unsent text in them is lost)</button>
       </section>
 
       <!-- What to expect -->
@@ -145,8 +145,8 @@
       <!-- CTA -->
       <section class="section cta">
         <p class="cta-copy">
-          Heedline is active and protecting your browsing. Nothing to configure —
-          it works out of the box.
+          Once protection is on there is nothing to configure. Reload pages that were
+          already open so they are covered too.
         </p>
         <button id="getStarted" class="btn-cta">Get started</button>
       </section>

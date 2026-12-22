@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import "./scripts/accept-consent.mjs"; // answer the consent question in test browsers (#455)
 
 /** This operator-prepared CDP lane is intentionally absent from normal E2E and CI. */
 export default defineConfig({

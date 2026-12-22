@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
+
 // #1244: the service worker answers "is PiP open in this tab?" by asking every
 // frame Chrome currently lists for the sender's tab, so a removed frame cannot
 // leave the tab stuck and a frame created after PiP opened is still asked.

@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { defineConfig } from "@playwright/test";
+import { answerConsentOnLaunch } from "./scripts/accept-consent.mjs"; // answer the consent question in test browsers (#455)
 
 /**
  * Agent-run acceptance lane for the owner browser procedures (tests/acceptance).
@@ -16,6 +17,7 @@ process.env.NAVSENTINEL_REALISTIC_CHROME ??= "1";
 process.env.NAVSENTINEL_ACCEPTANCE_RUN ??= new Date().toISOString().replace(/[:.]/g, "-");
 if (process.env.NAVSENTINEL_BRANDED_CHROME === "0") process.env.NAVSENTINEL_BRANDED_CHROME = "";
 createRequire(import.meta.url)("./tests/branded/branded-chrome-preload.cjs");
+answerConsentOnLaunch();
 
 export default defineConfig({
   // This independent config must also avoid Playwright's shallow PR diff fetch

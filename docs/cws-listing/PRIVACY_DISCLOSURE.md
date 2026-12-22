@@ -12,9 +12,10 @@ by monitoring click context and navigation patterns locally.
 | Permission | Justification |
 |-----------|---------------|
 | `storage` | Stores settings, allow/trust lists, event and prompt-outcome history, adaptive/domain/category behavior profiles, smart-default cooldowns, and ephemeral security state. Nothing is transmitted. |
+| `scripting` | Registers the bundled content scripts only after the person accepts the in-product disclosure, and removes them when they withdraw. It never injects code from anywhere else. |
 | `webNavigation` | Monitors navigation commits to detect redirect chains, rollback suspicious navigations, and correlate gesture tokens with navigation events. |
 | `tabs` | Tracks tab creation/closure for DoubleClickjacking detection (child window monitoring) and rollback affordances. |
-| `<all_urls>` (`host_permissions` and `content_scripts.matches`) | Content scripts must run on all pages to detect click deception, credential risks, and overlay attacks. Interaction data is processed locally and configured security history may be stored locally; nothing is transmitted. |
+| `<all_urls>` (`host_permissions` and `content_scripts.matches`) | After the person accepts, content scripts must run on all pages to detect click deception, credential risks, and overlay attacks. Interaction data is processed locally and configured security history may be stored locally; nothing is transmitted. |
 
 ### Data Usage Disclosure
 
@@ -26,7 +27,7 @@ by monitoring click context and navigation patterns locally.
   correctness paths still require them, exact navigation/redirect/OAuth URLs;
 - website content and resources: bounded page text/HTML and structural
   click/element signals, plus transient clipboard text/selection used to derive
-  command metadata; raw content is processed locally but is not stored,
+  command metadata, and pasted or dropped text checked for a sign-in code; raw content is processed locally but is not stored,
   exported, or transmitted;
 - form and authentication context: password-field presence, submit destination,
   and OAuth callback context—not password values or form-field contents;
@@ -69,6 +70,8 @@ purpose-specific URL minimization sign-off before beta.
   pastejacking, keeping only the same length and boolean; the text is never
   stored, bridged, or transmitted. Ordinary copies the page does not replace
   are not read.
+- Text you paste or drop, including a password, is checked in memory for a
+  sign-in code meant for another site. It is not stored or transmitted.
 - No password values or form-field contents are stored or transmitted. Current
   exact operational URLs can contain OAuth authorization codes, access/ID
   tokens, or other response parameters; RI-06/#455 must redact these before any
@@ -104,13 +107,13 @@ boundaries rather than assuming onboarding satisfies both:
    passive until an in-product disclosure repeats the categories/uses and the
    user affirmatively enables protection.
 
-The current development build starts content scripts at `document_start` and
-does not yet have that activation boundary. #455/PM-03 therefore blocks beta:
-fresh installs must remain passive until the pre-install listing and in-product
-onboarding disclose every category/use above and the user affirmatively enables
-protection. Tests must cover pre-consent passivity, activation, revocation,
-reset, and redaction of OAuth `code`, `access_token`, and `id_token` values
-before storage/export/logging.
+**State of boundary 2 (2026-12-22):** built. The package declares no content
+scripts; the worker registers them only after the person presses "Turn on
+protection" on a page that lists the categories above, and removes them on
+withdrawal. `tests/e2e/consent.spec.ts` covers passivity, activation, withdrawal
+and restart in a real browser. **Still open:** boundary 1, and redaction of OAuth
+`code`, `access_token`, and `id_token` values before storage/export/logging.
+#455/PM-03 blocks beta until both are done.
 
 ### Limited Use Declaration
 

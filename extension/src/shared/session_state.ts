@@ -352,7 +352,7 @@ export class SessionStateManager {
 
   /** Persist a single Map to session storage. Suppressed until a successful hydrate (#228.2). */
   persistMap<V>(map: Map<number, V>, key: keyof typeof KEYS): void {
-    if (!this._canPersist) return;
+    if (!this._canPersist || this.silenced) return;
     const storageKey = KEYS[key];
     void chrome.storage.session.set({ [storageKey]: mapToObj(map) }).catch((err) => {
       console.warn("[NavSentinel] session persist failed:", err);
@@ -361,7 +361,7 @@ export class SessionStateManager {
 
   /** Persist the readyTabs Set to session storage. Suppressed until a successful hydrate (#228.2). */
   persistReadyTabs(): void {
-    if (!this._canPersist) return;
+    if (!this._canPersist || this.silenced) return;
     void chrome.storage.session.set({ [KEYS.readyTabs]: setToArray(this.readyTabs) }).catch((err) => {
       console.warn("[NavSentinel] session persist failed:", err);
     });
@@ -369,7 +369,7 @@ export class SessionStateManager {
 
   /** Persist all state in a single batch write. Suppressed until a successful hydrate (#228.2). */
   persistAll(): void {
-    if (!this._canPersist) return;
+    if (!this._canPersist || this.silenced) return;
     const data: Record<string, unknown> = {
       [KEYS.allowUntil]: mapToObj(this.allowUntilByTab),
       [KEYS.gestureUntil]: mapToObj(this.gestureUntilByTab),
@@ -479,6 +479,30 @@ export class SessionStateManager {
       console.warn(
         `[NavSentinel] session restore: skipped ${skipped} malformed redirect-chain entr${skipped === 1 ? "y" : "ies"}`,
       );
+    }
+  }
+
+  /**
+   * Consent withdrawn (#455): drop every tab's state, and all of session storage,
+   * which also holds the pending decisions. Work still in flight writes none of this state back.
+   */
+  async forgetAll(): Promise<void> {
+    this.silenced = true;
+    this.clearMaps();
+    await chrome.storage.session.clear();
+  }
+
+  /** Consent given again: start empty, without what late work left in memory. */
+  resume(): void {
+    if (this.silenced) this.clearMaps();
+    this.silenced = false;
+  }
+
+  private silenced = false;
+
+  private clearMaps(): void {
+    for (const value of Object.values(this)) {
+      if (value instanceof Map || value instanceof Set) value.clear();
     }
   }
 

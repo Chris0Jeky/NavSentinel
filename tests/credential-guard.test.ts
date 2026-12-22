@@ -22,7 +22,8 @@ vi.mock("../extension/src/shared/storage", () => ({
   addTrustedDomain: vi.fn(),
   appendEvent: vi.fn(),
   appendPromptOutcome: vi.fn(),
-  onSuiteSettingsChange: vi.fn(),
+  consentWithdrawn: vi.fn(() => false),
+  onGuardSettingsChange: vi.fn(),
 }));
 
 vi.mock("../extension/src/shared/domain", () => ({
@@ -62,7 +63,7 @@ import {
   addTrustedDomain,
   appendEvent,
   appendPromptOutcome,
-  onSuiteSettingsChange,
+  onGuardSettingsChange,
   type SuiteSettings,
 } from "../extension/src/shared/storage";
 import {
@@ -231,7 +232,7 @@ nav.restore();
 // The guard registers a settings-change subscription at module load to keep its
 // synchronous credential-mode cache fresh (#227.5). Capture that callback now
 // (before resetAllMocks clears mock.calls) so tests can drive the cached mode.
-const credSettingsCb = vi.mocked(onSuiteSettingsChange).mock.calls[0]?.[0] as
+const credSettingsCb = vi.mocked(onGuardSettingsChange).mock.calls[0]?.[0] as
   | ((s: SuiteSettings) => void)
   | undefined;
 

@@ -112,7 +112,16 @@ const budgets = [
     // exempt sign-in/docs hosts, the blob: source and the pending-entry hook add ~1.25KB:
     // 26,460 -> 27,714 B on main's 26,624 B ceiling. The service worker is not per-frame,
     // so only this ceiling moves.
-    maxKB: 28,
+    // Lowered 28 -> 21 (#455): the tab-state and badge code (7.5KB) moved to the
+    // consent_gate file below, which has its own ceiling.
+    maxKB: 21,
+  },
+  {
+    label: "consent gate (worker)",
+    glob: "assets/consent_gate-*.js",
+    // 10.0KB measured: 7.5KB of tab-state and badge code that used to count
+    // against the worker entry, and 2.5KB for the gate itself.
+    maxKB: 10.5,
   },
   {
     label: "storage module",

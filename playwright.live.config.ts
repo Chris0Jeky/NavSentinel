@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 import { resolveE2eTopology } from "./tests/e2e/playwright-topology";
+import "./scripts/accept-consent.mjs"; // answer the consent question in test browsers (#455)
 
 // Same headed persistent-context topology as the default lane, so it takes the
 // same serial-by-default rule (#460).

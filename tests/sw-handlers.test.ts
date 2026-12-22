@@ -7,6 +7,8 @@ import {
 import { ADAPTIVE_SCORES_KEY } from "../extension/src/shared/adaptive_scoring";
 import { DOMAIN_PROFILES_KEY } from "../extension/src/shared/domain_profile";
 
+vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
+
 type RuntimeMessage = Record<string, unknown>;
 type RuntimeSender = {
   id?: string;
@@ -2616,30 +2618,6 @@ describe("service worker handlers", () => {
   });
 
   describe("lifecycle handlers", () => {
-    it("onInstalled opens onboarding tab on install reason", async () => {
-      const mock = createChromeMock();
-      await loadSw(mock);
-
-      mock.emitInstalled("install");
-      await vi.runAllTimersAsync();
-
-      expect(mock.chrome.tabs.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          url: expect.stringContaining("onboarding"),
-        }),
-      );
-    });
-
-    it("onInstalled does NOT open onboarding on update reason", async () => {
-      const mock = createChromeMock();
-      await loadSw(mock);
-
-      mock.emitInstalled("update");
-      await vi.runAllTimersAsync();
-
-      expect(mock.chrome.tabs.create).not.toHaveBeenCalled();
-    });
-
     // The settings-change handler is observed through setAllTabsGray's tabs.query,
     // which it runs only for a local change to the suite settings key that turns
     // navigation protection off.

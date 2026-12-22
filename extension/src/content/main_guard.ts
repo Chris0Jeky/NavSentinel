@@ -1479,7 +1479,7 @@ function handleBridgeMessage(message: unknown): void {
     session?: string;
     id?: string;
     mode?: "off" | "smart" | "strict";
-    debug?: boolean;
+    debug?: boolean; stop?: boolean;
     allowOpen?: boolean;
     allowRedirect?: boolean;
     restrictRedirectTarget?: boolean;
@@ -1505,6 +1505,7 @@ function handleBridgeMessage(message: unknown): void {
       }
     }
     if (typeof data.debug === "boolean") debug = data.debug;
+    stopped ||= data.stop === true;
     syncJsBehaviorMonitor();
     postToIsolated("ns-config-ack", { mode, debug });
     return;
@@ -1727,6 +1728,9 @@ openBridge();
 // (Command keyword matching lives in ./command_keywords, shared with the
 // isolated-world detector and tests so the three copies cannot drift. #810)
 
+/** Consent was withdrawn while this page was open (#455): look at no more clipboard text. */
+let stopped = false;
+
 function patchClipboard(): void {
   if (typeof navigator === "undefined" || !navigator.clipboard) return;
   // #1166: wrap the prototype, not the instance. An own-property wrapper is
@@ -1737,6 +1741,7 @@ function patchClipboard(): void {
   // Share the unchanged successful-write receipt across text, item and
   // non-text fallback paths without retaining the clipboard contents.
   function recordClipboardWrite(contentLength: number, cmdLike: boolean): void {
+    if (stopped) return;
     postToIsolated("ns-clipboard-write", {
       ts: nowMs(), contentLength, looksLikeCommand: cmdLike,
     });
@@ -1748,7 +1753,7 @@ function patchClipboard(): void {
         // WebIDL string conversion is observable and may throw. An async
         // wrapper preserves native Promise rejection, including missing args.
         const text = `${data}`;
-        const cmdLike = looksLikeCommand(text);
+        const cmdLike = !stopped && looksLikeCommand(text);
         const len = text.length;
         // eslint-disable-next-line prefer-rest-params -- Keep native arity and distinguish omitted data from explicit undefined.
         if (arguments.length) arguments[0] = text;
@@ -1768,7 +1773,7 @@ function patchClipboard(): void {
         // array after the write lets it swap in a benign item first (#1166).
         let items: ClipboardItem[] = [];
         try {
-          items = [...data];
+          if (!stopped) items = [...data];
         } catch {
           // Non-iterable input: the native write rejects it below.
         }
@@ -2081,7 +2086,7 @@ softPatchProto(documentPrototype, "execCommand", function (this: Document, comma
     // say "copy" to the browser and something else to this check; and cover
     // "cut". The selection is read first because a cut deletes it (#1166).
     const name = `${command}`;
-    const clipLike = natives.test(/^c(opy|ut)$/i, name);
+    const clipLike = !stopped && natives.test(/^c(opy|ut)$/i, name);
     let selText = "";
     if (clipLike) {
       try {

@@ -1,5 +1,6 @@
 import type { Mode } from "./types";
 import { ALLOWLIST_KEY, applyAllowlistMutationDirect, getAllowlist, normalizeAllowlist, type Allowlist, type AllowlistMutationMessage } from "./allowlist";
+import { CONSENT_KEY, isConsentGranted, readConsent } from "./consent";
 import { getRegistrableDomain, hostForUrl, isIPAddress, normalizeHost, safeUrlParse } from "./domain";
 import {
   ADAPTIVE_SCORES_KEY,
@@ -571,8 +572,45 @@ export async function getNavSettings(): Promise<NavSettings> {
   return s.nav;
 }
 
+let withdrawn = false;
+/** True in a page that was open when consent was withdrawn: it must read nothing more. */
+export function consentWithdrawn(): boolean {
+  return withdrawn;
+}
+
+/**
+ * For the page guards only. Withdrawn consent (#455) reaches them as "everything
+ * off", and nothing turns that page's guards on again until it is reloaded.
+ */
+export function onGuardSettingsChange(cb: (s: SuiteSettings) => void): void {
+  // Each frame has two subscribers, and both must be told.
+  let told = false;
+  const check = (raw: unknown): void => {
+    if (told || (!withdrawn && isConsentGranted(raw))) return;
+    told = withdrawn = true;
+    // The loader then tells the popup that nothing runs here (UI_FENCE_STATE).
+    const fence = (globalThis as { __navsentinelUiFence?: { w?: boolean } }).__navsentinelUiFence;
+    if (fence) fence.w = true;
+    cb(mergeSuiteSettings(structuredClone(DEFAULT_SUITE_SETTINGS), {
+      nav: { defaultMode: "off", debug: false, autoDismissOverlays: false },
+      credential: { mode: "off", warnOnPaste: false },
+    }));
+  };
+  onSuiteSettingsChange((s) => { if (!withdrawn) cb(s); });
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === "local" && changes[CONSENT_KEY]) check(changes[CONSENT_KEY]!.newValue);
+  });
+  // A page that was loading or in the back/forward cache missed that event. By
+  // now it may read the answer, or be refused storage altogether.
+  const recheck = (): void => {
+    readConsent().then(check, (err) => { if (/not allowed/i.test(String(err))) check(undefined); });
+  };
+  recheck();
+  globalThis.addEventListener?.("pageshow", recheck);
+}
+
 export function onNavSettingsChange(cb: (s: NavSettings) => void): void {
-  onSuiteSettingsChange((s) => cb(s.nav));
+  onGuardSettingsChange((s) => cb(s.nav));
 }
 
 export async function getCredentialSettings(): Promise<CredentialSettings> {
