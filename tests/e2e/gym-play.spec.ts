@@ -76,10 +76,6 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
       await expect(card).toContainText(attack.result);
       await expect(card).toContainText(attack.heedline);
     }
-    console.log("gym-play record", JSON.stringify({
-      attacks: saved.attacks.map((a: Record<string, string>) => [a.attack, a.status, a.heedline]),
-      events: record.events.filter((e) => e.type !== "page").map((e) => [e.type, e.kind, e.site, e.destHost]),
-    }));
     expect(saved.attacks.find((a: { attack: string }) => a.attack === "trap-layer").heedline).toMatch(/^Heedline /);
     expect(saved.attacks.filter((a: { status: string }) => a.status !== "not-launched")).toHaveLength(2);
     const help = saved.harmless.find((h: { slot: string }) => h.slot === "help");

@@ -13,7 +13,7 @@ import { createCertificate } from "./cert.js";
 import { readBody } from "./control.js";
 import { buildDebrief } from "./debrief.js";
 import { PAGES, SITE_NAMES, escapeHtml, layout } from "./sites.js";
-import { GOALS } from "./schedule.js";
+import { GOALS, SLOTS } from "./schedule.js";
 
 const clientScript = new URL("./client.js", import.meta.url);
 const FINISH_QUESTION = "How many tricks did you notice?";
@@ -90,7 +90,9 @@ ${FINISH_CHOICES.map((c) => `<p><button name="choice" value="${c}">${c}</button>
     }
     const url = new URL(req.url ?? "/", to(name));
     const path = url.pathname;
-    const moment = url.searchParams.get("m") ?? "";
+    // Any site can put text in this query, and an agent reads the record: keep known slots only.
+    const asked = url.searchParams.get("m");
+    const moment = Object.hasOwn(SLOTS, asked ?? "") ? asked : undefined;
 
     if (path === "/_play.js") return send(res, 200, "text/javascript", fs.readFileSync(clientScript));
     const fetchSite = req.headers["sec-fetch-site"];

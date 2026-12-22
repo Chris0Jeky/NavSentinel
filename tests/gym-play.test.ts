@@ -141,6 +141,10 @@ describe("server", () => {
       expect(await connect(proxy, "pinefilm.test:443")).toBe(200);
       expect(await status(proxy, { host: "example.com" })).toBe(403);
 
+      const offer = { host: `clickbarrow.localhost:${plain.port}`, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" };
+      await status(plain.port, offer, "/offer?m=planted%20text");
+      expect(JSON.stringify(record.events)).not.toContain("planted text");
+
       const host = `pinefilm.localhost:${plain.port}`;
       expect(await status(plain.port, { host: `evil.example:${plain.port}` })).toBe(404);
       expect(await status(plain.port, { host, origin: "http://evil.example" }, "/_gym/goal", "POST")).toBe(403);
