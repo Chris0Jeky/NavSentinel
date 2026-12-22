@@ -181,6 +181,7 @@ const KEYS = {
   allowTarget: `${PREFIX}allowTarget`,
   suppressUntil: `${PREFIX}suppressUntil`,
   typedOrigin: `${PREFIX}typedOrigin`,
+  moveStart: `${PREFIX}moveStart`,
   readyTabs: `${PREFIX}readyTabs`,
   pendingRollback: `${PREFIX}pendingRollback`,
   pendingForward: `${PREFIX}pendingForward`,
@@ -254,6 +255,8 @@ export class SessionStateManager {
   readonly allowTargetByTab = new Map<number, AllowTargetEntry>();
   readonly suppressUntilByTab = new Map<number, number>();
   readonly typedOriginByTab = new Map<number, TypedOriginEntry>();
+  /** The page the person was on before the page's own scripts started moving the tab. */
+  readonly moveStartByTab = new Map<number, { url: string; ts: number }>();
   readonly readyTabs = new Set<number>();
   readonly pendingRollbackByTab = new Map<number, PendingRollbackEntry>();
   readonly pendingForwardByTab = new Map<number, PendingForwardEntry>();
@@ -329,6 +332,10 @@ export class SessionStateManager {
     this._restoreMap(this.allowTargetByTab, data[KEYS.allowTarget], isValidAllowTarget);
     this._restoreMap(this.suppressUntilByTab, data[KEYS.suppressUntil], isFiniteNumber);
     this._restoreMap(this.typedOriginByTab, data[KEYS.typedOrigin], isValidTypedOrigin);
+    this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], (v): v is { url: string; ts: number } => {
+      const start = v as { url?: unknown; ts?: unknown } | null;
+      return typeof start?.url === "string" && isFiniteNumber(start.ts);
+    });
     this._restoreSet(this.readyTabs, data[KEYS.readyTabs]);
     this._restoreMap(this.pendingRollbackByTab, data[KEYS.pendingRollback], isValidPendingRollback);
     this._restoreMap(this.pendingForwardByTab, data[KEYS.pendingForward], isValidPendingForward);
@@ -374,6 +381,7 @@ export class SessionStateManager {
       [KEYS.allowTarget]: mapToObj(this.allowTargetByTab),
       [KEYS.suppressUntil]: mapToObj(this.suppressUntilByTab),
       [KEYS.typedOrigin]: mapToObj(this.typedOriginByTab),
+      [KEYS.moveStart]: mapToObj(this.moveStartByTab),
       [KEYS.readyTabs]: setToArray(this.readyTabs),
       [KEYS.pendingRollback]: mapToObj(this.pendingRollbackByTab),
       [KEYS.pendingForward]: mapToObj(this.pendingForwardByTab),
@@ -401,6 +409,7 @@ export class SessionStateManager {
     this.allowTargetByTab.delete(tabId);
     this.suppressUntilByTab.delete(tabId);
     this.typedOriginByTab.delete(tabId);
+    this.moveStartByTab.delete(tabId);
     this.readyTabs.delete(tabId);
     this.pendingRollbackByTab.delete(tabId);
     this.pendingForwardByTab.delete(tabId);

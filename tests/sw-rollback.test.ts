@@ -320,7 +320,76 @@ describe("service worker rollback gating", () => {
 
     const off = move("2026-03-17T12:00:03.200Z", "https://elsewhere.test/landing");
     expect(off.shouldRollback).toBe(true);
-    expect(off.entry).toMatchObject({ prevUrl: late, url: "https://elsewhere.test/landing" });
+    // Back to the page they clicked on, not to a page that would only send them off again.
+    expect(off.entry).toMatchObject({ prevUrl: tab.url, url: "https://elsewhere.test/landing" });
+  });
+
+  describe("several script moves in a row", () => {
+    const start = "https://www.example.test/origin";
+    async function journey() {
+      const mock = createChromeMock();
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      const at = (s: number) => vi.setSystemTime(new Date(Date.parse("2026-03-17T12:00:00.000Z") + s * 1000));
+      const click = (url: string) => mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 800 }, { tab: { id: 12, url } });
+      const move = (s: number, url: string, transitionType = "link") => {
+        at(s);
+        mock.emitBeforeNavigate({ tabId: 12, frameId: 0, url });
+        mock.emitCommitted({ tabId: 12, frameId: 0, url, transitionType, transitionQualifiers: [] });
+        return mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 12 } }) as {
+          shouldRollback: boolean;
+          entry?: { prevUrl?: string; url?: string };
+        };
+      };
+      at(0);
+      click(start);
+      return { mock, at, click, move };
+    }
+
+    it("still undoes a hop off the site when the landing page moves on before it is ready", async () => {
+      const { mock, move } = await journey();
+      expect(move(2.2, "https://elsewhere.test/").shouldRollback).toBe(true);
+      const next = move(2.3, "https://elsewhere.test/landing");
+      expect(next.shouldRollback).toBe(true);
+      expect(next.entry).toMatchObject({ prevUrl: start, url: "https://elsewhere.test/landing" });
+      mock.dispatchRuntimeMessage({ type: "ns-ready" }, { tab: { id: 12 } });
+      expect(mock.chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        12,
+        expect.objectContaining({ type: "ns-rollback", url: "https://elsewhere.test/landing", prevUrl: start }),
+        expect.any(Function)
+      );
+    });
+
+    it("leaves the return to the starting site alone", async () => {
+      const { move } = await journey();
+      expect(move(2.2, "https://elsewhere.test/").shouldRollback).toBe(true);
+      expect(move(2.4, "https://www.example.test/back").shouldRollback).toBe(false);
+    });
+
+    it("returns to the page being read once the moves have settled", async () => {
+      const { move } = await journey();
+      expect(move(2.2, "https://www.example.test/article").shouldRollback).toBe(false);
+      expect(move(8, "https://elsewhere.test/").entry?.prevUrl).toBe("https://www.example.test/article");
+    });
+
+    it("starts afresh at a click", async () => {
+      const { click, move } = await journey();
+      move(2.2, "https://www.example.test/article");
+      click("https://www.example.test/article");
+      expect(move(4.5, "https://elsewhere.test/").entry?.prevUrl).toBe("https://www.example.test/article");
+    });
+
+    it("lets a page reached by a form or an approved move navigate its own site", async () => {
+      const form = await journey();
+      form.move(2.2, "https://elsewhere.test/");
+      form.move(2.4, "https://bank.test/result", "form_submit");
+      expect(form.move(3, "https://bank.test/next").shouldRollback).toBe(false);
+
+      form.move(9, "https://third.test/");
+      form.mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url: "https://third.test/in" }, { tab: { id: 12 } });
+      expect(form.move(9.5, "https://third.test/in").shouldRollback).toBe(false);
+      expect(form.move(10, "https://third.test/next").shouldRollback).toBe(false);
+    });
   });
 
   it("allows an exact same-tab target that was pre-approved before a slow commit", async () => {

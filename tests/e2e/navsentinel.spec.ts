@@ -1797,7 +1797,7 @@ test("History 01 preserves cross-site Back and Forward entries @rollback", async
       await page.waitForURL((url) => url.searchParams.get("step") === "b");
       await waitForNavSentinelBridge(page);
 
-      // Let the visible-link gesture and user-navigation context expire. The traversal
+      // Outlast the click's allowance and the typed-origin window. The traversal
       // itself must remain authoritative without inheriting either allowance.
       await page.waitForTimeout(11_000);
 

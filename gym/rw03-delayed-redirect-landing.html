@@ -41,9 +41,15 @@
     </div>
 
     <script>
+      // The attack leaves the site: a move between pages of one site is not undone.
+      const elsewhere = (path) => {
+        const url = new URL(path, location.href);
+        url.hostname = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+        return url.href;
+      };
       document.getElementById('rw03Watch').addEventListener('click', () => {
         window.setTimeout(() => {
-          location.assign('rw03-final-report.html?from=briefing');
+          location.assign(elsewhere('rw03-final-report.html?from=briefing'));
         }, 2300);
       });
     </script>

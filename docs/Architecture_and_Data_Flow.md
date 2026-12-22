@@ -230,7 +230,18 @@ is the **cross-site** one, where the user's origin, TLS identity, cookie jar,
 password-manager match, and address bar all change. NavSentinel accepts the
 same-site blind spot — which does include subdomain-to-subdomain movement within
 one registrable domain — to keep the cross-site rollback usable enough to leave
-enabled.
+enabled. A cross-origin child frame can also move the tab within the embedding
+site after a click inside it. It does not control that site, so the argument
+above does not cover it; this too is accepted, because the worker cannot tell
+which frame started a move.
+
+##### Several moves in a row
+
+Moves a page makes within 5 s of each other (`MOVE_JOURNEY_MS`) are one journey,
+judged from the page the person was on before the first (`moveStartByTab`). That
+page is also where a rollback returns, so an interstitial that sends the tab
+straight on is not where they end up. A click, an allowed, typed or form
+navigation, or Back/Forward starts afresh.
 
 The opener's `Location` is a different object, reached through NavSentinel's own
 `window.opener` accessor, so `patchOpenerLocation()` can and does proxy its
