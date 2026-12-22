@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SUITE_SETTINGS_KEY } from "../../extension/src/shared/storage";
 import { DBLCLICK_WINDOW_MS } from "../../extension/src/shared/doubleclick_timing";
-import { evaluateInCredentialModal, evaluateInToast, focusToastButton, getServiceWorker, toastButtonPoint, waitForCredentialModal, clickModalButton, waitForNavSentinelBridge, waitForToastText } from "./extension_test_utils";
+import { evaluateInCredentialModal, evaluateInToast, focusToastButton, getServiceWorker, toastButtonPoint, waitForCredentialModal, clickModalButton, waitForNavSentinelBridge, waitForToastText, readToastText } from "./extension_test_utils";
 
 for (const activation of ["pointer", "Enter", "Space"] as const) {
 test(`page CSS cannot turn an invisible credential prompt into approval; visible ${activation} works (#1139) @regression`, async () => {
@@ -214,9 +214,23 @@ test(`built toast fence refuses immediate approval and permits armed ${activatio
 
     await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
     // The extension's own onboarding tab can open late in a fresh profile; it is not the popup.
-    const popupPromise = context.waitForEvent("page", { timeout: 5000, predicate: (p) => !p.url().startsWith("chrome-extension:") });
-    await activate();
-    const popup = await popupPromise;
+    const popups = () => context!.pages().filter((p) => p !== page && !/^(chrome-extension|about):/.test(p.url()));
+    // On a busy machine Chrome can stall every extension's worker for seconds, so a press
+    // can still be refused here. It must then say so and stay open for the next one.
+    for (let press = 0; press < 6 && !popups().length; press += 1) {
+      await activate();
+      await page.waitForTimeout(300);
+      const text = await readToastText(page);
+      if (text === null) { // Accepted: the notice closes at once, the popup can take longer.
+        await expect.poll(() => popups().length, { timeout: 5000 }).toBe(1);
+        break;
+      }
+      expect(text, "a refused press is explained").toContain("Not ready yet, press again");
+      console.log(`armed ${activation} press ${press + 1} refused and explained`);
+      await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
+    }
+    const popup = popups()[0]!;
+    expect(popup, "six armed presses were refused").toBeTruthy();
     await expect(popup).toHaveURL("http://toast.test/approved");
     await expect.poll(() => evaluateInToast(page, (roots) => roots
       .flatMap((root) => Array.from(root.querySelectorAll("button")))

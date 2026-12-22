@@ -8,7 +8,9 @@ import { evaluateInCredentialModal, frameViewportOffset, getServiceWorker } from
 // #1214 review: Chrome judges a cross-site iframe's IntersectionObserver v2 occlusion for
 // the whole frame box, so a parent element over one corner (a sticky header, a cookie bar)
 // kept an embedded login's Proceed once from ever arming. Subframes use the explicit checks.
-test("a cross-site iframe login still approves with a parent element over one iframe corner (#1142) @regression", async () => {
+const CORNER = '<div style="position:fixed;left:0;top:0;width:120px;height:40px;background:#c00;z-index:5"></div>';
+for (const [name, cover] of [["with nothing over it", ""], ["with a parent element over one iframe corner", CORNER]] as const) {
+test(`a cross-site iframe login still approves ${name} (#1142) @regression`, async () => {
   test.setTimeout(90_000);
   const extensionPath = path.resolve("extension/dist");
   expect(fs.existsSync(extensionPath), "build required").toBe(true);
@@ -30,7 +32,7 @@ test("a cross-site iframe login still approves with a parent element over one if
     let posts = 0;
     // All fixture requests are intercepted locally; credentials are dummy data.
     await context.route("http://parent.test/**", (route) => route.fulfill({ contentType: "text/html", body: `
-      <body style="margin:0"><div style="position:fixed;left:0;top:0;width:120px;height:40px;background:#c00;z-index:5"></div>
+      <body style="margin:0">${cover}
       <iframe src="http://victim.test/login" style="position:absolute;left:20px;top:20px;width:900px;height:640px;border:0"></iframe></body>` }));
     await context.route("http://victim.test/**", (route) => route.fulfill({ contentType: "text/html", body: `
       <form method="post" action="http://collector.test/collect">
@@ -47,21 +49,27 @@ test("a cross-site iframe login still approves with a parent element over one if
     const frame = page.frames().find((candidate) => candidate.url().startsWith("http://victim.test"))!;
     await frame.waitForSelector("#go");
     await page.waitForTimeout(500);
-    await frame.click("#go", { noWaitAfter: true });
+    // Chrome 159 drops an automated click into a partly covered cross-site frame, with or
+    // without Heedline, so the covered case submits and approves with the keyboard.
+    if (cover) await frame.press("[name=password]", "Enter", { noWaitAfter: true });
+    else await frame.click("#go", { noWaitAfter: true });
     await expect.poll(() => evaluateInCredentialModal(frame, function (this: ShadowRoot) {
       return !!this.querySelector(".overlay");
     }), { timeout: 5000 }).toBe(true);
     await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
     const point = await evaluateInCredentialModal(frame, function (this: ShadowRoot) {
       const button = Array.from(this.querySelectorAll("button")).find((b) => b.textContent === "Proceed once")!;
+      button.focus();
       const rect = button.getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     });
     const offset = await frameViewportOffset(frame);
-    await page.mouse.click(point!.x + offset.x, point!.y + offset.y);
+    if (cover) await page.keyboard.press("Enter");
+    else await page.mouse.click(point!.x + offset.x, point!.y + offset.y);
     await expect.poll(() => posts, { timeout: 5000 }).toBe(1);
   } finally {
     await context?.close();
     fs.rmSync(profile, { recursive: true, force: true });
   }
 });
+}

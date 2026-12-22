@@ -378,7 +378,16 @@ export function showCredentialModal(spec: ModalSpec): Promise<string> {
       // Keyboard activation (Enter/Space) produces trusted clicks, so
       // keyboard and assistive-technology users are unaffected.
       const activate = (event?: MouseEvent) => {
-        if (action.id !== outside && !visibility.accepts(btn, event)) return false;
+        if (action.id !== outside && !visibility.accepts(btn, event)) {
+          // Outside the card, so explaining the refusal never moves a button.
+          if (!overlay.querySelector(".wait")) {
+            const wait = overlay.appendChild(document.createElement("p"));
+            wait.className = "wait";
+            wait.setAttribute("role", "status");
+            wait.textContent = "Not ready yet, press again";
+          }
+          return false;
+        }
         done(action.id);
         return true;
       };
