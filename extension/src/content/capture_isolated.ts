@@ -911,7 +911,8 @@ function checkDeviceCodeLure(length: number): void {
 }
 
 // Instructions shown after the copy (#1218): an undetected command write is
-// rescanned at 1.5, 5 and 15 s (inside the 30 s write window), one chain at a time.
+// rescanned at 1.5, 3, 4.5 and 15 s (inside the 30 s write window), one chain at a time.
+// The first three fall inside the 5 s after a click in which Chrome allows the overwrite.
 // A late detection may also neutralize the clipboard (#1234), but only in a chain
 // started by the command write itself, and only while no copy, cut or page write
 // has happened since and the page never lost focus (the user may have copied in
@@ -934,9 +935,9 @@ function rescanClickFix(step: number, generation: number, chain = ++clickFixResc
     if (chain !== clickFixRescanChain) return;
     clickFixRescanPending = false;
     // The 15 s look only warns: it is the one most likely to follow an away-and-back.
-    const sameCopy = step < 2 && generation === clipboardGeneration && document.hasFocus();
-    if (!handleClickFixScan(sameCopy, true) && step < 2) rescanClickFix(step + 1, generation, chain);
-  }, [1500, 3500, 10000][step]);
+    const sameCopy = step < 3 && generation === clipboardGeneration && document.hasFocus();
+    if (!handleClickFixScan(sameCopy, true) && step < 3) rescanClickFix(step + 1, generation, chain);
+  }, [1500, 1500, 1500, 10500][step]);
 }
 
 function handleClickFixScan(command = false, rescan = false): boolean {

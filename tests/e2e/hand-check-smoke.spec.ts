@@ -91,6 +91,36 @@ for (const userCopies of [false, true]) {
   });
 }
 
+// Milliseconds after the click: when the command is copied, and how long after that the lure appears.
+for (const [copyAfter, lureAfter] of [[1000, 2500], [0, 4000]]) {
+  test(`a lure ${lureAfter} ms after a copy made ${copyAfter} ms after the click still replaces the command @regression`, async () => {
+    await withGym(async (page, open) => {
+      await open("rw-fullscreen-benign.html");
+      await page.evaluate(([command, copyDelay, lureDelay]) => {
+        const box = document.createElement("textarea");
+        box.id = "paste-here";
+        document.body.append(box);
+        document.addEventListener("click", () => setTimeout(() => {
+          void navigator.clipboard.writeText(command as string);
+          setTimeout(() => {
+            const lure = document.createElement("p");
+            lure.textContent = "Verify you are human: press Win + R, paste and press Enter.";
+            document.body.append(lure);
+          }, lureDelay as number);
+        }, copyDelay as number), { once: true });
+      }, [COMMAND, copyAfter, lureAfter] as const);
+      // Let the activation that evaluate() itself grants run out, and use no evaluate() after the
+      // click: it would renew the activation and hide a refused overwrite.
+      await page.waitForTimeout(5500);
+      await page.click("p");
+      await page.waitForTimeout(6500);
+      await page.click("#paste-here");
+      await page.keyboard.press("ControlOrMeta+V");
+      expect((await page.inputValue("#paste-here")).trim()).toBe(CLIPBOARD_WARNING_TEXT);
+    });
+  });
+}
+
 test("AI-96: popups and sign-ins still warn, a real popup opens, and the console has no Heedline errors (#1141) @regression", async () => {
   await withGym(async (page, open, context) => {
     // Playwright's console event skips the extension's own world, so listen to every world.
