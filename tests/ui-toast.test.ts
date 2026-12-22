@@ -78,7 +78,7 @@ describe("ui_toast", () => {
     const { activateOwnedToastControl: press } = await import("../extension/src/content/ui_toast");
     // No event: never approvable, whatever the timing.
     expect(press(getHost(), [getButtons()[0]])).toBe(false);
-    expect(getWrap()!.querySelector(".body")!.textContent).toBe("Blocked popup (not ready yet, press again)");
+    expect(getWrap()!.querySelector(".body")!.textContent).toBe("Not ready yet, press again. Blocked popup");
     vi.advanceTimersByTime(2500);
     expect(getWrap(), "the refusal restarts the four seconds").not.toBeNull();
     expect(allow).not.toHaveBeenCalled();

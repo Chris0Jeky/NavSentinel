@@ -258,6 +258,37 @@ describe("visible approval painted-visibility signal (#1142)", () => {
     expect(p.settled).toHaveBeenCalledWith("proceed");
   });
 
+  it("restarts the delay when some frame's answer lagged, without blaming Picture-in-Picture", async () => {
+    FakeVisibilityObserver.supported = false;
+    const p = await prompt();
+    vi.advanceTimersByTime(900);
+    tabPip.open = null;
+    vi.advanceTimersByTime(300);
+    tabPip.open = false;
+    tabPip.release(null);
+    vi.advanceTimersByTime(400);
+    expect(await p.click(), "time before the lagging answer does not count").toBe(false);
+    const text = (await import("../extension/src/content/credential_modal")).credentialModalRoot()!.textContent;
+    expect(text).toContain("Not ready yet, press again");
+    expect(text).not.toContain("Picture-in-Picture");
+    vi.advanceTimersByTime(1000);
+    expect(await p.click()).toBe(true);
+  });
+
+  it("keeps treating a seen Picture-in-Picture window as open while later queries fail", async () => {
+    FakeVisibilityObserver.supported = false;
+    const p = await prompt();
+    tabPip.open = true;
+    vi.advanceTimersByTime(300);
+    tabPip.open = "reject";
+    vi.advanceTimersByTime(1000);
+    tabPip.open = false;
+    vi.advanceTimersByTime(400);
+    expect(await p.click()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(await p.click()).toBe(true);
+  });
+
   it("stops accepting once a query has been in flight for over 300 ms (#1244)", async () => {
     FakeVisibilityObserver.supported = false;
     const p = await prompt();

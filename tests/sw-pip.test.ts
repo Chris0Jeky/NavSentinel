@@ -6,7 +6,7 @@ vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_ga
 // frame Chrome currently lists for the sender's tab, so a removed frame cannot
 // leave the tab stuck and a frame created after PiP opened is still asked.
 
-type Listener = (message: unknown, sender: { tab?: { id: number } }, respond: (open: unknown) => void) => unknown;
+type Listener = (message: unknown, sender: { tab?: { id: number }; frameId?: number }, respond: (open: unknown) => void) => unknown;
 
 function createEvent() {
   const listeners: Array<(...args: never[]) => unknown> = [];
@@ -49,7 +49,7 @@ function makeBrowser() {
 }
 
 /** Sends ns-pip as a content script would and resolves with the worker's reply. */
-function ask(sender: { tab?: { id: number } } = { tab: { id: 7 } }): Promise<{ kept: boolean; reply: unknown }> {
+function ask(sender: { tab?: { id: number }; frameId?: number } = { tab: { id: 7 }, frameId: 0 }): Promise<{ kept: boolean; reply: unknown }> {
   return new Promise((resolve) => {
     let kept = false;
     const respond = (reply: unknown) => resolve({ kept, reply });
@@ -112,16 +112,30 @@ it("counts a frame that cannot answer as closed", async () => {
   expect((await ask()).reply).toBe(false);
 });
 
-it("answers open when the tab's frames cannot be listed", async () => {
+it("answers not known when the tab's frames cannot be listed", async () => {
   browser.webNavigation.getAllFrames.mockRejectedValueOnce(new Error("No tab with id: 7."));
-  expect((await ask()).reply).toBe(true);
+  expect((await ask()).reply).toBe(null);
 });
 
-it("answers open for a null or empty frame list", async () => {
+it("answers not known for a null or empty frame list", async () => {
   frames = null as unknown as typeof frames;
-  expect((await ask()).reply).toBe(true);
+  expect((await ask()).reply).toBe(null);
   frames = [];
+  expect((await ask()).reply).toBe(null);
+});
+
+it("answers not known when a frame's reply trails the asking frame's, unless one is open", async () => {
+  const after = (ms: number, open: unknown) => () => new Promise((resolve) => setTimeout(() => resolve(open), ms));
+  answers.set(3, after(400, false));
+  expect((await ask()).reply).toBe(null);
+  answers.set(3, after(400, true));
   expect((await ask()).reply).toBe(true);
+  answers.set(3, () => new Promise((_, reject) => setTimeout(() => reject(new Error("gone")), 400)));
+  expect((await ask()).reply, "a frame removed while it lagged").toBe(null);
+  // Every frame late together is a stalled worker or PC, not one frame hiding something.
+  answers.set(0, after(400, false));
+  answers.set(3, after(410, false));
+  expect((await ask()).reply).toBe(false);
 });
 
 it("does not answer a sender without a tab", async () => {

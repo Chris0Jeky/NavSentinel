@@ -691,18 +691,27 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
   // #1244: is a Picture-in-Picture window open in any frame of the sender's tab?
   // Each frame's loader answers from ground truth (UI_FOCUS_FENCE). A frame that
   // cannot answer (no content script, gone mid-query) counts as closed; one that
-  // never answers holds the reply, and the asking gate stays refused. No frame
-  // list (not even the top frame) counts as open. The tab-wide {any:true}
-  // broadcast also reaches frames the list omits; only a frame that sees PiP replies.
+  // never answers holds the reply, and the asking gate stays refused. The reply is
+  // null, not known, without a frame list or when any answer trails the asking
+  // frame's by over 300 ms; a stalled worker or PC delays them all alike. The tab-wide
+  // {any:true} broadcast also reaches frames the list omits; only one that sees PiP replies.
   if (message.type === "ns-pip") {
     const tabId = sender.tab?.id;
     if (tabId === undefined) return;
     const ask = (message: { type: string; any?: true }, options: chrome.tabs.MessageSendOptions = {}) =>
       chrome.tabs.sendMessage(tabId, message, options).then((open) => open === true, () => false);
     chrome.webNavigation.getAllFrames({ tabId })
-      .then((frames) => frames?.length ? Promise.all([ask({ type: "ns-pip", any: true }),
-        ...frames.map(({ frameId }) => ask({ type: "ns-pip" }, { frameId }))]) : [true])
-      .then((answers) => sendResponse(answers.includes(true)), () => sendResponse(true));
+      .then(async (frames) => {
+        if (!frames?.length) return null;
+        let own = Date.now();
+        const answers = await Promise.all([ask({ type: "ns-pip", any: true }), ...frames.map(async ({ frameId }) => {
+          const open = await ask({ type: "ns-pip" }, { frameId });
+          if (frameId === sender.frameId) own = Date.now();
+          return open;
+        })]);
+        return answers.includes(true) || (Date.now() - own > 300 ? null : false);
+      })
+      .then(sendResponse, () => sendResponse(null));
     return true;
   }
 

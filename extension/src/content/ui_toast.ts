@@ -249,7 +249,7 @@ function renderFullCard(opts: ToastOptions): void {
     bindControl(btn, (event) => {
       if (!visibility?.accepts(btn, event)) {
         // In the message, because the card grows upwards and its buttons stay put.
-        if (wrap.lastElementChild === row) body.textContent = `${opts.message} (not ready yet, press again)`;
+        if (wrap.lastElementChild === row) body.textContent = `Not ready yet, press again. ${opts.message}`;
         startTimeout();
         return false;
       }

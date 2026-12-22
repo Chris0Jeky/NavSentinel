@@ -39,8 +39,7 @@ test(`a cross-site iframe login still approves ${name} (#1142) @regression`, asy
         <input name="user" value="synthetic@example.invalid">
         <input name="password" type="password" value="dummy-iframe">
         <button id="go">Sign in</button>
-      </form>
-      <script>addEventListener("pointerdown", () => { document.body.dataset.pressed = "1"; }, true);</script>` }));
+      </form>` }));
     await context.route("http://collector.test/**", async (route) => {
       if (route.request().method() === "POST") posts++;
       await route.fulfill({ contentType: "text/html", body: "<p>Fixture received</p>" });
@@ -50,24 +49,23 @@ test(`a cross-site iframe login still approves ${name} (#1142) @regression`, asy
     const frame = page.frames().find((candidate) => candidate.url().startsWith("http://victim.test"))!;
     await frame.waitForSelector("#go");
     await page.waitForTimeout(500);
-    await frame.click("#go", { noWaitAfter: true });
-    if (cover) {
-      // Chrome 159 drops an automated click into a partly covered cross-site frame, with or
-      // without Heedline: no event reaches the page, so there is nothing here to approve.
-      await page.waitForTimeout(500);
-      test.skip(await frame.evaluate(() => document.body.dataset.pressed !== "1"), "this Chrome drops clicks into a partly covered cross-site frame");
-    }
+    // Chrome 159 drops an automated click into a partly covered cross-site frame, with or
+    // without Heedline, so the covered case submits and approves with the keyboard.
+    if (cover) await frame.press("[name=password]", "Enter", { noWaitAfter: true });
+    else await frame.click("#go", { noWaitAfter: true });
     await expect.poll(() => evaluateInCredentialModal(frame, function (this: ShadowRoot) {
       return !!this.querySelector(".overlay");
     }), { timeout: 5000 }).toBe(true);
     await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
     const point = await evaluateInCredentialModal(frame, function (this: ShadowRoot) {
       const button = Array.from(this.querySelectorAll("button")).find((b) => b.textContent === "Proceed once")!;
+      button.focus();
       const rect = button.getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     });
     const offset = await frameViewportOffset(frame);
-    await page.mouse.click(point!.x + offset.x, point!.y + offset.y);
+    if (cover) await page.keyboard.press("Enter");
+    else await page.mouse.click(point!.x + offset.x, point!.y + offset.y);
     await expect.poll(() => posts, { timeout: 5000 }).toBe(1);
   } finally {
     await context?.close();

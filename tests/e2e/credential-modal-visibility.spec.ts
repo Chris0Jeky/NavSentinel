@@ -225,7 +225,7 @@ test(`built toast fence refuses immediate approval and permits armed ${activatio
         await expect.poll(() => popups().length, { timeout: 5000 }).toBe(1);
         break;
       }
-      expect(text, "a refused press is explained").toContain("not ready yet, press again");
+      expect(text, "a refused press is explained").toContain("Not ready yet, press again");
       console.log(`armed ${activation} press ${press + 1} refused and explained`);
       await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
     }

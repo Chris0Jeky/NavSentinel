@@ -45,8 +45,9 @@ if (!loaderRecord && typeof window === "object") {
 // or from another frame of this tab (#1242). The service worker asks every frame
 // of the tab (#1244); a press needs a fresh 'closed' answer, so a missing, stale or
 // failed one refuses, and so does a query in flight for over 300 ms. Only a window
-// that was seen restarts the exposure delay: the worker can stall for seconds on a
-// busy machine, and restarting on every late answer refused press after press.
+// that was seen, or a null (some frame lagged behind this one), restarts the exposure
+// delay: the worker can stall for seconds on a busy machine, and restarting on every
+// late answer refused press after press.
 // Residual (what this gives up is in the maintainer's private notes):
 // PiP from another tab, including automatic PiP on a tab switch, and a 'closed'
 // answer taken just before another frame opens PiP, which still arms until the
@@ -54,13 +55,18 @@ if (!loaderRecord && typeof window === "object") {
 let tabPipClosedAt = -Infinity;
 let pipAskedAt = -Infinity;
 let pipAsking = false;
-let tabPipOpen = false; // The last answer was yes, not merely late or failed.
+let tabPipOpen = false; // The last definite answer; a late or failed one keeps it.
 function askTabPip(): void {
   const sent = performance.now();
   if (pipAsking || sent - pipAskedAt < 250) return;
   pipAsking = true;
   pipAskedAt = sent;
-  const answer = (open?: unknown) => { tabPipOpen = open === true; tabPipClosedAt = open === false ? sent : -Infinity; pipAsking = false; };
+  const answer = (open?: unknown) => {
+    if (typeof open === "boolean") tabPipOpen = open;
+    if (open === null) fence.u = performance.now();
+    tabPipClosedAt = open === false ? sent : -Infinity;
+    pipAsking = false;
+  };
   try { chrome.runtime.sendMessage({ type: "ns-pip" }).then(answer, answer); } catch { answer(); }
 }
 function pipSeen(): boolean {
