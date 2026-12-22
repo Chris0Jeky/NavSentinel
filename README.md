@@ -52,7 +52,7 @@ JavaScript-behaviour instrumentation (`fetch` / XHR / `sendBeacon` wrappers) is 
 
 ## Architecture
 
-Four runtime surfaces, wired from `extension/manifest.json`. The three content scripts run in all frames at `document_start`; the service worker and the extension-origin UI do not:
+Four runtime surfaces, declared in `extension/manifest.json`. Once the person has accepted, the worker registers the three content scripts, which then run in all frames at `document_start`; the built package declares none, so nothing runs on a page before that (#455). The service worker and the extension-origin UI do not run in pages:
 
 ```mermaid
 flowchart TB
@@ -183,7 +183,7 @@ There is no hosted live demo. `demo:showcase` drives a local Playwright session 
 | Unit tests | Vitest `^4` + happy-dom | `vitest.config.ts` |
 | Browser tests | Playwright `^1.49` (Chromium; branded Chrome optional) | `playwright.config.ts` |
 | UI | Extension pages in TypeScript + CSS tokens; no React runtime | `extension/src/popup`, `options`, `evidence`, `onboarding` |
-| Permissions | `storage`, `webNavigation`, `tabs`, host `<all_urls>` | `extension/manifest.json` |
+| Permissions | `storage`, `scripting`, `webNavigation`, `tabs`, host `<all_urls>` | `extension/manifest.json` |
 | License | GNU GPLv3 | `LICENSE` |
 | Runtime Node | engines: `^20.19.0` or `^22.13.0` or `>=24` | `package.json` |
 
@@ -255,7 +255,7 @@ Those are evidence questions, not marketing defaults. CONTRIBUTING’s verified-
 - the MessagePort challenge proves possession/liveness, not a hard authenticated identity boundary;
 - local history, export, deletion, and retention limitations are documented rather than implied away.
 
-The development build starts content scripts at `document_start` before an affirmative activation gate exists. #455 / PM-03 blocks beta until listing disclosure, install consent, and in-product activation are real.
+Nothing runs on a page until the person accepts the in-product disclosure, and withdrawing stops it again. #455 / PM-03 still blocks beta on the store listing's own disclosure and on removing sign-in secrets from recorded addresses.
 
 Read [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and the [threat model](docs/Threat_Model_and_Cases.md) before treating any local build as protection.
 

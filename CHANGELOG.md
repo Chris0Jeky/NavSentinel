@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Heedline asks before it looks at any page.** After installation nothing runs on a page until you press "Turn on protection" on a screen that lists what Heedline handles. The toolbar badge shows a red "!" until then, and the popup shows the question.
+  - If you already use Heedline, you are asked once, and protection is paused until you accept.
+  - "Turn off and withdraw" on the same screen stops it again and keeps your settings and history.
+  - Chrome's new `scripting` permission is used only to start and stop Heedline's own bundled scripts (#455).
+
 ### Fixed
 
 - **Popups that got through on Chrome 159 are held again.** Each trick was measured on a local page in Chrome 159 and has a Gym case (`gym/popup-tricks.html`).

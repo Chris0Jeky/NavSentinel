@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { CONSENT_KEY, CONSENT_VERSION } from "../extension/src/shared/consent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import type { EventLogEntry, SuiteSettings } from "../extension/src/shared/storage";
@@ -61,6 +62,8 @@ describe("popup header shows the real protection state", () => {
     state.log = [];
     sendMessage.mockClear();
     vi.stubGlobal("chrome", {
+      // The popup starts only with consent (#455).
+      storage: { local: { get: async () => ({ [CONSENT_KEY]: { granted: true, version: CONSENT_VERSION, at: 1 } }) } },
       tabs: {
         query: async () => [{ id: 7, url: "https://example.com/page" }],
         sendMessage,
@@ -116,6 +119,26 @@ describe("popup header shows the real protection state", () => {
     await import("../extension/src/popup/popup");
     await vi.waitFor(() => expect(text("protectionStatus")).toBe("protection unknown on this page"), { timeout: 3000 });
     expect(dot()).toBe("status-dot status-dot--unknown");
+  });
+
+  it("says a page that was open at a withdrawal is not covered (#455)", async () => {
+    state.probe = async () => 0;
+    await openPopup();
+    expect(text("protectionStatus")).toBe("not running on this page");
+  });
+
+  it("does not look at the current tab without consent (#455)", async () => {
+    const query = vi.fn(async () => []);
+    const replace = vi.fn();
+    vi.stubGlobal("location", { replace });
+    Object.assign(chrome.tabs, { query });
+    Object.assign(chrome.storage.local, { get: async () => ({}) });
+    vi.resetModules();
+    document.documentElement.innerHTML = readFileSync("extension/src/popup/popup.html", "utf8");
+    await import("../extension/src/popup/popup");
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("../onboarding/onboarding.html?popup"));
+    expect(query).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
   it("reads unknown, with no mode selected, when settings cannot be read", async () => {

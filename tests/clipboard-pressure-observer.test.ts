@@ -18,7 +18,7 @@ import {
 const source = fs.readFileSync("extension/src/content/main_guard.ts", "utf8");
 const file = ts.createSourceFile("main_guard.ts", source, ts.ScriptTarget.Latest, true);
 const functions = new Set(["postToIsolated", "flushPendingOutbound", "openBridge", "patchClipboard"]);
-const variables = new Set(["bridgePort", "bridgeSession", "bridgeOpen", "pendingOutbound"]);
+const variables = new Set(["bridgePort", "bridgeSession", "bridgeOpen", "pendingOutbound", "stopped"]);
 const declarations = file.statements.filter((node) =>
   (ts.isFunctionDeclaration(node) && node.name && functions.has(node.name.text)) ||
   (ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) =>

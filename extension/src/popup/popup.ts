@@ -1,3 +1,4 @@
+import { ifConsented } from "../shared/consent";
 import type { CredMode, EventLogEntry } from "../shared/storage";
 import type { Mode } from "../shared/types";
 import { explainJournalReason } from "../evidence/evidence_reasons";
@@ -483,8 +484,11 @@ chrome.runtime.onMessage.addListener((message: PopupTestMessage, sender, sendRes
 });
 
 versionEl.textContent = chrome.runtime.getManifest().version;
-onSuiteSettingsChange(() => { void refreshUi(); });
-// The page can navigate under an open popup, to one where Heedline does not run.
-chrome.tabs.onUpdated.addListener((_id, change, tab) => { if (change.status && tab.active) void refreshUi(); });
-void refreshUi();
-void import("./pending_decisions");
+// Off until the person accepts (#455): show the question instead of a status.
+void ifConsented(() => {
+  onSuiteSettingsChange(() => { void refreshUi(); });
+  // The page can navigate under an open popup, to one where Heedline does not run.
+  chrome.tabs.onUpdated.addListener((_id, change, tab) => { if (change.status && tab.active) void refreshUi(); });
+  void refreshUi();
+  void import("./pending_decisions");
+});

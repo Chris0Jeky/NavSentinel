@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
+
 // Device-code phishing: a website sends the user to an OAuth device sign-in page. The SW records
 // a pending entry on the committed navigation and delivers it once the tab finishes loading.
 

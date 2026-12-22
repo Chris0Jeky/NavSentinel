@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { answerConsentOnLaunch } from "./scripts/accept-consent.mjs"; // answer the consent question in test browsers (#455)
 
 /**
  * The default E2E lanes (smoke, regression, phase2) on the installed branded
@@ -10,5 +11,6 @@ import { createRequire } from "node:module";
  */
 process.env.NAVSENTINEL_BRANDED_CHROME ??= "1";
 createRequire(import.meta.url)("./tests/branded/branded-chrome-preload.cjs");
+answerConsentOnLaunch();
 
 export { default } from "./playwright.config";

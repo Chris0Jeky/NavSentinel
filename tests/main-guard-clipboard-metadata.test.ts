@@ -17,7 +17,7 @@ const executable = ts.transpileModule(`${classifier}\n${patch.getText(ast)}\npat
 }).outputText;
 
 type Item = { types: string[]; getType(type: string): Promise<{ text(): Promise<string> }> };
-function boot(nativeWrite: () => Promise<void> = () => Promise.resolve()) {
+function boot(nativeWrite: () => Promise<void> = () => Promise.resolve(), stopped = false) {
   const rows: Array<{ type: string; payload: Record<string, unknown> }> = [];
   // Inherited, like the browser's Clipboard.prototype methods the guard wraps (#1166).
   const clipboard = Object.create({
@@ -28,7 +28,7 @@ function boot(nativeWrite: () => Promise<void> = () => Promise.resolve()) {
     nativeClipboardWrite: clipboard.write,
     nativeClipboardWriteText: clipboard.writeText, nativeApply: Reflect.apply,
     softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; },
-    debug: false, nowMs: () => 123,
+    debug: false, stopped, nowMs: () => 123,
     postToIsolated: (type: string, payload: Record<string, unknown>) => rows.push({ type, payload }),
   });
   return { clipboard, rows, snapshot: () => JSON.parse(JSON.stringify(rows)) as unknown };
@@ -40,6 +40,14 @@ const expected = (length: number, command: boolean) => [{
 }];
 
 describe("clipboard successful-write metadata equivalence", () => {
+  it("writes as before but reads and reports nothing once consent is withdrawn (#455)", async () => {
+    let writes = 0, reads = 0;
+    const { clipboard, rows } = boot(() => { writes++; return Promise.resolve(); }, true);
+    await clipboard.writeText("NS_INERT base64");
+    await clipboard.write([{ types: ["text/plain"], getType: async () => ({ text: async () => { reads++; return "x"; } }) }]);
+    await settle();
+    assert.deepEqual([writes, reads, rows.length], [1, 0, 0]);
+  });
   for (const text of ["benign fixture", "NS_INERT base64"]) {
     it(`text and ClipboardItem paths agree for ${text}`, async () => {
       const direct = boot();

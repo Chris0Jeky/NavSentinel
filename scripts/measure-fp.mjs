@@ -27,6 +27,7 @@
  */
 
 import { chromium } from "playwright";
+import "./accept-consent.mjs"; // answer the consent question in the measured browser (#455)
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";

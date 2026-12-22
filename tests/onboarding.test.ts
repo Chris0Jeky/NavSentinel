@@ -21,7 +21,6 @@ describe("onboarding page", () => {
   });
 
   it("describes the interaction-only profile without reputation or superiority claims", () => {
-    expect(html).toMatch(/suspicious\s+interaction context/);
     expect(html).toContain("Suspicious redirect behavior detected");
     expect(html).not.toMatch(/Safe\s+Browsing/i);
     expect(html).not.toMatch(/known[-\s]+bad\s+domains?/i);
@@ -30,11 +29,10 @@ describe("onboarding page", () => {
     expect(html).not.toMatch(/browsers?\s+(?:cannot|can['’]t)\s+see/i);
   });
 
-  it("contains the how-it-works section with three feature cards", () => {
-    expect(html).toContain("Detection layers");
-    expect(html).toContain("Monitors clicks");
-    expect(html).toContain("Analyzes navigation");
-    expect(html).toContain("Protects credentials");
+  it("discloses what is handled, including pasted passwords and kept addresses (#455)", () => {
+    expect(html).toMatch(/A password you paste\s+passes through this check/);
+    expect(html).toMatch(/Full addresses[^<]*kept\s+until you close the browser/);
+    expect(html).toMatch(/page moves and\s+sign-ins that gave no warning/);
   });
 
   it("contains the what-to-expect section with toast mockups", () => {
@@ -98,7 +96,6 @@ describe("onboarding TypeScript module", () => {
 
   it("imports icons from the shared icon system", () => {
     expect(ts).toContain("logoSentinel");
-    expect(ts).toContain("icon");
   });
 });
 
@@ -109,19 +106,11 @@ describe("onboarding accessibility", () => {
     expect(html).toContain('id="logoSlot" aria-hidden="true"');
   });
 
-  it("feature icon containers are hidden from assistive technology", () => {
-    expect(html).toContain('id="iconCursor" aria-hidden="true"');
-    expect(html).toContain('id="iconBolt" aria-hidden="true"');
-    expect(html).toContain('id="iconLock" aria-hidden="true"');
-  });
-
-  it("has proper heading hierarchy (h1 > h2 > h3)", () => {
+  it("has proper heading hierarchy (one h1, then h2)", () => {
     const h1Count = (html.match(/<h1[\s>]/g) ?? []).length;
     const h2Count = (html.match(/<h2[\s>]/g) ?? []).length;
-    const h3Count = (html.match(/<h3[\s>]/g) ?? []).length;
     expect(h1Count).toBe(1);
     expect(h2Count).toBeGreaterThanOrEqual(3);
-    expect(h3Count).toBeGreaterThanOrEqual(3);
   });
 
   it("uses semantic section elements", () => {

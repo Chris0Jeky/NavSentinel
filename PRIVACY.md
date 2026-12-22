@@ -3,14 +3,35 @@
 Heedline is designed to be local-first.
 
 Local handling still counts as user-data handling under current Chrome Web
-Store policy. The current development build starts content scripts at
-`document_start` before an affirmative activation gate exists. #455/PM-03
-blocks beta on two separate boundaries: before installation, the CWS listing
-and Privacy Practices must disclose every category/use and dated evidence or
-CWS support confirmation must establish affirmative install consent; after
-installation and before handling, the extension must remain passive until
-in-product disclosure and explicit activation. Revocation/reset must also be
-available and tested.
+Store policy, so Heedline asks first.
+
+## Before You Say Yes
+
+After installation Heedline runs nothing on any page. A page opens that lists
+what it handles, with one button to turn protection on. Until that button is
+pressed the toolbar badge shows a red "!", no script runs in a page, and
+navigation events the browser delivers are dropped unread. People who used
+Heedline before this question existed are asked once, and protection is paused
+until they accept.
+
+You can withdraw on the same page (Options → Analytics links to it). Heedline
+then stops running on pages you open and forgets its per-tab state. In pages
+that are still open its guards switch off, it stops reading clipboard, pasted
+and dropped text, and it loses access to its own storage (where the browser
+supports that; older versions may not). Its idle code stays there until the page
+is reloaded or closed; a button on the same screen reloads them for you.
+Settings and history are kept until you clear them.
+
+Your yes stays valid when Heedline is updated or reloaded, but Heedline has to
+register its page scripts again then. A page that loads in that short moment is
+not covered until you reload it; the popup says "not running on this page".
+
+The answer itself is stored in `chrome.storage.local` with its date. It is not
+in the export, and importing a file cannot answer for you.
+
+Still open before a beta (#455): the store listing and its Privacy Practices
+must say the same thing before installation, and sign-in codes and tokens must
+be removed from recorded addresses.
 
 Heedline's use of information received through Chrome APIs adheres to the
 Chrome Web Store User Data Policy, including the Limited Use requirements. Data
@@ -119,8 +140,8 @@ These are read-only. They are never updated at runtime and require no network ca
   during a `copy` event to detect pastejacking; it keeps only the same length
   and boolean and drops the text immediately. Ordinary copies, where the page
   does not replace what you selected, are not read at all.
-  The credential content script also reads the text of every trusted paste or
-  drop on a page; while credential protection is not Off it checks the first
+  While credential protection is not Off, the credential content script also
+  reads the text of every trusted paste or drop on a page and checks the first
   4,096 characters for a sign-in authorization code pasted onto the wrong site
   (ConsentFix). The text is never stored or sent; a blocked paste logs the page
   address and a reason code, never the text, and an "allow once" choice keeps the

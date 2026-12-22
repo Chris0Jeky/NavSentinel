@@ -4,7 +4,7 @@ import {
   appendPromptOutcome,
   getCredentialSettings,
   getTrustedDomains,
-  onSuiteSettingsChange,
+  consentWithdrawn, onGuardSettingsChange,
   type CredMode
 } from "../shared/storage";
 import { computeCredentialRisk, getRegistrableDomain, normalizeHost, recalcSeverity } from "../shared/domain";
@@ -63,7 +63,7 @@ void (async () => {
     /* leave undefined; handleSubmit reads settings async until the cache primes */
   }
 })();
-onSuiteSettingsChange((s) => {
+onGuardSettingsChange((s) => {
   cachedCredMode = s.credential.mode;
 });
 
@@ -735,6 +735,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
 }
 
 async function handlePaste(evt: ClipboardEvent): Promise<void> {
+  if (cachedCredMode === "off") return;
   try {
     const cfg = await getCredentialSettings();
     if (cfg.mode === "off" || !cfg.warnOnPaste) return;
@@ -793,7 +794,7 @@ addPersistentListener(window, "submit", (e) => {
 const rememberWhenOn = (e: Event): void => { if (cachedCredMode !== "off") rememberPasswordInput(e); };
 addPersistentListener(window, "focusin", rememberWhenOn);
 addPersistentListener(window, "input", rememberWhenOn);
-new MutationObserver(rememberFlippedPasswords).observe(document, {
+new MutationObserver((records) => { if (!consentWithdrawn()) rememberFlippedPasswords(records); }).observe(document, {
   subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true,
 });
 addPersistentListener(document, "paste", (e) => void handlePaste(e as ClipboardEvent));
@@ -824,10 +825,14 @@ function guardConsentFix(e: Event, text: string): void {
     reasons: ["CONSENTFIX_PASTE_BLOCKED"],
   }).catch(() => {});
 }
-addPersistentListener(window, "paste", (e) =>
-  guardConsentFix(e, (e as ClipboardEvent).clipboardData?.getData("text/plain") ?? ""));
-addPersistentListener(window, "drop", (e) =>
-  guardConsentFix(e, (e as DragEvent).dataTransfer?.getData("text/plain") ?? ""));
+// Off or withdrawn: the text is not even read.
+const mayReadText = (): boolean => cachedCredMode !== "off" && !consentWithdrawn();
+addPersistentListener(window, "paste", (e) => {
+  if (mayReadText()) guardConsentFix(e, (e as ClipboardEvent).clipboardData?.getData("text/plain") ?? "");
+});
+addPersistentListener(window, "drop", (e) => {
+  if (mayReadText()) guardConsentFix(e, (e as DragEvent).dataTransfer?.getData("text/plain") ?? "");
+});
 addPersistentListener(window, "formdata", handleFormData);
 
 // #1170: fetch-based kits never submit a form. Once per page, the first focus of a
