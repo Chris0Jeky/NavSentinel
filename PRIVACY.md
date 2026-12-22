@@ -30,7 +30,8 @@ The answer itself is stored in `chrome.storage.local` with its date. It is not
 in the export, and importing a file cannot answer for you.
 
 Still open before a beta (#455): the store listing and its Privacy Practices
-must say the same thing before installation.
+must say the same thing before installation. The text is drafted in
+`docs/cws-listing/`; it has not been submitted.
 
 Heedline's use of information received through Chrome APIs adheres to the
 Chrome Web Store User Data Policy, including the Limited Use requirements. Data

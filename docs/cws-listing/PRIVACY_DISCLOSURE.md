@@ -1,9 +1,9 @@
-# NavSentinel — Chrome Web Store Privacy Disclosure
+# Heedline — Chrome Web Store Privacy Disclosure
 
 ## Privacy Practices Tab
 
 ### Single Purpose
-NavSentinel is designed to protect users from interaction-level browser attacks
+Heedline is designed to protect users from interaction-level browser attacks
 (DoubleClickjacking, ClickFix overlays, redirect chains, credential phishing)
 by monitoring click context and navigation patterns locally.
 
@@ -113,11 +113,17 @@ withdrawal. `tests/e2e/consent.spec.ts` covers passivity, activation, withdrawal
 and restart in a real browser. OAuth `code`, `access_token` and
 `id_token` values are removed before per-tab addresses are stored
 (`tests/url-secrets.test.ts`); exported event rows already drop the query and
-fragment. **Still open:** boundary 1. #455/PM-03 blocks beta until it is done.
+fragment.
+
+**State of boundary 1 (2026-12-22):** the draft in
+[`STORE_LISTING.md`](STORE_LISTING.md) now lists the same data as the in-product
+page, under "What Heedline handles". **Still open:** the owner submits it and
+keeps dated evidence of what the store's install step shows. #455/PM-03 blocks
+beta until then.
 
 ### Limited Use Declaration
 
-NavSentinel's use of information received through Chrome APIs adheres to the
+Heedline's use of information received through Chrome APIs adheres to the
 Chrome Web Store User Data Policy, including the Limited Use requirements. Data
 is used only to provide or improve the disclosed local security purpose; it is
 not transferred for advertising, credit, data-broker, or unrelated purposes.
