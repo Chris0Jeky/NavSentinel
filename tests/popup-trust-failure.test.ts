@@ -110,7 +110,7 @@ describe("popup trust saves resync from persisted truth on failure", () => {
     state.appended = [];
     state.openOptionsPage.mockReset();
     vi.stubGlobal("chrome", {
-      tabs: { query: async () => [{ url: state.tabUrl }] },
+      tabs: { query: async () => [{ url: state.tabUrl }], onUpdated: { addListener: () => {} } },
       runtime: {
         getManifest: () => ({ version: "test" }),
         onMessage: { addListener: () => {} },

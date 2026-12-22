@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   probe: (async () => false) as () => Promise<unknown>,
   log: [] as EventLogEntry[],
   onSettings: (() => {}) as () => void,
+  settingsGate: null as Promise<void> | null,
+  onTab: (() => {}) as (id: number, change: { status?: string }, tab: { active: boolean }) => void,
 }));
 
 vi.mock("../extension/src/shared/storage", async (original) => {
@@ -22,9 +24,11 @@ vi.mock("../extension/src/shared/storage", async (original) => {
     ...mod,
     getSuiteSettings: async (): Promise<SuiteSettings> => {
       if (state.settingsFail) throw new Error("storage offline");
+      const { nav, cred } = state.modes;
+      await state.settingsGate;
       return mod.normalizeStoredSuiteSettings({
-        nav: { defaultMode: state.modes.nav },
-        credential: { mode: state.modes.cred },
+        nav: { defaultMode: nav },
+        credential: { mode: cred },
       });
     },
     onSuiteSettingsChange: (cb: () => void) => { state.onSettings = cb; },
@@ -52,6 +56,7 @@ describe("popup header shows the real protection state", () => {
   beforeEach(() => {
     state.modes = { nav: "smart", cred: "smart" };
     state.settingsFail = false;
+    state.settingsGate = null;
     state.probe = async () => false; // the loader's reply: no Picture-in-Picture open
     state.log = [];
     sendMessage.mockClear();
@@ -59,6 +64,7 @@ describe("popup header shows the real protection state", () => {
       tabs: {
         query: async () => [{ id: 7, url: "https://example.com/page" }],
         sendMessage,
+        onUpdated: { addListener: (cb: typeof state.onTab) => { state.onTab = cb; } },
       },
       runtime: {
         getManifest: () => ({ version: "test" }),
@@ -88,7 +94,8 @@ describe("popup header shows the real protection state", () => {
     expect(text("protectionStatus")).toBe(expected);
     expect(dot()).toBe(`status-dot status-dot--${tone}`);
     expect(header()).not.toContain("armed");
-    expect(sendMessage).toHaveBeenCalledWith(7, { type: "ns-pip" }, { frameId: 0 });
+    if (tone === "off") expect(sendMessage).not.toHaveBeenCalled();
+    else expect(sendMessage).toHaveBeenCalledWith(7, { type: "ns-pip" }, { frameId: 0 });
   });
 
   it("does not claim protection on a page without the content script", async () => {
@@ -132,6 +139,40 @@ describe("popup header shows the real protection state", () => {
     answerOld(false);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(text("protectionStatus")).toBe("protection off");
+  });
+
+  it("ignores an older refresh whose settings read finishes last", async () => {
+    await openPopup();
+    let release: () => void = () => {};
+    state.settingsGate = new Promise((resolve) => { release = resolve; });
+    state.onSettings();
+    state.settingsGate = null;
+    state.settingsFail = true;
+    state.onSettings();
+    await vi.waitFor(() => expect(text("protectionStatus")).toBe("protection unknown"));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(text("protectionStatus")).toBe("protection unknown");
+  });
+
+  it("follows the active tab to a page where Heedline does not run", async () => {
+    await openPopup();
+    expect(text("protectionStatus")).toBe("protection on");
+    state.probe = async () => { throw new Error(NO_RECEIVER); };
+    state.onTab(8, { status: "complete" }, { active: false });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(text("protectionStatus")).toBe("protection on");
+    state.onTab(7, { status: "complete" }, { active: true });
+    await vi.waitFor(() => expect(text("protectionStatus")).toBe("not running on this page"));
+  });
+
+  it("shows a sentence shared by several findings once", async () => {
+    state.log = [{
+      id: "1", ts: Date.now(), kind: "nav_click_block", site: "example.com", score: 80,
+      reasons: ["CONTENT_FP", "CONTENT_FP", "CONTENT_FP", "CONTENT_FP", "CONTENT_FP", "UNTRUSTED_DOMAIN"],
+    }];
+    await openPopup();
+    await vi.waitFor(() => expect(document.querySelectorAll(".signal-chip")).toHaveLength(2));
   });
 
   it("explains stored reason codes in plain words and never prints a raw code", async () => {

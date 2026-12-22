@@ -116,11 +116,13 @@ async function getActiveTabUrl(): Promise<string> {
 
 let protectionRender = 0;
 
-/** Only the newest render may write: an older page probe can finish last. */
-async function renderProtection(settings: SuiteSettings | null, tabId?: number): Promise<void> {
-  const render = ++protectionRender;
-  const { state, text } = deriveProtectionState(settings, settings && await probePage(tabId));
+/** Only the newest refresh may write: an older settings read or page probe can finish last. */
+async function renderProtection(render: number, settings: SuiteSettings | null, tabId?: number): Promise<void> {
+  let view = deriveProtectionState(settings, null);
+  // Both guards off needs no page answer, so "off" never waits for a hung page.
+  if (settings && view.state !== "off") view = deriveProtectionState(settings, await probePage(tabId));
   if (render !== protectionRender) return;
+  const { state, text } = view;
   protectionEl.textContent = text;
   protectionDot.className = `status-dot status-dot--${state}`;
 }
@@ -204,21 +206,24 @@ function renderSignals(reasons: string[] | undefined): void {
   label.textContent = "signals";
   signalsEl.appendChild(label);
 
-  for (const r of reasons.slice(0, 5)) {
+  // Several codes can share one sentence; show it once.
+  const chips = new Map(reasons.map((r) => [explainJournalReason(r), signalChipClass(r)]));
+  for (const [text, tone] of [...chips].slice(0, 5)) {
     const chip = document.createElement("span");
-    chip.className = `signal-chip ${signalChipClass(r)}`;
-    chip.textContent = explainJournalReason(r);
+    chip.className = `signal-chip ${tone}`;
+    chip.textContent = text;
     signalsEl.appendChild(chip);
   }
 }
 
 async function refreshUi(): Promise<void> {
+  const render = ++protectionRender;
   let settings: SuiteSettings;
   try {
     settings = await getSuiteSettings();
   } catch (err) {
     // Unread settings must not leave the markup's "Smart" selected as if it were real.
-    void renderProtection(null);
+    void renderProtection(render, null);
     document.querySelectorAll(".seg-btn").forEach((btn) => btn.setAttribute("aria-checked", "false"));
     throw err;
   }
@@ -228,25 +233,18 @@ async function refreshUi(): Promise<void> {
   renderCleanupStatus(document.getElementById("cleanupStatus")!, settings.nav);
 
   const tab = await getActiveTab();
-  void renderProtection(settings, tab?.id);
+  void renderProtection(render, settings, tab?.id);
   const url = tab?.url ?? "";
   const trusted = await getTrustedDomains();
   const siteState = derivePopupSiteState(url, trusted);
   siteEl.textContent = siteState.siteLabel;
 
-  if (siteState.isTrusted) {
-    trustStatusEl.textContent = "trusted";
-    trustStatusEl.dataset.state = "trusted";
-    trustDot.className = "status-dot status-dot--trusted";
-  } else if (siteState.registrableDomain) {
-    trustStatusEl.textContent = "observing";
-    trustStatusEl.dataset.state = "";
-    trustDot.className = "status-dot status-dot--observed";
-  } else {
-    trustStatusEl.textContent = "—";
-    trustStatusEl.dataset.state = "";
-    trustDot.className = "status-dot";
-  }
+  const [trustText, trustTone] = siteState.isTrusted
+    ? ["trusted", " status-dot--trusted"]
+    : siteState.registrableDomain ? ["observing", " status-dot--observed"] : ["—", ""];
+  trustStatusEl.textContent = trustText!;
+  trustStatusEl.dataset.state = siteState.isTrusted ? "trusted" : "";
+  trustDot.className = `status-dot${trustTone}`;
 
   trustBtn.disabled = !siteState.canTrust;
   untrustBtn.disabled = !siteState.canUntrust;
@@ -342,7 +340,7 @@ async function setCurrentSiteTrust(trust: boolean): Promise<void> {
       console.warn(`[NavSentinel] event log append failed (${kind}):`, e);
     }
   } catch (e) {
-    console.warn("[NavSentinel] trust save failed:", e);
+    console.warn(`[NavSentinel] ${kind} save failed:`, e);
   }
   await refreshUi();
 }
@@ -355,31 +353,17 @@ function resyncAfterFailedSave(label: string, err: unknown): void {
   void refreshUi().catch((err) => console.warn(err));
 }
 
-/** The mode of the clicked segment, or undefined when it is already selected. */
-function pickedMode(e: Event): string | undefined {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".seg-btn");
-  return btn?.getAttribute("aria-checked") === "true" ? undefined : btn?.dataset.value;
+/** Save the clicked segment's mode, unless it is already selected. */
+function saveModeOnClick(seg: HTMLElement, label: string, save: (mode: never) => Promise<void>): void {
+  seg.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".seg-btn");
+    if (!btn?.dataset.value || btn.getAttribute("aria-checked") === "true") return;
+    save(btn.dataset.value as never).catch((err) => resyncAfterFailedSave(label, err));
+  });
 }
 
-navSeg.addEventListener("click", async (e) => {
-  const mode = pickedMode(e);
-  if (!mode) return;
-  try {
-    await setNavMode(mode as Mode);
-  } catch (err) {
-    resyncAfterFailedSave("nav mode", err);
-  }
-});
-
-credSeg.addEventListener("click", async (e) => {
-  const mode = pickedMode(e);
-  if (!mode) return;
-  try {
-    await setCredMode(mode as CredMode);
-  } catch (err) {
-    resyncAfterFailedSave("cred mode", err);
-  }
-});
+saveModeOnClick(navSeg, "nav mode", setNavMode);
+saveModeOnClick(credSeg, "cred mode", setCredMode);
 
 autoDismiss.addEventListener("change", () => {
   void updateSuiteSettings({ nav: { autoDismissOverlays: autoDismiss.checked } }).catch((err) => {
@@ -500,5 +484,7 @@ chrome.runtime.onMessage.addListener((message: PopupTestMessage, sender, sendRes
 
 versionEl.textContent = chrome.runtime.getManifest().version;
 onSuiteSettingsChange(() => { void refreshUi(); });
+// The page can navigate under an open popup, to one where Heedline does not run.
+chrome.tabs.onUpdated.addListener((_id, change, tab) => { if (change.status && tab.active) void refreshUi(); });
 void refreshUi();
 void import("./pending_decisions");
