@@ -78,7 +78,12 @@ It captures blocked or replayable navigation attempts, clipboard write metadata,
 
 `form.submit()` and `form.requestSubmit()` pass without a prompt in two cases:
 
-- **Off mode, or a subframe submitting to itself.**
+- **Off mode, or a subframe submitting to itself.** "Itself" is judged on the
+  target the browser will use (#688): the submitter's `formtarget`, else the
+  form's `target`, and `<base target>` when that value is missing or empty. A
+  child form aimed at the top page by any of these needs an allowance. An
+  approved prompt replays only while action, target, method and encoding are
+  unchanged.
 - **A redirect allowance.** The isolated world grants it after it allows a
   trusted click (`ns-allow`, 1.5 s, two submissions per click; a child frame may
   only spend it on the action its clicked submit control declares). That grant

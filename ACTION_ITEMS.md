@@ -314,6 +314,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-101 | #1252 meta-refresh credential signal fails closed on overflowing or cut refresh tags (#1241) | merge commit `bcff72dc` (merged 2026-10-30) | OPEN — not run |
 | AI-102 | #1246 and #1255 built pages without indentation, recompressed icons, compact manifest | merge commits `cc1700bc` and `2053f883` (merged 2026-10-30) | OPEN — not run |
 | AI-103 | #1260 loader re-arms its toast input fence and focus recorder after `document.open()` (#1244 item 2) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1260) (candidate until merged) | OPEN — not run |
+| AI-106 | Child-frame forms are judged on the target the browser really uses (#688) | this row's PR merge (candidate until merged) | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -475,6 +476,12 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   then alt-tab away and straight back: Proceed once waits before arming, as on a page that never rewrote itself. Toast
   buttons (Trust, Allow once) still work by mouse and keyboard after such a rewrite. A failure gets a revert PR for
   the merge.
+
+- **AI-106 (#688):** with the Gym served, open
+  `http://localhost:5173/form-submit-child-effective-target.html?mode=own-top`. In DevTools, pick the child frame as
+  the console context and run `__nsRun()`: the top page stays put and "Blocked form submit" appears in the frame.
+  Repeat with `mode=base-top` and `mode=empty-target-base-top`. With `mode=self` the same call loads the landing page
+  inside the frame, with no prompt. A failure gets a revert PR for the merge.
 
 - **AI-97 (#1245):** with the Gym served (`npm run gym:serve`), on `http://localhost:5173/rw-fullscreen-benign.html`
   run the AI-83 DevTools line (a delayed inert command copy, then the shadow-root lure a second later) and click the

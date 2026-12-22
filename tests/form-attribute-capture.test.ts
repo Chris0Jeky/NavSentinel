@@ -63,8 +63,12 @@ describe("form action and method use the captured reader (#1061)", () => {
     return found;
   }
 
-  it("resolveFormAction and isGetForm call readCapturedAttribute and not getAttribute", () => {
+  it("resolveFormAction and isGetForm read through submitAttribute, which uses the captured reader", () => {
     for (const fn of ["resolveFormAction", "isGetForm"]) {
+      expect(callsNamed(fn, "submitAttribute")).toHaveLength(1);
+      expect(callsNamed(fn, "getAttribute")).toHaveLength(0);
+    }
+    for (const fn of ["submitAttribute", "effectiveFormTarget"]) {
       const reads = callsNamed(fn, "readCapturedAttribute");
       expect(reads.length).toBeGreaterThan(0);
       for (const call of reads) {
@@ -72,6 +76,8 @@ describe("form action and method use the captured reader (#1061)", () => {
         expect(reader && ts.isIdentifier(reader) && reader.text === "nativeGetAttribute").toBe(true);
       }
       expect(callsNamed(fn, "getAttribute")).toHaveLength(0);
+    }
+    for (const fn of ["resolveFormAction", "isGetForm", "submitAttribute", "effectiveFormTarget"]) {
       const decl = source.statements.find((node): node is ts.FunctionDeclaration =>
         ts.isFunctionDeclaration(node) && node.name?.text === fn);
       const text = decl!.getText(source);
@@ -90,7 +96,7 @@ describe("form action and method use the captured reader (#1061)", () => {
     expect(bindingStatements).toHaveLength(2);
     const binding = bindingStatements.map((node) => node.getText(source)).join("\n");
     expect(binding).toContain("__navsentinelMainGetAttribute");
-    const functions = ["resolveFormAction", "isGetForm"].map((name) => source.statements.find(
+    const functions = ["submitAttribute", "resolveFormAction", "isGetForm"].map((name) => source.statements.find(
       (node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === name,
     )!.getText(source)).join("\n");
     const context = vm.createContext({ readCapturedAttribute });
