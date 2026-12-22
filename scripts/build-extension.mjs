@@ -13,6 +13,7 @@ import {
   uiGuardLoaderTemplate,
 } from "./content-loader-contract.mjs";
 import { compactKnownOptionsHtml } from "./packaged-html.mjs";
+import { deferPageScripts } from "./page-scripts.mjs";
 import { RELEASE_PROFILE_ENV, resolveReleaseProfile } from "./release-profile.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -167,6 +168,8 @@ const env = { [RELEASE_PROFILE_ENV]: profile.id };
 runNode(viteBin, ["build", "--config", path.join(root, "vite.config.ts")], env);
 const uiGuardRevision = installEarlyUiFence();
 await installSynchronousMainGuard();
+// Last manifest edit: from here on Chrome injects nothing until the worker registers it (#455).
+deferPageScripts(path.join(root, "extension", "dist"));
 runNode(path.join(root, "scripts", "check-content-loader-identity.mjs"));
 compactPackagedHtml();
 runNode(path.join(root, "scripts", "check-mv3-worker-imports.mjs"));

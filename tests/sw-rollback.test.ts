@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_LOG_KEY, type EventLogEntry } from "../extension/src/shared/storage";
 
+vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
+
 type RuntimeMessage = Record<string, unknown>;
 type RuntimeSender = { tab?: { id?: number; url?: string }; frameId?: number };
 type SendResponse = (response?: unknown) => void;

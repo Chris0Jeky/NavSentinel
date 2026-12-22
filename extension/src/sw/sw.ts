@@ -43,6 +43,7 @@ import {
 } from "../content/oauth_monitor";
 import { swState, type TabnabPendingEntry } from "../shared/session_state";
 import { updateTabIcon, updateTabIconWhen, clearTabIcon, setAllTabsGray } from "./icon_manager";
+import { askOnInstall, onceConsented, startConsentGate, whenConsented, whenConsentedMessage } from "./consent_gate";
 import {
   createDefaultPendingDecisionRuntimeBroker,
   type PendingDecisionRuntimeBroker,
@@ -55,15 +56,19 @@ let cachedDefaultMode = "smart";
 // newer onChanged value with the stale value it read at startup. (#362)
 let modeUpdatedByOnChanged = false;
 
+// Before anything else: nothing below may read a page event without consent (#455).
+startConsentGate();
 void loadReputationFilter();
 // RI-06: scrub legacy full/opaque event URLs in the same serialized service-
 // worker write lane used by appends, so an installed user's on-disk corpus is
 // minimized without racing a concurrent event.
-void migrateStoredEventLogUrls().catch((err) => {
-  console.warn("[NavSentinel] event-log URL migration failed; will retry on worker restart:", err);
-});
-void migrateStoredPromptOutcomes().catch((err) => {
-  console.warn("[NavSentinel] prompt-outcome migration failed; will retry on worker restart:", err);
+onceConsented(() => {
+  void migrateStoredEventLogUrls().catch((err) => {
+    console.warn("[NavSentinel] event-log URL migration failed; will retry on worker restart:", err);
+  });
+  void migrateStoredPromptOutcomes().catch((err) => {
+    console.warn("[NavSentinel] prompt-outcome migration failed; will retry on worker restart:", err);
+  });
 });
 // RI-06 (#474): a clear-all behavioural reset records its remaining lanes in
 // storage.local before the first destructive write, so a worker termination or
@@ -645,15 +650,10 @@ function isSameRegistrableNavigation(prevUrl: string | undefined, nextUrl: strin
 }
 
 chrome.runtime.onInstalled.addListener((details) => {
-  chrome.action.setBadgeText({ text: "" }).catch(() => {});
   // cachedDefaultMode is refreshed by the worker-start cachedModeReady above,
   // which also runs on install/update, so no separate read is needed here. (#303)
-
-  if (details.reason === "install") {
-    chrome.tabs.create({
-      url: chrome.runtime.getURL("src/onboarding/onboarding.html"),
-    }).catch(() => {});
-  }
+  // The consent gate owns the global badge and the first-run page (#455).
+  void askOnInstall(details.reason).catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -705,7 +705,7 @@ function runWhenHydrated(run: () => void, keepPortOpen = true): boolean {
   return keepPortOpen;
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") return;
 
   // #1244: is a Picture-in-Picture window open in any frame of the sender's tab?
@@ -1167,9 +1167,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse?.({ ok: true });
     });
   }
-});
+}));
 
-chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+chrome.webNavigation.onBeforeNavigate.addListener(whenConsented((details) => {
   if (details.frameId !== 0) return;
   advancePendingDecisionLifecycleGeneration(details.tabId);
   void loadPendingDecisionRuntime()
@@ -1179,7 +1179,7 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => {
     });
   if (!swState.hydrated) { void hydrateReady.then(() => onBeforeNavigateHandler(details)); return; }
   onBeforeNavigateHandler(details);
-});
+}));
 function onBeforeNavigateHandler(details: chrome.webNavigation.WebNavigationParentedCallbackDetails): void {
   const forward = pendingForwardByTab.get(details.tabId);
   const rollbackReturn = getActiveRollbackReturn(details.tabId);
@@ -1210,7 +1210,7 @@ function onBeforeNavigateHandler(details: chrome.webNavigation.WebNavigationPare
   swState.persistAll();
 }
 
-chrome.webNavigation.onCommitted.addListener((details) => {
+chrome.webNavigation.onCommitted.addListener(whenConsented((details) => {
   if (details.frameId !== 0) return;
   // Gate on swState.hydrated, uniform with every other nav/lifecycle handler
   // (onBeforeNavigate / onErrorOccurred / onCreated / onRemoved / onUpdated). The nav
@@ -1222,7 +1222,7 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   // drop per-tab nav state -> a false rollback. (#327, was #303)
   if (!swState.hydrated) { void hydrateReady.then(() => onCommittedHandler(details)); return; }
   onCommittedHandler(details);
-});
+}));
 function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitionCallbackDetails): void {
   rollbackReturnByTab.delete(details.tabId);
   const now = Date.now();
@@ -1422,11 +1422,11 @@ function allowTargetMatchesCommit(
   }
 }
 
-chrome.webNavigation.onErrorOccurred?.addListener((details) => {
+chrome.webNavigation.onErrorOccurred?.addListener(whenConsented((details) => {
   if (details.frameId !== 0) return;
   if (!swState.hydrated) { void hydrateReady.then(() => onErrorOccurredHandler(details)); return; }
   onErrorOccurredHandler(details);
-});
+}));
 function onErrorOccurredHandler(details: { tabId: number; frameId: number; url?: string }): void {
   const forward = pendingForwardByTab.get(details.tabId);
   const rollbackReturn = getActiveRollbackReturn(details.tabId);
@@ -1449,7 +1449,7 @@ function onErrorOccurredHandler(details: { tabId: number; frameId: number; url?:
 }
 
 // --- DoubleClickjacking: track tab creation with opener ---
-chrome.tabs.onCreated.addListener((tab) => {
+chrome.tabs.onCreated.addListener(whenConsented((tab) => {
   if (typeof tab.id !== "number") return;
   if (typeof tab.openerTabId !== "number") return;
   const tabId = tab.id;
@@ -1465,12 +1465,12 @@ chrome.tabs.onCreated.addListener((tab) => {
     return;
   }
   onCreatedHandler(tabId, openerTabId);
-});
+}));
 // #496: sized HTTP popups can omit tabs.openerTabId. This browser event
 // supplies creation provenance; the existing opener-write handler still
 // requires a report from the registered child before forwarding a signal.
 // Creation grants no navigation authority. Never infer a relationship from URL.
-chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
+chrome.webNavigation.onCreatedNavigationTarget.addListener(whenConsented((details) => {
   const tabId = details.tabId;
   const openerTabId = details.sourceTabId;
   const sourceFrameId = details.sourceFrameId;
@@ -1485,7 +1485,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
     return;
   }
   onCreatedHandler(tabId, openerTabId);
-});
+}));
 function onCreatedHandler(tabId: number, openerTabId: number): void {
   if (!Number.isInteger(tabId) || tabId <= 0) return;
   if (!Number.isInteger(openerTabId) || openerTabId <= 0) return;
@@ -1515,16 +1515,16 @@ function onCreatedHandler(tabId: number, openerTabId: number): void {
 }
 
 // Returning to an opener's window (closing or leaving a popup) does not fire onActivated.
-chrome.windows?.onFocusChanged.addListener((windowId) => {
+chrome.windows?.onFocusChanged.addListener(whenConsented((windowId) => {
   if (windowId < 0) return;
   void hydrateReady.then(() => tabnabPendingByTab.size ? chrome.tabs.query({ active: true, windowId }) : [])
     .then(([tab]) => { if (tab?.id !== undefined) onActivatedHandler(tab.id); }).catch(() => {});
-});
+}));
 
-chrome.tabs.onActivated.addListener(({ tabId }) => {
+chrome.tabs.onActivated.addListener(whenConsented(({ tabId }) => {
   if (!swState.hydrated) { void hydrateReady.then(() => onActivatedHandler(tabId)); return; }
   onActivatedHandler(tabId);
-});
+}));
 function onActivatedHandler(tabId: number): void {
   const pending = tabnabPendingByTab.get(tabId);
   if (!pending) return;
@@ -1551,7 +1551,7 @@ function onActivatedHandler(tabId: number): void {
   }).catch(() => {});
 }
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+chrome.tabs.onRemoved.addListener(whenConsented((tabId) => {
   advancePendingDecisionLifecycleGeneration(tabId);
   void loadPendingDecisionRuntime()
     .then((runtime) => runtime.removeForTabLifecycle(tabId))
@@ -1560,7 +1560,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     });
   if (!swState.hydrated) { void hydrateReady.then(() => onRemovedHandler(tabId)); return; }
   onRemovedHandler(tabId);
-});
+}));
 function onRemovedHandler(tabId: number): void {
   // swState.deleteTab (below) deletes this tab's pending rollback/forward entries; an
   // in-flight send's callback then finds the slot gone and (error: leaves it; success:
@@ -1593,14 +1593,14 @@ function onRemovedHandler(tabId: number): void {
   swState.deleteTab(tabId);
 }
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener(whenConsented((tabId, changeInfo, tab) => {
   // Gate the session-backed reads (pendingRollback/pendingForward/readyTabs) on
   // hydration like the nav/lifecycle handlers (#266). A cold worker can fire
   // onUpdated before _doHydrate resolves; reading the still-empty maps would
   // drop a legitimate pending rollback/forward offer (same FN class as #228.1).
   if (!swState.hydrated) { void hydrateReady.then(() => onUpdatedHandler(tabId, changeInfo, tab)); return; }
   onUpdatedHandler(tabId, changeInfo, tab);
-});
+}));
 function onUpdatedHandler(
   tabId: number,
   changeInfo: chrome.tabs.TabChangeInfo,

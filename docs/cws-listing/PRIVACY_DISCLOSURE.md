@@ -12,6 +12,7 @@ by monitoring click context and navigation patterns locally.
 | Permission | Justification |
 |-----------|---------------|
 | `storage` | Stores settings, allow/trust lists, event and prompt-outcome history, adaptive/domain/category behavior profiles, smart-default cooldowns, and ephemeral security state. Nothing is transmitted. |
+| `scripting` | Registers the bundled content scripts only after the person accepts the in-product disclosure, and removes them when they withdraw. It never injects code from anywhere else. |
 | `webNavigation` | Monitors navigation commits to detect redirect chains, rollback suspicious navigations, and correlate gesture tokens with navigation events. |
 | `tabs` | Tracks tab creation/closure for DoubleClickjacking detection (child window monitoring) and rollback affordances. |
 | `<all_urls>` (`host_permissions` and `content_scripts.matches`) | Content scripts must run on all pages to detect click deception, credential risks, and overlay attacks. Interaction data is processed locally and configured security history may be stored locally; nothing is transmitted. |

@@ -482,6 +482,14 @@ export class SessionStateManager {
     }
   }
 
+  /** Drop every tab's state, in memory and in session storage (consent withdrawn, #455). */
+  forgetAll(): void {
+    for (const value of Object.values(this)) {
+      if (value instanceof Map || value instanceof Set) value.clear();
+    }
+    this.persistAll();
+  }
+
   private _restoreSet(set: Set<number>, raw: unknown): void {
     const restored = arrayToSet(raw);
     for (const v of restored) {

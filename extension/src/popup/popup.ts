@@ -1,3 +1,4 @@
+import { askIfPaused } from "../shared/consent";
 import type { CredMode, EventLogEntry } from "../shared/storage";
 import type { Mode } from "../shared/types";
 import { explainJournalReason } from "../evidence/evidence_reasons";
@@ -488,3 +489,5 @@ onSuiteSettingsChange(() => { void refreshUi(); });
 chrome.tabs.onUpdated.addListener((_id, change, tab) => { if (change.status && tab.active) void refreshUi(); });
 void refreshUi();
 void import("./pending_decisions");
+// Off until the person accepts (#455): show the question instead of a status.
+void askIfPaused();

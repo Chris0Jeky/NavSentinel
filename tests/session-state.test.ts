@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionStateManager } from "../extension/src/shared/session_state";
 
+vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
+
 // ---------------------------------------------------------------------------
 // Minimal chrome.storage.session mock
 // ---------------------------------------------------------------------------

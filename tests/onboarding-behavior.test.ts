@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { CONSENT_KEY } from "../extension/src/shared/consent";
 
 /**
  * Behavioral suite for the real onboarding module (#wave2-slice2-B5). The
@@ -14,6 +15,10 @@ describe("onboarding behavior (real module)", () => {
   let removeTab: ReturnType<typeof vi.fn>;
   let openOptionsPage: ReturnType<typeof vi.fn>;
   let closeWindow: ReturnType<typeof vi.fn>;
+  let record: { granted: boolean } | undefined;
+  let reply: () => Promise<unknown>;
+  const byId = (id: string) => document.getElementById(id) as HTMLButtonElement;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   beforeEach(async () => {
     vi.resetModules();
@@ -30,9 +35,18 @@ describe("onboarding behavior (real module)", () => {
       writable: true,
       value: closeWindow,
     });
+    record = undefined;
+    reply = async () => ({ on: record?.granted === true });
     vi.stubGlobal("chrome", {
       tabs: { getCurrent, remove: removeTab },
-      runtime: { openOptionsPage },
+      runtime: { openOptionsPage, sendMessage: vi.fn(() => reply()) },
+      storage: {
+        local: {
+          get: async () => ({ [CONSENT_KEY]: record }),
+          set: async (items: Record<string, typeof record>) => { record = items[CONSENT_KEY]; },
+        },
+        onChanged: { addListener: () => {} },
+      },
     });
     await import("../extension/src/onboarding/onboarding");
     await Promise.resolve();
@@ -85,5 +99,34 @@ describe("onboarding behavior (real module)", () => {
     link.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     expect(openOptionsPage).toHaveBeenCalledOnce();
+  });
+
+  it("records nothing until the button is pressed, then shows the way back out", async () => {
+    await settle();
+    expect(record).toBeUndefined();
+    expect(byId("consentAccept").hidden).toBe(false);
+    expect(byId("consentWithdraw").hidden).toBe(true);
+    byId("consentAccept").click();
+    await settle();
+    expect(record).toMatchObject({ granted: true });
+    expect(byId("consentAccept").hidden).toBe(true);
+    expect(byId("consentTitle").textContent).toBe("Heedline is on");
+    byId("consentWithdraw").click();
+    await settle();
+    expect(record).toMatchObject({ granted: false });
+    expect(byId("consentKicker").textContent).toBe("Protection is off");
+  });
+
+  it.each([
+    ["says no", async () => ({ on: false })],
+    ["does not answer", async () => { throw new Error("no receiver"); }],
+  ])("does not claim protection, or keep the yes, when the worker %s", async (_label, answer) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    reply = answer;
+    byId("consentAccept").click();
+    await settle();
+    expect(record).toMatchObject({ granted: false });
+    expect(byId("consentAccept").hidden).toBe(false);
+    expect(byId("consentNote").textContent).toContain("could not be turned on");
   });
 });

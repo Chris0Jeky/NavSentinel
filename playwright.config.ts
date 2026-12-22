@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 import { resolveE2eTopology } from "./tests/e2e/playwright-topology";
+import "./scripts/accept-consent.mjs"; // answer the consent question in test browsers (#455)
 
 // Serial by default; `NAVSENTINEL_E2E_WORKERS=<n>` opts back into parallel
 // locally. CI is always serial, exactly as before (#460).

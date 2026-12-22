@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {chromium} from 'playwright';
+import "../accept-consent.mjs"; // answer the consent question in the measured browser (#455)
 
 const output=path.resolve('artifacts/vision-lab');
 fs.mkdirSync(output,{recursive:true});

@@ -28,6 +28,36 @@
         </div>
       </section>
 
+      <!-- Consent (#455): nothing runs on a page until the button here is pressed. -->
+      <section class="section consent" id="consent" aria-labelledby="consentTitle">
+        <div class="section-kicker ns-uc" id="consentKicker">Protection is off</div>
+        <h2 class="section-title" id="consentTitle">Turn on Heedline?</h2>
+        <p class="section-copy">
+          To warn you about tricks, Heedline has to look at the pages you visit. It has not
+          looked at anything yet. If you turn it on, it handles the following on this computer:
+        </p>
+        <ul class="consent-list">
+          <li><strong>Sites and addresses you visit</strong>, including redirects and sign-in
+            hand-offs, to spot pages that send you somewhere unexpected.</li>
+          <li><strong>What is on the page</strong>: text, buttons and layout, and text you copy
+            or that a page puts on your clipboard, to spot fake buttons and commands. It checks this
+            and does not keep it.</li>
+          <li><strong>Sign-in forms</strong>: that a password box exists and where the form goes.
+            Never the password or anything else you type.</li>
+          <li><strong>Your clicks and answers</strong>: when a warning appeared, why, and what you
+            chose.</li>
+          <li><strong>Your settings, trusted sites and history</strong> of the points above, kept in
+            this browser so later warnings are better. You can clear the history in Options.</li>
+        </ul>
+        <p class="section-copy">
+          Nothing is sent anywhere: no account, no tracking, no ads. You can turn this off again
+          here at any time.
+        </p>
+        <p class="consent-note" id="consentNote" role="status"></p>
+        <button id="consentAccept" class="btn-cta">Turn on protection</button>
+        <button id="consentWithdraw" class="btn-cta btn-cta--quiet" hidden>Turn off and withdraw</button>
+      </section>
+
       <!-- How it works -->
       <section class="section">
         <div class="section-kicker ns-uc">Detection layers</div>
@@ -145,8 +175,8 @@
       <!-- CTA -->
       <section class="section cta">
         <p class="cta-copy">
-          Heedline is active and protecting your browsing. Nothing to configure —
-          it works out of the box.
+          Once protection is on there is nothing to configure. Reload pages that were
+          already open so they are covered too.
         </p>
         <button id="getStarted" class="btn-cta">Get started</button>
       </section>

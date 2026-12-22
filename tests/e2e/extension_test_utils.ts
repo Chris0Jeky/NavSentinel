@@ -7,6 +7,7 @@ import {
   assertContentAddressedLoader,
   assertUiGuardRevision,
 } from "../../scripts/content-loader-contract.mjs";
+import { pageScriptFile } from "../../scripts/page-scripts.mjs";
 
 type GymServerHandle = { baseUrl: string; close: () => Promise<void> };
 const SAFE_GYM_PORT_START = 46000;
@@ -19,13 +20,7 @@ export function readBuiltUiGuardRevision(): string {
   const dist = process.env.EXTENSION_PATH
     ? path.resolve(process.env.EXTENSION_PATH)
     : path.resolve(process.cwd(), "extension", "dist");
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(dist, "manifest.json"), "utf8"),
-  ) as { content_scripts?: Array<{ world?: string; js?: string[] }> };
-  const captureScript = manifest.content_scripts
-    ?.find((entry) => entry.world === "ISOLATED" && /capture_isolated/.test(entry.js?.[0] ?? ""))
-    ?.js?.[0];
-  if (!captureScript) throw new Error("Built isolated-world capture content-script loader is missing");
+  const captureScript = pageScriptFile(dist, "capture_isolated");
   const loader = fs.readFileSync(path.join(dist, captureScript), "utf8");
   assertContentAddressedLoader(captureScript, loader);
   builtUiGuardRevision = assertUiGuardRevision(loader);

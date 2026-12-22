@@ -149,6 +149,14 @@ export default defineConfig({
               priority: 20
             },
             {
+              // The worker's consent gate (#455). The bundler puts the tab state and badge
+              // code it uses here too; check-perf-budget caps this file on its own.
+              name: "consent_gate",
+              test: /[\\/]src[\\/]sw[\\/]consent_gate\.ts$/,
+              entriesAware: false,
+              priority: 10
+            },
+            {
               name: "pending-decision-runtime",
               test: /[\\/]src[\\/](?:shared[\\/]pending_decision|sw[\\/]pending_decision_(?:handlers|store))\.ts$/,
               entriesAware: true,

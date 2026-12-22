@@ -1,5 +1,6 @@
 import type { Mode } from "./types";
 import { ALLOWLIST_KEY, applyAllowlistMutationDirect, getAllowlist, normalizeAllowlist, type Allowlist, type AllowlistMutationMessage } from "./allowlist";
+import { CONSENT_KEY, isConsentGranted, readConsent } from "./consent";
 import { getRegistrableDomain, hostForUrl, isIPAddress, normalizeHost, safeUrlParse } from "./domain";
 import {
   ADAPTIVE_SCORES_KEY,
@@ -571,8 +572,33 @@ export async function getNavSettings(): Promise<NavSettings> {
   return s.nav;
 }
 
+/**
+ * For the page guards only. Withdrawn consent (#455) reaches them as "everything
+ * off", and nothing turns that page's guards on again until it is reloaded.
+ */
+export function onGuardSettingsChange(cb: (s: SuiteSettings) => void): void {
+  let withdrawn = false;
+  const check = (raw: unknown): void => {
+    if (withdrawn || isConsentGranted(raw)) return;
+    withdrawn = true;
+    cb(mergeSuiteSettings(structuredClone(DEFAULT_SUITE_SETTINGS), {
+      nav: { defaultMode: "off", debug: false, autoDismissOverlays: false },
+      credential: { mode: "off", warnOnPaste: false },
+    }));
+  };
+  onSuiteSettingsChange((s) => { if (!withdrawn) cb(s); });
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === "local" && changes[CONSENT_KEY]) check(changes[CONSENT_KEY]!.newValue);
+  });
+  // A page that was loading or in the back/forward cache missed that event. By
+  // now it may read the answer, or be refused storage altogether.
+  globalThis.addEventListener?.("pageshow", () => {
+    readConsent().then(check, (err) => { if (/not allowed/i.test(String(err))) check(undefined); });
+  });
+}
+
 export function onNavSettingsChange(cb: (s: NavSettings) => void): void {
-  onSuiteSettingsChange((s) => cb(s.nav));
+  onGuardSettingsChange((s) => cb(s.nav));
 }
 
 export async function getCredentialSettings(): Promise<CredentialSettings> {

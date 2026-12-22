@@ -4,7 +4,7 @@ import {
   appendPromptOutcome,
   getCredentialSettings,
   getTrustedDomains,
-  onSuiteSettingsChange,
+  onGuardSettingsChange,
   type CredMode
 } from "../shared/storage";
 import { computeCredentialRisk, getRegistrableDomain, normalizeHost, recalcSeverity } from "../shared/domain";
@@ -63,7 +63,7 @@ void (async () => {
     /* leave undefined; handleSubmit reads settings async until the cache primes */
   }
 })();
-onSuiteSettingsChange((s) => {
+onGuardSettingsChange((s) => {
   cachedCredMode = s.credential.mode;
 });
 
@@ -735,6 +735,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
 }
 
 async function handlePaste(evt: ClipboardEvent): Promise<void> {
+  if (cachedCredMode === "off") return;
   try {
     const cfg = await getCredentialSettings();
     if (cfg.mode === "off" || !cfg.warnOnPaste) return;
