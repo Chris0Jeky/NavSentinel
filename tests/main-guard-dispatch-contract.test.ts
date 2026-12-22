@@ -164,6 +164,53 @@ describe("native navigation dispatch through real main_guard", () => {
     });
   });
 
+  describe("a child self-submit the page retargets after the check (#898)", () => {
+    // Stands in for Chrome: `submit` listeners run, then `formdata`, then a disconnected form is not sent.
+    let sent: string[] = [];
+    let onSubmit: (element: HTMLFormElement) => void = () => {};
+    async function run(before: string | null): Promise<{ element: HTMLFormElement; next: Element; blocked: number }> {
+      const element = form();
+      if (before !== null) element.setAttribute("target", before);
+      const next = document.createElement("p");
+      document.body.append(next);
+      sent = [];
+      requestSubmit.mockImplementationOnce(function (this: HTMLFormElement) {
+        onSubmit(this);
+        const target = this.getAttribute("target") ?? "";
+        // happy-dom hands only composed events to window; Chrome hands it this one too.
+        this.dispatchEvent(new Event("formdata", { bubbles: true, composed: true }));
+        if (this.isConnected) sent.push(target);
+      });
+      const start = messages.length;
+      const top = vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+      try {
+        // happy-dom's form proxy would hand the method a different `this`.
+        HTMLFormElement.prototype.requestSubmit.call(element);
+      } finally {
+        top.mockRestore();
+      }
+      await send("ns-config", { mode: "smart" });
+      return { element, next, blocked: messages.slice(start).filter((message) => message.type === "ns-nav-blocked").length };
+    }
+
+    it("drops it, asks, and puts the form back where it was", async () => {
+      onSubmit = (element) => { element.setAttribute("target", "_top"); };
+      const { element, next, blocked } = await run(null);
+      expect(sent).toEqual([]);
+      expect(blocked).toBe(1);
+      expect(element.nextElementSibling).toBe(next);
+      expect(element.getAttribute("target")).toBe("_top");
+    });
+
+    it.each([null, "", "_SELF"])("sends an untouched one with an explicit _self, then restores target=%s", async (before) => {
+      onSubmit = () => {};
+      const { element, blocked } = await run(before);
+      expect(sent).toEqual(["_self"]);
+      expect(blocked).toBe(0);
+      expect(element.getAttribute("target")).toBe(before);
+    });
+  });
+
   it("treats an empty form target with base target=_blank as a popup (#688)", async () => {
     const element = form();
     element.setAttribute("target", "");

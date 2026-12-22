@@ -620,6 +620,7 @@ const nativeClickModifiers = [
 ];
 const nativeClick = HTMLElement.prototype.click;
 const nativeNodeType = capturedGetter<number>(nodePrototype, "nodeType", () => 0);
+const nativeNextSibling = capturedGetter<Node | null>(nodePrototype, "nextSibling", () => null);
 const nativeParentNode = capturedGetter<Node | null>(nodePrototype, "parentNode", () => null);
 const nativeLocalName = capturedGetter<string>(Element.prototype, "localName", () => "");
 const nativeAssignedSlot = capturedGetter<Node | null>(Element.prototype, "assignedSlot", () => null);
@@ -661,6 +662,10 @@ const nativeAttachShadow = elementPrototype.attachShadow;
 const nativeAppendChild = nodePrototype.appendChild;
 const nativeRemoveChild = nodePrototype.removeChild;
 const nativeSetAttribute = elementPrototype.setAttribute;
+const nativeRemoveAttribute = elementPrototype.removeAttribute;
+const nativeInsertBefore = nodePrototype.insertBefore;
+const nativeGetRootNode = nodePrototype.getRootNode;
+const nativeStopImmediate = eventPrototype.stopImmediatePropagation;
 const nativeAddEventListener = EventTarget.prototype.addEventListener;
 const nativeFormDataEventDataGetter =
   typeof FormDataEvent === "undefined"
@@ -1298,6 +1303,85 @@ function formOpensWindow(form: HTMLFormElement, target: string | null): boolean 
   return target === null || (opensWindow(target) && resolveDirectChildFormTarget(form, target) === null);
 }
 
+interface FrameSubmit { form: HTMLFormElement; submitter: HTMLElement | null | undefined; parent?: Node; next?: Node | null }
+let frameSubmit: FrameSubmit | null = null;
+
+/**
+ * Runs before any page `formdata` listener and after every `submit` listener,
+ * when Chrome has already copied the target. A submission that no longer aims
+ * at this frame is dropped by detaching its form: Chrome does not submit a
+ * disconnected form, and `formdata` itself cannot be cancelled (#898).
+ */
+function dropRetargetedSubmit(event: Event): void {
+  const held = frameSubmit;
+  if (!held || (nativeApply(nativeComposedPath, event, []) as EventTarget[])[0] !== held.form) return;
+  if (submitAttribute(held.form, held.submitter, "target") === "_self") return;
+  nativeApply(nativeStopImmediate, event, []);
+  // A custom element inside the form can put it back while it is being removed.
+  for (let parent; (parent = nativeApply(nativeParentNode, held.form, []) as Node | null);) {
+    if (!held.parent) {
+      held.parent = parent;
+      held.next = nativeApply(nativeNextSibling, held.form, []) as Node | null;
+    }
+    nativeApply(nativeRemoveChild, parent, [held.form]);
+  }
+}
+
+/**
+ * Submit with an explicit `_self` target for the length of the call, so a late
+ * `<base target>` or window rename cannot move it. False when the page
+ * retargeted it from a `submit` listener and it was dropped.
+ */
+function submitWithinFrame(form: HTMLFormElement, submitter: HTMLElement | null | undefined, invoke: () => void): boolean {
+  const holder = submitter && readCapturedAttribute(submitter, "formtarget", nativeGetAttribute) !== null ? submitter : form;
+  const name = holder === form ? "target" : "formtarget";
+  const before = readCapturedAttribute(holder, name, nativeGetAttribute);
+  const outer = frameSubmit;
+  const held: FrameSubmit = frameSubmit = { form, submitter };
+  // Adding it again keeps its place; document.open() may have removed it.
+  natives.on(window, "formdata", dropRetargetedSubmit, true);
+  nativeApply(nativeSetAttribute, holder, [name, "_self"]);
+  try {
+    invoke();
+  } finally {
+    frameSubmit = outer;
+    if (readCapturedAttribute(holder, name, nativeGetAttribute) === "_self") {
+      if (typeof before === "string") nativeApply(nativeSetAttribute, holder, [name, before]);
+      else nativeApply(nativeRemoveAttribute, holder, [name]);
+    }
+    if (held.parent && !nativeApply(nativeParentNode, form, [])) {
+      const next = held.next && nativeApply(nativeParentNode, held.next, []) === held.parent ? held.next : null;
+      nativeApply(nativeInsertBefore, held.parent, [form, next]);
+    }
+  }
+  return !held.parent;
+}
+
+function invokeFormSubmit(form: HTMLFormElement, request: boolean, submitter?: HTMLElement | null): void {
+  // Preserve native receiver, argument count and exception behavior.
+  if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
+  else nativeApply(nativeFormSubmit, form, []);
+}
+
+/** Prompt for this submission; approval sends it only while its intent is unchanged. */
+function holdFormSubmit(form: HTMLFormElement, request: boolean, submitter: HTMLElement | null | undefined, actionUrl: string | undefined): void {
+  const target = effectiveFormTarget(form, submitter);
+  const method = submitAttribute(form, submitter, "method");
+  const enctype = submitAttribute(form, submitter, "enctype");
+  registerBlockedAction({
+    kind: request ? "form_request_submit" : "form_submit",
+    ...(actionUrl !== undefined ? { url: actionUrl } : {}),
+    action: () => {
+      // The form and optional submitter remain live while approval waits (#890, #688).
+      if (resolveFormAction(form, submitter) !== actionUrl ||
+          effectiveFormTarget(form, submitter) !== target ||
+          submitAttribute(form, submitter, "method") !== method ||
+          submitAttribute(form, submitter, "enctype") !== enctype) return;
+      invokeFormSubmit(form, request, submitter);
+    },
+  });
+}
+
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
 function dispatchFormSubmit(
   form: HTMLFormElement,
@@ -1307,17 +1391,10 @@ function dispatchFormSubmit(
   const kind = request ? "form_request_submit" : "form_submit";
   const actionUrl = resolveFormAction(form, submitter);
   const target = effectiveFormTarget(form, submitter);
-  const method = submitAttribute(form, submitter, "method");
-  const enctype = submitAttribute(form, submitter, "enctype");
-  const invokeNative = (): void => {
-    // Preserve native receiver, argument count and exception behavior.
-    if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
-    else nativeApply(nativeFormSubmit, form, []);
-  };
-  const allow = (notifyTab = true): void => {
+  const allow = (): void => {
     postAllowed(kind, actionUrl);
-    if (notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
-    invokeNative();
+    notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
+    invokeFormSubmit(form, request, submitter);
   };
   const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
   if (isOff() && !opensPopup) {
@@ -1335,33 +1412,32 @@ function dispatchFormSubmit(
     postAllowed(kind, childReplay.actionUrl);
     return;
   }
-  const childSelf = isSubframe() && target !== null && isFormSelfTarget(target);
+  // A shadow tree keeps `formdata` from the check below, so requestSubmit there asks.
+  const childSelf = isSubframe() && target !== null && isFormSelfTarget(target) &&
+    (!request || nativeApply(nativeGetRootNode, form, []) === document);
+  if (childSelf && childReplay.status === "not-child") {
+    // A child self-submit authorizes only that child, never a later top-tab navigation.
+    postAllowed(kind, actionUrl);
+    if (!submitWithinFrame(form, submitter, () => invokeFormSubmit(form, request, submitter))) {
+      holdFormSubmit(form, request, submitter, resolveFormAction(form, submitter));
+    }
+    return;
+  }
   // A click anywhere may resubmit a page's own form, but a form that opens a
   // window is a popup: it needs a click on a control, like window.open().
   if (childReplay.status === "not-child" &&
       (!opensPopup || controlMayOpen(actionUrl)) &&
-      (childSelf || consumeRedirectAllowance(actionUrl) !== "none")) {
-    // A child self-submit authorizes only that child, never a later top-tab navigation.
-    allow(!childSelf);
+      consumeRedirectAllowance(actionUrl) !== "none") {
+    allow();
     return;
   }
 
-  const blockedActionUrl = childReplay.status === "blocked" ? childReplay.actionUrl : actionUrl;
-  registerBlockedAction({
-    kind,
-    ...(blockedActionUrl !== undefined ? { url: blockedActionUrl } : {}),
-    action: () => {
-      // The form and optional submitter remain live while approval waits (#890, #688).
-      if (resolveFormAction(form, submitter) !== blockedActionUrl ||
-          effectiveFormTarget(form, submitter) !== target ||
-          submitAttribute(form, submitter, "method") !== method ||
-          submitAttribute(form, submitter, "enctype") !== enctype) return;
-      invokeNative();
-    },
-  });
+  holdFormSubmit(form, request, submitter, childReplay.status === "blocked" ? childReplay.actionUrl : actionUrl);
 }
 
 function patchForms(): void {
+  // Before any page listener, so none can hide a retargeted submission from it.
+  natives.on(window, "formdata", dropRetargetedSubmit, true);
   const patchedFormSubmit = function (this: HTMLFormElement): void {
     dispatchFormSubmit(this, false);
   };

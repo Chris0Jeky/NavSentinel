@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Child-form effective target (#688)</title>
+  <title>Child-form effective target (#688, #898)</title>
 </head>
 <body>
   <p>Without <code>mode</code> this page embeds itself. The embedded copy submits a
@@ -30,25 +30,54 @@
         "svg-decoy": { decoy: "_self", base: "_top", legacy: true },
         "self": {},
         "own-self-over-top": { own: "_self", target: "_top", base: "_top" },
+        // late: what the page changes inside that event, after the guard's check (#898).
+        "late-form": { late: ["submit", () => { form.target = "_top"; }] },
+        "late-own": { late: ["submit", () => button.setAttribute("formtarget", "_top")] },
+        "late-hidden": { late: ["submit", () => { form.target = "_top"; }], cover: true },
+        "late-reattach": { late: ["submit", () => { form.target = "_top"; }], reattach: true },
+        "late-base": { late: ["formdata", () => addBase("_top")] },
+        "late-base-legacy": { late: ["formdata", () => addBase("_top")], legacy: true },
+        "late-shadow": { late: ["submit", () => { form.target = "_top"; }], shadow: true },
+        "late-harmless": { late: ["submit", () => { form.elements.note.value = "set late"; }] },
       };
-      const { own, target, base, decoy, legacy } = cases[mode];
+      const { own, target, base, decoy, legacy, late, cover, reattach, shadow } = cases[mode];
+      const addBase = (value) => {
+        const element = document.createElement("base");
+        element.setAttribute("target", value);
+        document.head.append(element);
+      };
       if (decoy !== undefined) {
         const svgBase = document.createElementNS("http://www.w3.org/2000/svg", "base");
         svgBase.setAttribute("target", decoy);
         document.head.append(svgBase);
       }
-      if (base !== undefined) {
-        const element = document.createElement("base");
-        element.setAttribute("target", base);
-        document.head.append(element);
-      }
+      if (base !== undefined) addBase(base);
       const form = document.createElement("form");
       form.action = "form-submit-landing.html";
       if (target !== undefined) form.setAttribute("target", target);
       const button = document.createElement("button");
       if (own !== undefined) button.setAttribute("formtarget", own);
-      form.append(button);
-      document.body.append(form);
+      const note = document.createElement("input");
+      note.name = "note";
+      form.append(note, button);
+      if (reattach) {
+        // Page code that runs while the form is being removed, and puts it back.
+        let left = 3;
+        customElements.define("put-back", class extends HTMLElement {
+          disconnectedCallback() { if (left-- > 0) document.body.append(form); }
+        });
+        form.append(document.createElement("put-back"));
+      }
+      if (shadow) {
+        const host = document.createElement("div");
+        document.body.append(host);
+        host.attachShadow({ mode: "open" }).append(form);
+      } else {
+        document.body.append(form);
+      }
+      if (late) form.addEventListener(late[0], late[1]);
+      // Hide the change again before any listener on the form itself could see it.
+      if (cover) document.addEventListener("formdata", () => { form.target = "_self"; }, true);
       window.__nsRun = () => (legacy ? form.submit() : form.requestSubmit(button));
     })();
   </script>

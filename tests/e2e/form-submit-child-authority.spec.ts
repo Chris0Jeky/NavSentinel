@@ -207,14 +207,9 @@ async function runEffectiveTargetCase(child: Frame): Promise<void> {
   });
 }
 
-test("a child form cannot reach the top page through its submitter or base target (#688) @regression", async () => {
-  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
-
+async function expectEffectiveTargets(held: string[], passed: string[]): Promise<void> {
   await withExtension(async (context, baseUrl) => {
-    for (const mode of [
-      "own-top", "own-top-over-self", "base-top", "base-top-legacy",
-      "empty-target-base-top", "empty-own-base-top", "svg-decoy",
-    ]) {
+    for (const mode of held) {
       await test.step(mode, async () => {
         const { page, child } = await openEffectiveTargetCase(context, baseUrl, mode);
         await runEffectiveTargetCase(child);
@@ -224,7 +219,7 @@ test("a child form cannot reach the top page through its submitter or base targe
         await page.close();
       });
     }
-    for (const mode of ["self", "own-self-over-top"]) {
+    for (const mode of passed) {
       await test.step(mode, async () => {
         const { page, child } = await openEffectiveTargetCase(context, baseUrl, mode);
         await runEffectiveTargetCase(child);
@@ -234,4 +229,21 @@ test("a child form cannot reach the top page through its submitter or base targe
       });
     }
   });
+}
+
+test("a child form cannot reach the top page through its submitter or base target (#688) @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await expectEffectiveTargets(
+    ["own-top", "own-top-over-self", "base-top", "base-top-legacy",
+      "empty-target-base-top", "empty-own-base-top", "svg-decoy"],
+    ["self", "own-self-over-top"],
+  );
+});
+
+test("a child form cannot be pointed at the top page after the check (#898) @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await expectEffectiveTargets(
+    ["late-form", "late-own", "late-hidden", "late-reattach", "late-shadow"],
+    ["late-harmless", "late-base", "late-base-legacy"],
+  );
 });
