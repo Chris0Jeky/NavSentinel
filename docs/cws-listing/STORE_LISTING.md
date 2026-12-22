@@ -38,8 +38,10 @@ describes the same data. From then on it handles:
 - **A history** of warnings and what you chose, and of page moves and sign-ins
   that gave no warning. It keeps the time, the site you were on, the site you were
   heading to, the address without the part after "?", a risk score with its
-  reasons, and the type, size, position and style of what you clicked. It stays
-  after you close the browser, until you clear it or newer entries replace it.
+  reasons, your window size, whether you used the mouse or keyboard, and details
+  of what you clicked and anything under it: type, size, style and label length,
+  not the words. It stays after you close the browser, until you clear it or newer
+  entries replace it.
 - **For each site**: visit counts, the last visit, risk scores and reasons. Also
   counts per kind of site, your trusted sites and your settings, so later
   warnings fit you.
@@ -74,8 +76,8 @@ Page moves and sign-ins each have their own setting.
 - **Smart** (default): warns, blocks or undoes when the signs are strong enough.
 - **Strict**: acts on weaker signs, so it interrupts you more often.
 - **Off**: stops that guard's warnings and blocking. The other one keeps its own
-  setting. Heedline still handles the addresses you visit, and may record some
-  events; to stop that, turn protection off on the page where you turned it on.
+  setting. Heedline stays active on pages, still handles the addresses you visit
+  and may record some events; to stop that, turn protection off on the page where you turned it on.
 
 ### Also included
 
