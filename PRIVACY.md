@@ -50,9 +50,10 @@ residue. If a lane cannot be cleared, the control says which store still holds
 data instead of reporting success; and if every store cleared but that record
 could not be retired, the control says the reset was not finalized and may run
 again at the next browser start, rather than reporting a success that could
-later erase records you create afterwards. One residual remains: domain profiles are
-written directly by content scripts (see issue #181), so a profile write already
-in flight when the reset runs can survive it; re-running the control clears it.
+later erase records you create afterwards. One residual remains: domain profiles and
+navigation-category counts are written directly by content scripts (see issue
+#181), so a write already in flight when the reset runs can put that store's
+earlier contents back; re-running the control clears it.
 
 The event and prompt-outcome records can include timestamps, source/destination
 hostnames, outcomes, risk scores, reason codes, bounded structural click
