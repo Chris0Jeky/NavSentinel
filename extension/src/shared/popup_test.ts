@@ -1,5 +1,5 @@
 export const POPUP_TEST_NAV_MODES = ["off", "smart", "strict"] as const;
-export const POPUP_TEST_CRED_MODES = ["off", "smart", "strict"] as const;
+export const POPUP_TEST_CRED_MODES = POPUP_TEST_NAV_MODES;
 export const POPUP_TEST_CLICK_TARGETS = [
   "trustBtn",
   "untrustBtn",
@@ -23,6 +23,7 @@ export type PopupSnapshot = {
   events: string[];
   eventIconPaths: string[];
   navMode: string;
+  protection: string;
   signalChipClasses: string[];
   site: string;
   tabRisk: number | null;

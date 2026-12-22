@@ -1,5 +1,6 @@
 import type { CredMode, EventLogEntry } from "../shared/storage";
 import type { Mode } from "../shared/types";
+import { explainJournalReason } from "../evidence/evidence_reasons";
 import { renderCleanupStatus } from "../shared/cleanup_status";
 import { classifyEventTone } from "../shared/event_tone";
 import { icon, logoSentinel } from "../shared/icons";
@@ -16,6 +17,7 @@ import {
   getEventLog,
   getSuiteSettings,
   onSuiteSettingsChange,
+  type SuiteSettings,
   getTrustedDomains,
   removeTrustedDomain,
   SILENT_DECISION_KINDS,
@@ -29,9 +31,12 @@ import {
   signalChipClass
 } from "./popup_model";
 import { derivePopupCurrentPageRisk } from "./popup_current_page_risk";
+import { deriveProtectionState, probePage } from "./protection_state";
 
 const logoSlot = document.getElementById("logoSlot") as HTMLDivElement;
 const versionEl = document.getElementById("version") as HTMLSpanElement;
+const protectionEl = document.getElementById("protectionStatus") as HTMLSpanElement;
+const protectionDot = document.getElementById("protectionDot") as HTMLSpanElement;
 const siteEl = document.getElementById("site") as HTMLSpanElement;
 const trustDot = document.getElementById("trustDot") as HTMLSpanElement;
 const trustStatusEl = document.getElementById("trustStatus") as HTMLSpanElement;
@@ -75,7 +80,7 @@ function ringSvg(size: number, stroke: string, dasharray: string, cap: string): 
 function renderShieldArc(value: number, size = 42): string {
   const c = 2 * Math.PI * (size / 2 - 4);
   const col = value >= 70 ? "var(--ns-red)" : value >= 40 ? "var(--ns-orange)" : "var(--ns-green)";
-  return `${ringSvg(size, col, `${(value / 100) * c} ${c}`, "round")}<span aria-hidden="true" class="ns-mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:${col};transform:rotate(90deg)">${value}</span>`;
+  return `${ringSvg(size, col, `${(value / 100) * c} ${c}`, "round")}<span aria-hidden="true" class="ns-mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:${col}">${value}</span>`;
 }
 
 /**
@@ -97,19 +102,27 @@ function severityClass(score: number): string {
   return "low";
 }
 
-function severityLabel(score: number): string {
-  if (score >= 70) return "high";
-  if (score >= 40) return "med";
-  return "low";
-}
-
 function eventLabel(kind: string): string {
   return kind.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 }
 
+async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {
+  return (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+}
+
 async function getActiveTabUrl(): Promise<string> {
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tabs[0]?.url ?? "";
+  return (await getActiveTab())?.url ?? "";
+}
+
+let protectionRender = 0;
+
+/** Only the newest render may write: an older page probe can finish last. */
+async function renderProtection(settings: SuiteSettings | null, tabId?: number): Promise<void> {
+  const render = ++protectionRender;
+  const { state, text } = deriveProtectionState(settings, settings && await probePage(tabId));
+  if (render !== protectionRender) return;
+  protectionEl.textContent = text;
+  protectionDot.className = `status-dot status-dot--${state}`;
 }
 
 function fmtTime(ts: number): string {
@@ -166,13 +179,14 @@ function renderEvents(log: EventLogEntry[]): void {
 
     if (score > 0) {
       const scoreEl = document.createElement("div");
-      scoreEl.className = `event-score event-score--${severityClass(score)}`;
+      const severity = severityClass(score);
+      scoreEl.className = `event-score event-score--${severity}`;
       const scoreVal = document.createElement("div");
       scoreVal.className = "event-score-val";
       scoreVal.textContent = String(score);
       const scoreLabel = document.createElement("div");
       scoreLabel.className = "event-score-label";
-      scoreLabel.textContent = severityLabel(score);
+      scoreLabel.textContent = severity === "medium" ? "med" : severity;
       scoreEl.append(scoreVal, scoreLabel);
       row.appendChild(scoreEl);
     }
@@ -193,19 +207,29 @@ function renderSignals(reasons: string[] | undefined): void {
   for (const r of reasons.slice(0, 5)) {
     const chip = document.createElement("span");
     chip.className = `signal-chip ${signalChipClass(r)}`;
-    chip.textContent = r;
+    chip.textContent = explainJournalReason(r);
     signalsEl.appendChild(chip);
   }
 }
 
 async function refreshUi(): Promise<void> {
-  const settings = await getSuiteSettings();
+  let settings: SuiteSettings;
+  try {
+    settings = await getSuiteSettings();
+  } catch (err) {
+    // Unread settings must not leave the markup's "Smart" selected as if it were real.
+    void renderProtection(null);
+    document.querySelectorAll(".seg-btn").forEach((btn) => btn.setAttribute("aria-checked", "false"));
+    throw err;
+  }
   setSegValue(navSeg, settings.nav.defaultMode);
   setSegValue(credSeg, settings.credential.mode);
   autoDismiss.checked = settings.nav.autoDismissOverlays;
   renderCleanupStatus(document.getElementById("cleanupStatus")!, settings.nav);
 
-  const url = await getActiveTabUrl();
+  const tab = await getActiveTab();
+  void renderProtection(settings, tab?.id);
+  const url = tab?.url ?? "";
   const trusted = await getTrustedDomains();
   const siteState = derivePopupSiteState(url, trusted);
   siteEl.textContent = siteState.siteLabel;
@@ -273,6 +297,7 @@ function getPopupSnapshot(): PopupSnapshot {
       (node) => node.querySelector("svg path")?.getAttribute("d") ?? ""
     ),
     navMode: getSegValue(navSeg),
+    protection: protectionEl.textContent ?? "",
     signalChipClasses: Array.from(signalsEl.querySelectorAll(".signal-chip"), (node) => node.className),
     site: siteEl.textContent?.trim() ?? "",
     tabRisk: tabRiskMatch ? Number(tabRiskMatch[1]) : null,
@@ -302,44 +327,25 @@ async function setCredMode(mode: CredMode): Promise<void> {
   await refreshUi();
 }
 
-async function trustCurrentSite(): Promise<void> {
+async function setCurrentSiteTrust(trust: boolean): Promise<void> {
   const url = await getActiveTabUrl();
   const reg = derivePopupSiteState(url, []).registrableDomain;
   if (!reg) return;
+  const kind = trust ? "cred_trust_domain" : "cred_untrust_domain";
 
   // Only log the event when the mutation persisted; refresh either way.
   try {
-    await addTrustedDomain(reg);
+    await (trust ? addTrustedDomain : removeTrustedDomain)(reg);
     try {
-      await appendEvent({ kind: "cred_trust_domain", site: reg });
+      await appendEvent({ kind, site: reg });
     } catch (e) {
-      console.warn("[NavSentinel] event log append failed (cred_trust_domain):", e);
+      console.warn(`[NavSentinel] event log append failed (${kind}):`, e);
     }
   } catch (e) {
     console.warn("[NavSentinel] trust save failed:", e);
   }
   await refreshUi();
 }
-
-async function untrustCurrentSite(): Promise<void> {
-  const url = await getActiveTabUrl();
-  const reg = derivePopupSiteState(url, []).registrableDomain;
-  if (!reg) return;
-
-  // Only log the event when the mutation persisted; refresh either way.
-  try {
-    await removeTrustedDomain(reg);
-    try {
-      await appendEvent({ kind: "cred_untrust_domain", site: reg });
-    } catch (e) {
-      console.warn("[NavSentinel] event log append failed (cred_untrust_domain):", e);
-    }
-  } catch (e) {
-    console.warn("[NavSentinel] untrust save failed:", e);
-  }
-  await refreshUi();
-}
-
 
 // The seg setters apply their control optimistically before persisting; a
 // failed save must resync from persisted truth so it can't strand the wrong
@@ -349,21 +355,27 @@ function resyncAfterFailedSave(label: string, err: unknown): void {
   void refreshUi().catch((err) => console.warn(err));
 }
 
-navSeg.addEventListener("click", async (e) => {
+/** The mode of the clicked segment, or undefined when it is already selected. */
+function pickedMode(e: Event): string | undefined {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".seg-btn");
-  if (!btn || btn.getAttribute("aria-checked") === "true") return;
+  return btn?.getAttribute("aria-checked") === "true" ? undefined : btn?.dataset.value;
+}
+
+navSeg.addEventListener("click", async (e) => {
+  const mode = pickedMode(e);
+  if (!mode) return;
   try {
-    await setNavMode(btn.dataset.value as Mode);
+    await setNavMode(mode as Mode);
   } catch (err) {
     resyncAfterFailedSave("nav mode", err);
   }
 });
 
 credSeg.addEventListener("click", async (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".seg-btn");
-  if (!btn || btn.getAttribute("aria-checked") === "true") return;
+  const mode = pickedMode(e);
+  if (!mode) return;
   try {
-    await setCredMode(btn.dataset.value as CredMode);
+    await setCredMode(mode as CredMode);
   } catch (err) {
     resyncAfterFailedSave("cred mode", err);
   }
@@ -378,17 +390,9 @@ autoDismiss.addEventListener("change", () => {
 initSegKeyboard(navSeg);
 initSegKeyboard(credSeg);
 
-trustBtn.addEventListener("click", async () => {
-  await trustCurrentSite();
-});
-
-untrustBtn.addEventListener("click", async () => {
-  await untrustCurrentSite();
-});
-
-refreshBtn.addEventListener("click", async () => {
-  await refreshUi();
-});
+trustBtn.addEventListener("click", () => setCurrentSiteTrust(true));
+untrustBtn.addEventListener("click", () => setCurrentSiteTrust(false));
+refreshBtn.addEventListener("click", refreshUi);
 
 openOptions.addEventListener("click", (e) => {
   e.preventDefault();
@@ -444,10 +448,10 @@ chrome.runtime.onMessage.addListener((message: PopupTestMessage, sender, sendRes
       if (message.action === "click") {
         switch (message.target) {
           case "trustBtn":
-            await trustCurrentSite();
+            await setCurrentSiteTrust(true);
             break;
           case "untrustBtn":
-            await untrustCurrentSite();
+            await setCurrentSiteTrust(false);
             break;
           case "refreshBtn":
             await refreshUi();
@@ -476,7 +480,7 @@ chrome.runtime.onMessage.addListener((message: PopupTestMessage, sender, sendRes
             );
             break;
           default:
-            throw new Error("Unknown popup select target");
+            throw new Error("Unknown popup target");
         }
         sendResponse({ ok: true, snapshot: getPopupSnapshot() });
         return;
