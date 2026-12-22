@@ -612,6 +612,21 @@ test("popup renders only active-site risk, signal classes, and ClickFix shield i
         "signal-chip signal-chip--ok",
         "signal-chip signal-chip--warn"
       ]);
+      // The header probes the real page through its content-script loader. A
+      // desktop focus change closes the popup, so each read may reopen and retry.
+      const expectProtection = (expected: string) => expect(async () => {
+        expect((await getPopupSnapshot(context)).protection).toBe(expected);
+      }).toPass({ timeout: 15_000 });
+      const setModes = (defaultMode: string, mode: string) => worker.evaluate(async (settings) => {
+        await chrome.storage.local.set(settings);
+      }, { [SUITE_SETTINGS_KEY]: { nav: { defaultMode }, credential: { mode } } });
+      await expectProtection("protection on");
+      await setModes("off", "smart");
+      await expectProtection("partly on: navigation guard off");
+      await setModes("off", "off");
+      await expectProtection("protection off");
+      await setModes("smart", "smart");
+      await expectProtection("protection on");
 
       const clickfixIndex = snapshot.events.findIndex((event) => event.includes("Clickfix Detected"));
       expect(clickfixIndex).toBeGreaterThanOrEqual(0);
@@ -626,6 +641,10 @@ test("popup renders only active-site risk, signal classes, and ClickFix shield i
         const result = await chrome.storage.local.get(key);
         return result[key]?.nav?.autoDismissOverlays;
       }, SUITE_SETTINGS_KEY)).toBe(true);
+
+      // Chrome runs no content script on its own pages, so nothing there answers.
+      await page.goto("chrome://version");
+      await expectProtection("not running on this page");
     } finally {
       await context.close();
     }

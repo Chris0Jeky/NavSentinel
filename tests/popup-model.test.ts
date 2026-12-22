@@ -24,7 +24,6 @@ describe("derivePopupSiteState", () => {
       siteLabel: "example.com",
       registrableDomain: "example.com",
       isTrusted: true,
-      trustStatus: "Trusted for credential submits.",
       canTrust: false,
       canUntrust: true
     });
@@ -37,7 +36,6 @@ describe("derivePopupSiteState", () => {
       siteLabel: "example.com",
       registrableDomain: "example.com",
       isTrusted: false,
-      trustStatus: "Not trusted (credential prompts may appear).",
       canTrust: true,
       canUntrust: false
     });

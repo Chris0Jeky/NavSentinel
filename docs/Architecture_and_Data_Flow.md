@@ -396,6 +396,10 @@ remains with #215.
 
 `extension/src/popup/popup.ts` is the fast per-tab control surface:
 
+- shows in the header whether protection is on, partly on, off, not running on this
+  page, or unknown (`protection_state.ts`: the stored modes plus a query the page's
+  content-script loader answers)
+- shows the reasons behind the current page's risk in plain words
 - shows the current registrable domain
 - shows whether that domain is trusted
 - allows trusting or untrusting the current domain
