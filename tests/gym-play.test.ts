@@ -141,9 +141,6 @@ describe("server", () => {
       expect(await connect(proxy, "pinefilm.test:443")).toBe(200);
       expect(await status(proxy, { host: "example.com" })).toBe(403);
 
-      const offer = { host: `clickbarrow.localhost:${plain.port}`, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" };
-      await status(plain.port, offer, "/offer?m=planted%20text");
-      expect(JSON.stringify(record.events)).not.toContain("planted text");
 
       const host = `pinefilm.localhost:${plain.port}`;
       expect(await status(plain.port, { host: `evil.example:${plain.port}` })).toBe(404);
@@ -159,6 +156,9 @@ describe("server", () => {
       // The gym's own tricks arrive by navigating from another of its sites.
       expect(await status(plain.port, { host: trap, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }, "/offer?m=player")).toBe(200);
       expect(record.events.filter((e) => e.type === "landed")).toHaveLength(1);
+      const offer = { host: `clickbarrow.localhost:${plain.port}`, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" };
+      await status(plain.port, offer, "/offer?m=planted%20text");
+      expect(JSON.stringify(record.events)).not.toContain("planted text");
     } finally {
       await Promise.all([server.close(), plain.close()]);
     }
