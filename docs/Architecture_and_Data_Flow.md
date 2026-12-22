@@ -131,7 +131,16 @@ Retargeting, name theft, replacement, re-entry, unsupported state, or failed
 revalidation remains blocked through the existing prompt path. `requestSubmit()`
 does not get this exemption: preserving its native trusted-submit cancellation
 semantics needs a separate design. The broader MAIN-world prototype/early-loader
-boundary remains tracked in #896; self-target callback escapes remain #898.
+boundary remains tracked in #896.
+
+A child frame's own-frame submit is held to that frame while it runs (#898). The
+guard sets an explicit `_self` target for the length of the call and restores the
+page's value afterwards, so a late `<base target>` or window rename has no effect.
+If a page `submit` listener still changes the target, the guard's window-capture
+`formdata` listener, installed before any page listener, detaches the form: Chrome
+does not submit a disconnected form, and `formdata` cannot be cancelled. The form
+goes back to its place and the usual prompt appears. `requestSubmit()` inside a
+shadow tree asks first, because `formdata` does not leave the tree.
 
 #### `location.assign` / `location.replace` are deliberately NOT patched (#458)
 
