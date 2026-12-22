@@ -18,6 +18,11 @@ const known = new Promise<void>((resolve) => { resolveKnown = resolve; });
 
 /** Time for open pages to hear the withdrawal before they lose storage access. */
 const WITHDRAWAL_NOTICE_MS = 500;
+const RETRY_MS = 500;
+
+/** Whether open pages may hold running scripts, which a withdrawal then has to stop. */
+let pagesRun = false;
+const startWork: Array<() => void> = [];
 
 /** Wrap a browser-event listener so it only ever sees events covered by consent. */
 export function whenConsented<A extends unknown[]>(listener: (...args: A) => void): (...args: A) => void {
@@ -37,7 +42,7 @@ export function whenConsentedMessage(listener: MessageListener): MessageListener
   return (message, sender, sendResponse) => {
     if (sender.url?.startsWith(chrome.runtime.getURL(""))) {
       if (message?.type !== "ns-consent") return listener(message, sender, sendResponse);
-      void syncConsent().then((on) => sendResponse({ on }), () => sendResponse({ on: false }));
+      void syncConsent().then((on) => sendResponse({ on }), () => sendResponse({}));
       return true;
     }
     if (granted) return listener(message, sender, sendResponse);
@@ -61,12 +66,20 @@ async function registerPageScripts(): Promise<void> {
   await chrome.scripting.registerContentScripts(wanted);
 }
 
-/** Whether content scripts may use storage.local. It is the hard stop for pages that stay open. */
-function allowPagesStorage(allowed: boolean): Promise<void> {
+/**
+ * Whether content scripts may use storage.local. It is the hard stop for pages that stay open.
+ * Older Chrome may offer this for session storage only. It refuses both calls then, so
+ * pages never lose access: that must not keep protection off, nor fail a withdrawal.
+ */
+async function allowPagesStorage(allowed: boolean): Promise<void> {
   const area = chrome.storage.local as unknown as {
     setAccessLevel(options: { accessLevel: string }): Promise<void>;
   };
-  return area.setAccessLevel({ accessLevel: allowed ? "TRUSTED_AND_UNTRUSTED_CONTEXTS" : "TRUSTED_CONTEXTS" });
+  try {
+    await area.setAccessLevel({ accessLevel: allowed ? "TRUSTED_AND_UNTRUSTED_CONTEXTS" : "TRUSTED_CONTEXTS" });
+  } catch (err) {
+    console.warn("[NavSentinel] page storage access could not be changed:", err);
+  }
 }
 
 async function showPaused(paused: boolean): Promise<void> {
@@ -83,23 +96,39 @@ async function showPaused(paused: boolean): Promise<void> {
 }
 
 async function applyConsent(): Promise<boolean> {
-  const before = granted;
-  granted = isConsentGranted(await readConsent());
-  resolveKnown();
-  if (granted) {
+  const allowed = isConsentGranted(await readConsent());
+  if (allowed) {
+    swState.resume();
+    granted = true;
+    // Before any page event is let in.
+    for (const work of startWork.splice(0)) work();
+    resolveKnown();
     await allowPagesStorage(true);
     await registerPageScripts();
+    pagesRun = true;
     await showPaused(false).catch(() => {});
     return true;
   }
-  if ((await chrome.scripting.getRegisteredContentScripts()).length) {
+  granted = false;
+  resolveKnown();
+  // One failed step must not skip the others.
+  const failed: unknown[] = [];
+  const step = (work: () => Promise<unknown>): Promise<unknown> => work().catch((err: unknown) => failed.push(err));
+  await step(async () => {
+    if (!(await chrome.scripting.getRegisteredContentScripts()).length) return;
+    pagesRun = true;
     await chrome.scripting.unregisterContentScripts();
-  }
+  });
   await swState.hydrate();
-  swState.forgetAll();
+  await step(() => swState.forgetAll());
   await showPaused(true).catch(() => {});
-  if (before) await new Promise((resolve) => setTimeout(resolve, WITHDRAWAL_NOTICE_MS));
+  if (pagesRun) await new Promise((resolve) => setTimeout(resolve, WITHDRAWAL_NOTICE_MS));
   await allowPagesStorage(false);
+  if (failed.length) throw failed[0];
+  // Page scripts could write until now. A yes that appeared meanwhile was not the
+  // person's: the consent page is still waiting for this answer.
+  if (pagesRun && isConsentGranted(await readConsent())) await writeConsent(false);
+  pagesRun = false;
   return false;
 }
 
@@ -108,19 +137,25 @@ let chain: Promise<unknown> = Promise.resolve();
 
 /** Make the browser match the stored answer. Resolves to whether protection is on. */
 export function syncConsent(): Promise<boolean> {
-  const next = chain.then(applyConsent);
-  chain = next.catch((err: unknown) => {
-    // An unreadable answer is not a yes: stay passive until a later sync succeeds.
-    granted ??= false;
+  const next = chain.then(applyConsent).catch(async (err: unknown) => {
+    console.warn("[NavSentinel] consent sync failed; trying once more:", err);
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    return applyConsent();
+  });
+  chain = next.catch(async (err: unknown) => {
+    // No scripts, or an unreadable answer: say so, and take nothing in.
+    granted = false;
     resolveKnown();
+    await showPaused(true).catch(() => {});
     console.warn("[NavSentinel] consent sync failed; will retry on worker restart:", err);
   });
   return next;
 }
 
-/** Run worker start-up work that touches browsing data, only with consent. */
+/** Run worker start-up work that touches browsing data as soon as there is consent, even much later. */
 export function onceConsented(work: () => void): void {
-  void known.then(() => { if (granted) work(); });
+  if (granted) work();
+  else startWork.push(work);
 }
 
 /** Open the consent page on install, and once for people who had Heedline before it asked. */
@@ -128,6 +163,7 @@ export async function askOnInstall(reason: string): Promise<void> {
   await known;
   if (granted) return;
   const record = await readConsent() as { granted?: boolean } | undefined;
+  if (isConsentGranted(record)) return;
   // granted: false means they were asked, or withdrew. Only a yes to an older disclosure is asked again.
   if (reason !== "install" && (reason !== "update" || record?.granted === false)) return;
   await writeConsent(false);
@@ -137,6 +173,9 @@ export async function askOnInstall(reason: string): Promise<void> {
 export function startConsentGate(): void {
   void syncConsent().catch(() => {});
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes[CONSENT_KEY]) void syncConsent().catch(() => {});
+    if (area !== "local" || !changes[CONSENT_KEY]) return;
+    // A no counts from this moment, whatever happens to the steps that follow.
+    if (granted && !isConsentGranted(changes[CONSENT_KEY].newValue)) granted = false;
+    void syncConsent().catch(() => {});
   });
 }

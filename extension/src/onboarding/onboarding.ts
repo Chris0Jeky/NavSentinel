@@ -1,10 +1,7 @@
 import { CONSENT_KEY, isConsentGranted, readConsent, writeConsent } from "../shared/consent";
-import { icon, logoSentinel } from "../shared/icons";
+import { logoSentinel } from "../shared/icons";
 
 document.getElementById("logoSlot")!.innerHTML = logoSentinel(56, true);
-document.getElementById("iconCursor")!.innerHTML = icon("cursor", 20, "var(--ns-cyan)");
-document.getElementById("iconBolt")!.innerHTML = icon("bolt", 20, "var(--ns-cyan)");
-document.getElementById("iconLock")!.innerHTML = icon("lock", 20, "var(--ns-green)");
 
 const getStartedBtn = document.getElementById("getStarted") as HTMLButtonElement | null;
 const openOptionsLink = document.getElementById("openOptions") as HTMLAnchorElement | null;
@@ -35,6 +32,7 @@ document.body.classList.toggle("in-popup", inPopup);
 const consentText = (id: string, text: string): void => { document.getElementById(id)!.textContent = text; };
 const acceptBtn = document.getElementById("consentAccept") as HTMLButtonElement;
 const withdrawBtn = document.getElementById("consentWithdraw") as HTMLButtonElement;
+const reloadBtn = document.getElementById("consentReload") as HTMLButtonElement;
 
 function renderConsent(on: boolean): void {
   consentText("consentKicker", on ? "Protection is on" : "Protection is off");
@@ -45,6 +43,7 @@ function renderConsent(on: boolean): void {
 
 async function answerConsent(granted: boolean): Promise<void> {
   acceptBtn.disabled = withdrawBtn.disabled = true;
+  reloadBtn.hidden = true;
   consentText("consentNote", "");
   try {
     await writeConsent(granted);
@@ -55,8 +54,9 @@ async function answerConsent(granted: boolean): Promise<void> {
     renderConsent(granted);
     if (granted && inPopup) { location.replace("../popup/popup.html"); return; }
     consentText("consentNote", granted
-      ? "Protection is on. Reload pages that were already open so they are covered too."
-      : "Protection is off and Heedline will not run on pages you open. Your settings and history are kept; you can clear the history in Options.");
+      ? "Protection is on. Pages that were already open are covered once you reload them."
+      : "Protection is off and Heedline will not run on pages you open. In pages that are open now it has stopped checking, and it is gone once you reload them. Your settings and history are kept; you can clear the history in Options.");
+    reloadBtn.hidden = false;
   } catch (err) {
     console.warn("[NavSentinel] consent change failed:", err);
     // Never leave a yes on record that the browser did not act on.
@@ -72,6 +72,13 @@ async function answerConsent(granted: boolean): Promise<void> {
 
 acceptBtn.addEventListener("click", () => { void answerConsent(true); });
 withdrawBtn.addEventListener("click", () => { void answerConsent(false); });
+// Only on request: a reload loses text typed into a page but not sent.
+reloadBtn.addEventListener("click", () => {
+  reloadBtn.hidden = true;
+  void chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }).then((tabs) =>
+    Promise.allSettled(tabs.map((tab) => chrome.tabs.reload(tab.id!)))).then(() =>
+    consentText("consentNote", "Open pages were reloaded."), () => { reloadBtn.hidden = false; });
+});
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[CONSENT_KEY] && !acceptBtn.disabled) renderConsent(isConsentGranted(changes[CONSENT_KEY].newValue));
 });

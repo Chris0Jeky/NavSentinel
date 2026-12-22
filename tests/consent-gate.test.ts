@@ -29,7 +29,7 @@ function setup(record?: unknown, registered: Array<{ id: string; js: string[] }>
         }),
         setAccessLevel: vi.fn(async ({ accessLevel }: { accessLevel: string }) => { calls.push(accessLevel); }),
       },
-      session: { get: vi.fn(async () => ({ "ns_sw:lastUrl": { 5: "https://visited.example/" } })), set: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
+      session: { get: vi.fn(async () => ({ "ns_sw:lastUrl": { 5: "https://visited.example/" } })), set: vi.fn(async () => {}), clear: vi.fn(async () => { calls.push("forget"); }) },
       onChanged,
     },
     scripting: {
@@ -150,11 +150,89 @@ describe("consent gate", () => {
     listener();
     expect(seen).not.toHaveBeenCalled();
     // Open pages hear the change first; cutting storage at once would hide it from them.
-    expect(calls).toEqual(["unregister"]);
+    expect(calls).toEqual(["unregister", "forget"]);
     expect(swState.lastUrlByTab.size).toBe(0);
     expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
     await vi.runAllTimersAsync();
-    expect(calls).toEqual(["unregister", "TRUSTED_CONTEXTS"]);
+    expect(calls).toEqual(["unregister", "forget", "TRUSTED_CONTEXTS"]);
+    // Work that was still running when the person withdrew can put nothing back.
+    swState.lastUrlByTab.set(5, "https://late.example/");
+    swState.persistMap(swState.lastUrlByTab, "lastUrl");
+    expect(chrome.storage.session.set).not.toHaveBeenCalled();
+    await chrome.storage.local.set({ [CONSENT_KEY]: YES });
+    await vi.runAllTimersAsync();
+    expect(swState.lastUrlByTab.size).toBe(0);
+    swState.persistMap(swState.lastUrlByTab, "lastUrl");
+    expect(chrome.storage.session.set).toHaveBeenCalled();
+  });
+
+  it("undoes a yes that a page script writes while it is being withdrawn", async () => {
+    const { chrome, store, state } = setup(YES);
+    (await load()).startConsentGate();
+    await vi.runAllTimersAsync();
+    await chrome.storage.local.set({ [CONSENT_KEY]: { ...YES, granted: false } });
+    await vi.advanceTimersByTimeAsync(200);
+    await chrome.storage.local.set({ [CONSENT_KEY]: YES });
+    await vi.runAllTimersAsync();
+    expect(isConsentGranted(store[CONSENT_KEY])).toBe(false);
+    expect(state.registered).toEqual([]);
+  });
+
+  it("stops at once and finishes the other steps when one withdrawal step fails, and says it failed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { chrome, calls } = setup(YES);
+    const gate = await load();
+    const seen = vi.fn();
+    const listener = gate.whenConsented(seen);
+    gate.startConsentGate();
+    await vi.runAllTimersAsync();
+    chrome.scripting.unregisterContentScripts.mockRejectedValue(new Error("refused"));
+    await chrome.storage.local.set({ [CONSENT_KEY]: { ...YES, granted: false } });
+    listener();
+    const sendResponse = vi.fn();
+    gate.whenConsentedMessage(vi.fn())({ type: "ns-consent" }, OWN_PAGE, sendResponse);
+    await vi.runAllTimersAsync();
+    expect(seen).not.toHaveBeenCalled();
+    expect(sendResponse).toHaveBeenCalledWith({});
+    expect(calls).toContain("forget");
+    expect(calls).toContain("TRUSTED_CONTEXTS");
+  });
+
+  it("turns on in a browser that cannot restrict local storage", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { chrome, state } = setup(YES);
+    chrome.storage.local.setAccessLevel.mockRejectedValue(new Error("session only"));
+    const gate = await load();
+    gate.startConsentGate();
+    await vi.runAllTimersAsync();
+    expect(state.registered).toEqual(SCRIPTS);
+    await expect(gate.syncConsent()).resolves.toBe(true);
+  });
+
+  it("runs waiting start-up work once, when the yes comes later", async () => {
+    const { chrome } = setup();
+    const gate = await load();
+    const work = vi.fn();
+    gate.onceConsented(work);
+    gate.startConsentGate();
+    await vi.runAllTimersAsync();
+    expect(work).not.toHaveBeenCalled();
+    await chrome.storage.local.set({ [CONSENT_KEY]: YES });
+    await vi.runAllTimersAsync();
+    await gate.syncConsent();
+    expect(work).toHaveBeenCalledOnce();
+  });
+
+  it("does not overwrite a yes given while the install question was opening", async () => {
+    const { chrome, store } = setup();
+    const gate = await load();
+    gate.startConsentGate();
+    await vi.runAllTimersAsync();
+    chrome.storage.local.get.mockImplementationOnce(async () => ({ [CONSENT_KEY]: YES }));
+    store[CONSENT_KEY] = YES;
+    await gate.askOnInstall("install");
+    expect(store[CONSENT_KEY]).toEqual(YES);
+    expect(chrome.tabs.create).not.toHaveBeenCalled();
   });
 
   it("ends on the last answer when accept and withdraw arrive together", async () => {
@@ -176,11 +254,16 @@ describe("consent gate", () => {
     gate.startConsentGate();
     const sendResponse = vi.fn();
     gate.whenConsentedMessage(vi.fn())({ type: "ns-consent" }, OWN_PAGE, sendResponse);
+    const seenAnyway = vi.fn();
     await vi.runAllTimersAsync();
-    expect(sendResponse).toHaveBeenCalledWith({ on: false });
+    gate.whenConsented(seenAnyway)();
+    expect(sendResponse).toHaveBeenCalledWith({});
+    expect(seenAnyway).not.toHaveBeenCalled();
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
 
     vi.resetModules();
-    setup(YES).chrome.storage.local.get.mockRejectedValue(new Error("unreadable"));
+    const unreadable = setup(YES).chrome;
+    unreadable.storage.local.get.mockRejectedValue(new Error("unreadable"));
     const next = await load();
     const seen = vi.fn();
     const listener = next.whenConsented(seen);
@@ -188,6 +271,7 @@ describe("consent gate", () => {
     listener();
     await vi.runAllTimersAsync();
     expect(seen).not.toHaveBeenCalled();
+    expect(unreadable.action.setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
   });
 
   it.each([

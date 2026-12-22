@@ -572,15 +572,23 @@ export async function getNavSettings(): Promise<NavSettings> {
   return s.nav;
 }
 
+let withdrawn = false;
+/** True in a page that was open when consent was withdrawn: it must read nothing more. */
+export function consentWithdrawn(): boolean {
+  return withdrawn;
+}
+
 /**
  * For the page guards only. Withdrawn consent (#455) reaches them as "everything
  * off", and nothing turns that page's guards on again until it is reloaded.
  */
 export function onGuardSettingsChange(cb: (s: SuiteSettings) => void): void {
-  let withdrawn = false;
   const check = (raw: unknown): void => {
     if (withdrawn || isConsentGranted(raw)) return;
     withdrawn = true;
+    // The loader then tells the popup that nothing runs here (UI_FENCE_STATE).
+    const fence = (globalThis as { __navsentinelUiFence?: { w?: boolean } }).__navsentinelUiFence;
+    if (fence) fence.w = true;
     cb(mergeSuiteSettings(structuredClone(DEFAULT_SUITE_SETTINGS), {
       nav: { defaultMode: "off", debug: false, autoDismissOverlays: false },
       credential: { mode: "off", warnOnPaste: false },
@@ -592,9 +600,11 @@ export function onGuardSettingsChange(cb: (s: SuiteSettings) => void): void {
   });
   // A page that was loading or in the back/forward cache missed that event. By
   // now it may read the answer, or be refused storage altogether.
-  globalThis.addEventListener?.("pageshow", () => {
+  const recheck = (): void => {
     readConsent().then(check, (err) => { if (/not allowed/i.test(String(err))) check(undefined); });
-  });
+  };
+  recheck();
+  globalThis.addEventListener?.("pageshow", recheck);
 }
 
 export function onNavSettingsChange(cb: (s: NavSettings) => void): void {

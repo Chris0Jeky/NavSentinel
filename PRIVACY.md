@@ -15,9 +15,11 @@ Heedline before this question existed are asked once, and protection is paused
 until they accept.
 
 You can withdraw on the same page (Options → Analytics links to it). Heedline
-then stops running on pages you open, forgets its per-tab state, and loses
-access to its own storage from pages that are still open. The guards in those
-pages switch off, and the last of the code goes when you reload or close them.
+then stops running on pages you open and forgets its per-tab state. In pages
+that are still open its guards switch off, it stops reading clipboard, pasted
+and dropped text, and it loses access to its own storage (where the browser
+supports that; older versions may not). Its idle code stays there until the page
+is reloaded or closed; a button on the same screen reloads them for you.
 Settings and history are kept until you clear them.
 
 The answer itself is stored in `chrome.storage.local` with its date. It is not

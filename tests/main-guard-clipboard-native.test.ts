@@ -37,7 +37,7 @@ function boot(sink?: Sink) {
   const sandbox = {
     exports: {}, navigator: { clipboard }, Clipboard: { prototype: Object.getPrototypeOf(clipboard) },
     nativeClipboardWriteText: native,
-    nativeClipboardWrite: undefined, nativeApply: Reflect.apply,
+    nativeClipboardWrite: undefined, stopped: false, nativeApply: Reflect.apply,
     softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; }, debug: false, nowMs: () => 123,
     postToIsolated: (type: string, payload: Record<string, unknown>) => receipts.push({ type, payload }),
   };

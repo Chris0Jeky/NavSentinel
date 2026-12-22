@@ -30,7 +30,8 @@ const PROBE_TIMEOUT_MS = 1000;
  * Ask the tab's top frame whether Heedline runs there. The document_start loader
  * answers every `ns-pip` query with a boolean (scripts/content-loader-contract.mjs),
  * so this needs no new page code. It proves the content script is present in the
- * current document, not that every guard in it is healthy.
+ * current document, not that every guard in it is healthy. It answers 0 once consent
+ * was withdrawn: that page stays unguarded until it is reloaded (#455).
  */
 export async function probePage(tabId: number | undefined): Promise<boolean | null> {
   if (tabId === undefined) return null;
@@ -38,7 +39,7 @@ export async function probePage(tabId: number | undefined): Promise<boolean | nu
   try {
     return await Promise.race([
       chrome.tabs.sendMessage(tabId, { type: "ns-pip" }, { frameId: 0 })
-        .then((answer) => (typeof answer === "boolean" ? true : null)),
+        .then((answer) => (typeof answer === "boolean" ? true : answer === 0 ? false : null)),
       // A frozen or hung page may never answer.
       new Promise<null>((resolve) => { timer = setTimeout(resolve, PROBE_TIMEOUT_MS, null); }),
     ]);

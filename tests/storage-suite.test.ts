@@ -574,6 +574,8 @@ describe("suite storage and allowlist migration", () => {
       vi.stubGlobal("chrome", chrome as unknown as typeof globalThis.chrome);
 
       const { onNavSettingsChange, onSuiteSettingsChange } = await import("../extension/src/shared/storage");
+      const { CONSENT_KEY, CONSENT_VERSION } = await import("../extension/src/shared/consent");
+      await chrome.storage.local.set({ [CONSENT_KEY]: { granted: true, version: CONSENT_VERSION, at: 1 } });
       const suite: Array<{ nav: string; cred: string }> = [];
       const nav: string[] = [];
       onSuiteSettingsChange((s) => suite.push({ nav: s.nav.defaultMode, cred: s.credential.mode }));

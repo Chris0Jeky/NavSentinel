@@ -70,6 +70,8 @@ purpose-specific URL minimization sign-off before beta.
   pastejacking, keeping only the same length and boolean; the text is never
   stored, bridged, or transmitted. Ordinary copies the page does not replace
   are not read.
+- Text you paste or drop, including a password, is checked in memory for a
+  sign-in code meant for another site. It is not stored or transmitted.
 - No password values or form-field contents are stored or transmitted. Current
   exact operational URLs can contain OAuth authorization codes, access/ID
   tokens, or other response parameters; RI-06/#455 must redact these before any

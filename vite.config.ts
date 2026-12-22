@@ -149,6 +149,14 @@ export default defineConfig({
               priority: 20
             },
             {
+              // The stored answer alone, for page scripts and extension pages: without its
+              // own chunk it drags the worker's gate into every frame (#455).
+              name: "consent",
+              test: /[\\/]src[\\/]shared[\\/]consent\.ts$/,
+              entriesAware: false,
+              priority: 20
+            },
+            {
               // The worker's consent gate (#455). The bundler puts the tab state and badge
               // code it uses here too; check-perf-budget caps this file on its own.
               name: "consent_gate",

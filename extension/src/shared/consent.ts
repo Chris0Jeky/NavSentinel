@@ -26,11 +26,11 @@ export function writeConsent(granted: boolean): Promise<void> {
   return chrome.storage.local.set({ [CONSENT_KEY]: record });
 }
 
-/** Popup only (it sits at its size cap): show the question instead of a status while paused. */
-export async function askIfPaused(): Promise<void> {
-  try {
-    if (!isConsentGranted(await readConsent())) location.replace("../onboarding/onboarding.html?popup");
-  } catch (err) {
-    console.warn("[NavSentinel] consent read failed:", err);
-  }
+/**
+ * Popup only (it sits at its size cap): run it with consent, otherwise show the
+ * question. It must not look at the current tab before that.
+ */
+export async function ifConsented(start: () => void): Promise<void> {
+  if (isConsentGranted(await readConsent().catch(() => null))) start();
+  else location.replace("../onboarding/onboarding.html?popup");
 }

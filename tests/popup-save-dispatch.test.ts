@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { CONSENT_KEY, CONSENT_VERSION } from "../extension/src/shared/consent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import type {
@@ -103,6 +104,8 @@ describe("popup save dispatch (real module)", () => {
     state.log = [];
     state.openOptionsPage.mockReset();
     vi.stubGlobal("chrome", {
+      // The popup starts only with consent (#455).
+      storage: { local: { get: async () => ({ [CONSENT_KEY]: { granted: true, version: CONSENT_VERSION, at: 1 } }) } },
       tabs: { query: async () => [{ url: state.tabUrl }], onUpdated: { addListener: () => {} } },
       runtime: {
         getManifest: () => ({ version: "test" }),

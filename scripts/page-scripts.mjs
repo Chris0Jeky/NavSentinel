@@ -60,5 +60,11 @@ export function assertPageScriptsDeferred(dist) {
     if (scripts[index]?.id !== `${index + 1}-${name}` || !file || !fs.existsSync(path.join(dist, file))) {
       throw new Error(`${PAGE_SCRIPTS_FILE} does not name a built ${name} script`);
     }
+    // Losing one of these silently uncovers frames, or lets page script run first.
+    const { allFrames, matchOriginAsFallback, runAt, world } = scripts[index];
+    if (!allFrames || !matchOriginAsFallback || runAt !== "document_start" ||
+      world !== (name === "main_guard" ? "MAIN" : "ISOLATED")) {
+      throw new Error(`${PAGE_SCRIPTS_FILE} registers ${name} with weaker coverage than the source manifest`);
+    }
   }
 }

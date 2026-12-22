@@ -99,56 +99,6 @@ body {
 }
 
 /* Feature grid */
-.feature-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 14px;
-}
-
-.feature-card {
-  padding: 18px 16px;
-  border-radius: 10px;
-  border: 1px solid var(--ns-border-soft);
-  background: rgba(255, 255, 255, 0.02);
-  transition: border-color 0.2s;
-}
-
-.feature-card:hover {
-  border-color: var(--ns-border);
-}
-
-.feature-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 12px;
-}
-
-.feature-icon--amber {
-  background: rgba(245, 166, 35, 0.1);
-  border: 1px solid rgba(245, 166, 35, 0.2);
-}
-
-.feature-icon--green {
-  background: rgba(122, 183, 135, 0.1);
-  border: 1px solid rgba(122, 183, 135, 0.2);
-}
-
-.feature-name {
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.feature-copy {
-  color: var(--ns-text-3);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
 /* Toast mockups */
 .toast-grid {
   display: grid;

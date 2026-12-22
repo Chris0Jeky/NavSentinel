@@ -1,5 +1,5 @@
 import { computeCDS } from "../shared/scoring";
-import { appendEvent, appendPromptOutcome, getPromptOutcomes, getNavSettings, onNavSettingsChange, buildNavOutcomeFeatures, type EventLogEntry, type NavSettings, type NavOutcomeFeatures } from "../shared/storage";
+import { consentWithdrawn, appendEvent, appendPromptOutcome, getPromptOutcomes, getNavSettings, onNavSettingsChange, buildNavOutcomeFeatures, type EventLogEntry, type NavSettings, type NavOutcomeFeatures } from "../shared/storage";
 import { ADAPTIVE_SCORES_KEY, getEffectiveThresholdAdjustment, resolveThresholdAdjustment } from "../shared/adaptive_scoring";
 import {
   analyzeOutcomesForPair,
@@ -365,7 +365,7 @@ onNavSettingsChange((s) => {
   }
   stopChildOverlayMonitorIfInactive();
   setDebugEnabled(s.debug);
-  postToMain("ns-config", { mode: s.defaultMode, debug: s.debug });
+  postToMain("ns-config", { mode: s.defaultMode, debug: s.debug, stop: consentWithdrawn() });
   if (s.defaultMode !== previousMode) {
     previousMode = s.defaultMode;
     const newState: TabRiskState = s.defaultMode === "off" ? "gray" : "green";

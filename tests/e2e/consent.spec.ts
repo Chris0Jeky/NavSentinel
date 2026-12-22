@@ -91,12 +91,29 @@ test("@smoke nothing runs before the yes, everything does after it, and a no tak
     expression: "chrome.storage.local.get().then(() => 'readable', (error) => String(error))",
   });
   expect(refused.result.value).toMatch(/not allowed/i);
+  const frameAnswer = () => worker.evaluate(async (target) => {
+    const [tab] = await chrome.tabs.query({ url: target });
+    return chrome.tabs.sendMessage(tab!.id!, { type: "ns-pip" }, { frameId: 0 });
+  }, url);
+  // The popup reads this 0 as "not running on this page", also after a new yes.
+  expect(await frameAnswer()).toBe(0);
 
   const later = await context.newPage();
   await later.goto(url);
   await later.waitForTimeout(500);
   expect(await marks(later)).toEqual({ early: false, attributes: [] });
   expect(await worker.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length)).toBe(0);
+  await later.close();
+
+  await ask.bringToFront();
+  await ask.getByRole("button", { name: "Turn on protection" }).click();
+  await expect(ask.getByRole("heading", { name: "Heedline is on" })).toBeVisible();
+  expect(await frameAnswer()).toBe(0);
+  const reloaded = page.waitForEvent("load");
+  await ask.getByRole("button", { name: /^Reload open pages/ }).click();
+  await reloaded;
+  await page.waitForFunction(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1");
+  expect(await frameAnswer()).toBe(false);
 });
 
 test("@regression the popup asks while protection is off, and a yes there survives a restart", async () => {

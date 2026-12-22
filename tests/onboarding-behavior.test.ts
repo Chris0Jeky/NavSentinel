@@ -57,11 +57,8 @@ describe("onboarding behavior (real module)", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders the shared icons into their slots", () => {
-    for (const id of ["logoSlot", "iconCursor", "iconBolt", "iconLock"]) {
-      const html = document.getElementById(id)!.innerHTML;
-      expect(html).toContain("<svg");
-    }
+  it("renders the logo into its slot", () => {
+    expect(document.getElementById("logoSlot")!.innerHTML).toContain("<svg");
   });
 
   it("Get started closes the current tab", async () => {
@@ -128,5 +125,6 @@ describe("onboarding behavior (real module)", () => {
     expect(record).toMatchObject({ granted: false });
     expect(byId("consentAccept").hidden).toBe(false);
     expect(byId("consentNote").textContent).toContain("could not be turned on");
+    expect(byId("consentReload").hidden).toBe(true);
   });
 });

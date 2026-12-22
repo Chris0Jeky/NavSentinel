@@ -10,6 +10,7 @@ vi.mock("../extension/src/shared/storage", () => ({
   addTrustedDomain: vi.fn(),
   appendEvent: vi.fn(),
   appendPromptOutcome: vi.fn(),
+  consentWithdrawn: vi.fn(() => false),
   onGuardSettingsChange: vi.fn(),
 }));
 vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));

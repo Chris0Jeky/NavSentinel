@@ -673,9 +673,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   // This is authoritative and fresher than the startup read; block a late startup
   // read from overwriting it with the value it captured before this change. (#362)
   modeUpdatedByOnChanged = true;
-  if (mode === "off") {
-    void setAllTabsGray();
-  }
+  // While paused the badge says so on every tab; an empty one would hide that (#455).
+  if (mode === "off") whenConsented(() => { void setAllTabsGray(); })();
 });
 
 // Gate a session-backed message handler on hydration (#228.1). On a cold SW the
