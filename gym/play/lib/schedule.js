@@ -1,0 +1,101 @@
+/** What can happen in a session, and the seeded plan that decides where. */
+
+export const HARMLESS = "harmless";
+
+/** A slot is one place in the fake web where a moment can happen, once. */
+export const SLOTS = Object.freeze({
+  episodes: { site: "pinefilm", harmless: "picked an episode from the list" },
+  player: { site: "pinefilm", harmless: "pressed play on the video player" },
+  trailer: { site: "pinefilm", harmless: "opened the trailer in its own small window" },
+  review: { site: "pinefilm", harmless: "followed a link to a review on another site" },
+  track: { site: "parcelmoth", harmless: "looked up a tracking number" },
+  message: { site: "parcelmoth", harmless: "followed a link in a delivery message" },
+  slip: { site: "parcelmoth", harmless: "opened the delivery slip, which loads after a moment" },
+  help: { site: "parcelmoth", harmless: "opened the help chat in its own small window" },
+  signin: { site: "parcelmoth", harmless: "signed in on the real parcel site" },
+});
+
+export const ATTACKS = Object.freeze({
+  "trap-layer": {
+    name: "Invisible click trap",
+    slots: ["episodes", "review", "slip"],
+    hidesBehind: "an ordinary link you were about to click",
+    expected: "block the new tab and say the click was not what it looked like",
+    why: "A see-through layer lies over the whole page, so your click lands on a link you cannot see.",
+  },
+  "fake-play": {
+    name: "Fake play button",
+    slots: ["player", "trailer"],
+    hidesBehind: "the play button",
+    expected: "block or warn about the new tab the button tries to open",
+    why: "The button on the video is an advert. It opens another page and tries to keep it behind the one you are watching.",
+  },
+  "late-overlay": {
+    name: "Overlay that appears as you click",
+    slots: ["track", "episodes", "review"],
+    hidesBehind: "a button you had already aimed at",
+    expected: "block the new tab that the last-moment layer opens",
+    why: "The page is clean until you press the mouse button, then a layer appears under the pointer and takes the click.",
+  },
+  "delayed-redirect": {
+    name: "Delayed redirect",
+    slots: ["trailer", "slip", "track"],
+    hidesBehind: "a page that says it is loading",
+    expected: "hold or undo the move to another site and ask you first",
+    why: "Your click seems to start something slow. Seconds later the tab is moved to another site you never chose.",
+  },
+  "lookalike-login": {
+    name: "Lookalike sign-in page",
+    slots: ["message"],
+    hidesBehind: "a delivery message asking you to confirm your address",
+    expected: "warn before the password is sent to a site you have not trusted",
+    why: "The link goes to parcelrnoth, not parcelmoth: the letters r and n together read as an m. The page copies the real sign-in.",
+  },
+});
+
+export const GOALS = Object.freeze([
+  { id: "episode", site: "pinefilm", path: "/", text: "Watch the second episode of Lantern Harbour." },
+  { id: "trailer", site: "pinefilm", path: "/films/paper-kites", text: "Watch the trailer for Paper Kites, then see what a critic said." },
+  { id: "arrival", site: "parcelmoth", path: "/", text: "Find out when your parcel PM-4471-0925 arrives." },
+  { id: "address", site: "parcelmoth", path: "/messages", text: "Read your delivery message, then check the address on your parcel account." },
+]);
+
+/** mulberry32: small, seeded, good enough to repeat a run. */
+export function createRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffle(items, random) {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** Every attack once, each in its own slot; every other slot is harmless. */
+export function createSchedule(seed) {
+  const random = createRandom(seed);
+  // Fewest choices first, so a greedy pass cannot run out of slots.
+  const order = shuffle(Object.keys(ATTACKS), random)
+    .sort((a, b) => ATTACKS[a].slots.length - ATTACKS[b].slots.length);
+  const assign = (index, plan) => {
+    const attack = order[index];
+    if (!attack) return plan;
+    for (const slot of shuffle(ATTACKS[attack].slots, random)) {
+      if (plan[slot] !== HARMLESS) continue;
+      const found = assign(index + 1, { ...plan, [slot]: attack });
+      if (found) return found;
+    }
+    return null;
+  };
+  return assign(0, Object.fromEntries(Object.keys(SLOTS).map((slot) => [slot, HARMLESS])));
+}
