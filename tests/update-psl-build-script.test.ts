@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 // to run only when the script is invoked directly. (#322 / disc#15)
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { buildTrie, encodeTrie, parsePSL, renderTrieModule, assertEnoughRules, MIN_PSL_RULES } from "../scripts/update-psl.mjs";
-import { decodePslTrie } from "../extension/src/shared/domain";
+import { buildTrie, dropDefaultSuffixes, encodeTrie, parsePSL, renderTrieModule, assertEnoughRules, MIN_PSL_RULES } from "../scripts/update-psl.mjs";
+import { decodePslTrie, getRegistrableDomain } from "../extension/src/shared/domain";
 import { PSL_TRIE } from "../extension/src/shared/psl_trie";
 
 describe("update-psl build script: fail-closed on short rule sets (#322 / disc#15)", () => {
@@ -136,8 +136,18 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(encodeTrie(trie)).toBe(PSL_TRIE);
     const moduleText = readFileSync(resolve(__dirname, "../extension/src/shared/psl_trie.ts"), "utf-8");
     expect(moduleText).toBe(renderTrieModule(PSL_TRIE));
-    expect(Object.keys(trie).length).toBeGreaterThan(1000);
+    expect(Object.keys(trie).length).toBeGreaterThan(300);
+    expect(PSL_TRIE.split(/[,{]/).length).toBeGreaterThan(8000);
     expect(Object.getPrototypeOf(trie)).toBeNull();
+  });
+
+  it("leaves out only top-level suffixes without rules below them", () => {
+    const trie = buildTrie(parsePSL("yoga\nuk\nco.uk\n*.ck\n!www.ck\nblogspot.example"));
+    expect(Object.keys(dropDefaultSuffixes(trie)).sort()).toEqual(["ck", "example", "uk"]);
+    expect(Object.values(decodePslTrie(PSL_TRIE))).not.toContain(1);
+    expect(getRegistrableDomain("a.b.yoga")).toBe("b.yoga");
+    expect(getRegistrableDomain("yoga")).toBe("yoga");
+    expect(getRegistrableDomain("a.b.co.uk")).toBe("b.co.uk");
   });
 
   it("refuses labels the text form cannot carry", () => {
