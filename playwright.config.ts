@@ -41,7 +41,8 @@ export default defineConfig({
     },
     {
       name: "regression",
-      grep: /@regression/
+      // The @rollback tests ran in no CI job until they joined this one.
+      grep: /@(regression|rollback)/
     },
     {
       name: "phase2",
