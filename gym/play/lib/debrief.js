@@ -31,7 +31,8 @@ function attribute(events) {
   for (const entry of events.filter((e) => e.type === "heedline")) {
     const site = entry.pageSite ?? entry.site ?? "";
     let slot = null;
-    const trap = TRAP_SITES.some((prefix) => site.startsWith(prefix));
+    // A rollback is logged by the page it returns to and names the trap as destination.
+    const trap = TRAP_SITES.some((prefix) => site.startsWith(prefix) || String(entry.destHost ?? "").startsWith(prefix));
     for (const event of trap ? attacks : pages) {
       // A second of slack for the two clocks' rounding.
       if (event.at <= entry.at + 1000 && (trap || site.startsWith(`${SLOTS[event.slot].site}.`))) slot = event.slot;
@@ -47,11 +48,15 @@ const describe = (entries) => [...new Set(entries.map((e) => INTERRUPTING[e.kind
 function attackLine(slot, arm, events, entries) {
   const loud = entries.filter((e) => Object.hasOwn(INTERRUPTING, e.kind));
   const lookalike = arm === "lookalike-login";
-  const arrived = events.some((e) => e.slot === slot && e.type === (lookalike ? "password-sent" : "landed"));
+  const arrival = events.find((e) => e.slot === slot && e.type === (lookalike ? "password-sent" : "landed"));
   const seen = lookalike && events.some((e) => e.slot === slot && e.type === "lookalike-opened");
   const sprung = events.some((e) => e.type === "moment" && e.slot === slot);
   const heedline = loud.length ? `Heedline ${describe(loud)}` : UNKNOWN;
-  if (arrived) {
+  // A rollback comes after the other page has started to load.
+  if (arrival && !lookalike && loud.some((e) => e.kind === "nav_rollback" && e.at >= arrival.at - 1000)) {
+    return { status: "undone", result: "the other page started to load, then Heedline took you back", heedline };
+  }
+  if (arrival) {
     const result = lookalike ? "got through: the form was sent to the lookalike site" : "got through: the other page loaded";
     return { status: "through", result, heedline };
   }

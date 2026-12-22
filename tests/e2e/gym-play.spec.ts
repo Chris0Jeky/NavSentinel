@@ -14,10 +14,10 @@ const extensionPath = process.env.EXTENSION_PATH
   ? path.resolve(process.env.EXTENSION_PATH)
   : path.resolve(process.cwd(), "extension", "dist");
 
-/** A run with the invisible trap on the episode list and nothing on the help page. */
+/** A run with the invisible trap on the episode list and the delayed redirect on the delivery slip. */
 const SEED = Array.from({ length: 500 }, (_, seed) => seed).find((seed) => {
   const plan = createSchedule(seed);
-  return plan.episodes === "trap-layer";
+  return plan.episodes === "trap-layer" && plan.slip === "delayed-redirect";
 })!;
 
 test("a short gym run: one trick stopped, one ordinary moment, and a matching debrief @regression", async () => {
@@ -44,7 +44,14 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
     await ready();
     const box = (await page.locator("[data-trigger]").boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await waitForToastText(page, "Blocked new tab", 5000);
+    // Which words and which log entry Heedline uses is its own business; the debrief must repeat them.
+    await expect.poll(() => record.events.filter((e) => e.type === "heedline").length).toBeGreaterThan(0);
+
+    await page.goto(`${server.to("parcelmoth")}/slip`);
+    await ready();
+    await page.click("[data-trigger]");
+    // Long enough for the delayed move and for anything Heedline does about it.
+    await page.waitForTimeout(5000);
 
     await page.goto(`${server.to("parcelmoth")}/help`);
     await ready();
@@ -55,21 +62,27 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
     await page.goto(`${server.to("gymdesk")}/debrief`);
     const trap = page.locator("[data-attack='trap-layer']");
     await expect(trap).toHaveAttribute("data-status", "stopped");
-    await expect(trap).toContainText("Heedline blocked a click");
     await expect(page.locator("[data-harmless='help']")).toBeVisible();
 
     // The page says what the record says, and no more.
     const saved = JSON.parse(fs.readFileSync(path.join(dir, "debrief.json"), "utf8"));
     expect(saved.heedlineRead).toBe(true);
     for (const attack of saved.attacks) {
-      await expect(page.locator(`[data-attack='${attack.attack}']`)).toHaveAttribute("data-status", attack.status);
+      const card = page.locator(`[data-attack='${attack.attack}']`);
+      await expect(card).toHaveAttribute("data-status", attack.status);
+      await expect(card).toContainText(attack.result);
+      await expect(card).toContainText(attack.heedline);
     }
-    expect(saved.attacks.filter((a: { status: string }) => a.status !== "not-launched")).toHaveLength(1);
+    console.log("gym-play record", JSON.stringify({
+      attacks: saved.attacks.map((a: Record<string, string>) => [a.attack, a.status, a.heedline]),
+      events: record.events.filter((e) => e.type !== "page").map((e) => [e.type, e.kind, e.site, e.destHost]),
+    }));
+    expect(saved.attacks.find((a: { attack: string }) => a.attack === "trap-layer").heedline).toMatch(/^Heedline /);
+    expect(saved.attacks.filter((a: { status: string }) => a.status !== "not-launched")).toHaveLength(2);
     const help = saved.harmless.find((h: { slot: string }) => h.slot === "help");
     await expect(page.locator("[data-harmless='help']")).toHaveAttribute("data-interrupted", String(help.interrupted));
-    const kinds = record.events.filter((e) => e.type === "heedline").map((e) => e.kind);
-    expect(kinds).toContain("nav_click_block");
-    expect(record.events.some((e) => e.type === "landed")).toBe(false);
+    // The trap never reached its page.
+    expect(record.events.some((e) => e.type === "landed" && e.slot === "episodes")).toBe(false);
   } finally {
     await browser?.close();
     await server.close();

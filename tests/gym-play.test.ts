@@ -91,6 +91,21 @@ describe("control seat", () => {
 describe("debrief", () => {
   const page = (slot: string, at: number) => ({ seq: at, at, type: "page", slot });
 
+  it.each([["pinefilm.test"], ["lumenprize.test"]])("reports a redirect Heedline undid as undone, logged on %s", (site) => {
+    const debrief = buildDebrief({
+      plan: { trailer: "delayed-redirect" },
+      events: [
+        page("trailer", 1000),
+        { seq: 2, at: 2000, type: "moment", slot: "trailer", arm: "delayed-redirect" },
+        { seq: 3, at: 4300, type: "landed", slot: "trailer" },
+        { seq: 4, at: 4600, type: "heedline", kind: "nav_rollback", site, destHost: "lumenprize.test" },
+      ],
+      answers: [],
+      heedlineRead: true,
+    });
+    expect(debrief.attacks[0]).toMatchObject({ status: "undone", heedline: "Heedline rolled a redirect back" });
+  });
+
   it("says unknown where Heedline's log has nothing, and never guesses", () => {
     const debrief = buildDebrief({
       plan: { player: "fake-play", message: "lookalike-login", help: HARMLESS },
