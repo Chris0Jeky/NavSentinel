@@ -16,7 +16,8 @@ describe("withoutSecrets", () => {
     ["https://sp.test/acs?SAMLart=AAQA&RelayState=a", "https://sp.test/acs?SAMLart=&RelayState=a"],
     ["https://app.test/cb?code=ab%23c%26d;e&state=1", "https://app.test/cb?code=&state=1"],
     ["https://a.test/?u=b%3Fcode%3Dx%2523y%26state%3D1", "https://a.test/?u=b%3Fcode%3D%26state%3D1"],
-    ["https://a.test/?u=b%253Fcode%253Ds3cret%2526state%253D1", "https://a.test/?u=b%253Fcode%253D%2526state%253D1"]
+    ["https://a.test/?u=b%253Fcode%253Ds3cret%2526state%253D1", "https://a.test/?u=b%253Fcode%253D%2526state%253D1"],
+    ["https://a.test/?u=b%3Fnext%3Dc%253Fcode%253Ds3cret%26amount%3D1", "https://a.test/?u=b%3Fnext%3Dc%253Fcode%253D%26amount%3D1"]
   ])("empties the secret in %s", (url, expected) => {
     expect(withoutSecrets(url)).toBe(expected);
     expect(withoutSecrets(expected)).toBe(expected);

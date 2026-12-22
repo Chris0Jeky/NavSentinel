@@ -1126,6 +1126,39 @@ describe("SW integration: state persistence through session storage", () => {
       expect("14" in ((mock.sessionStore["ns_sw:pendingRollback"] ?? {}) as object)).toBe(rolledBack);
     });
 
+    it("honours an allowed navigation that started before the restart", async () => {
+      for (const [url, rolledBack] of [[other, false], ["https://destination.test/pay?code=s3cret", true]] as const) {
+        vi.resetModules();
+        const mock = await start({ "ns_sw:lastUrl": { "14": stored }, "ns_sw:allowStarted": { "14": otherStored } });
+        mock.emitCommitted({ ...commit, tabId: 14, url });
+        await flushAsync();
+        expect("14" in ((mock.sessionStore["ns_sw:pendingRollback"] ?? {}) as object)).toBe(rolledBack);
+      }
+    });
+
+    it("keeps a restored forward offer through the way back, or a failed way forward", async () => {
+      const state = () => ({
+        "ns_sw:pendingForward": { "14": { url: otherStored, returnUrl: stored, ts: Date.now() } },
+        "ns_sw:rollbackReturn": { "14": { url: stored, expiresAt: Date.now() + 5000 } },
+      });
+      const back = await start(state());
+      back.emitBeforeNavigate({ tabId: 14, frameId: 0, url: full });
+      await flushAsync();
+      expect(back.sessionStore["ns_sw:pendingForward"]).toHaveProperty("14");
+
+      vi.resetModules();
+      const failed = await start(state());
+      failed.emitErrorOccurred({ tabId: 14, frameId: 0, url: other });
+      await flushAsync();
+      expect(failed.sessionStore["ns_sw:pendingForward"]).toHaveProperty("14");
+
+      vi.resetModules();
+      const elsewhere = await start(state());
+      elsewhere.emitBeforeNavigate({ tabId: 14, frameId: 0, url: "https://source.test/other?code=s3cret" });
+      await flushAsync();
+      expect(elsewhere.sessionStore["ns_sw:pendingForward"]).not.toHaveProperty("14");
+    });
+
     it("recognises both ends of a restored forward offer", async () => {
       const offer = { "ns_sw:pendingForward": { "14": { url: otherStored, returnUrl: stored, ts: Date.now() } } };
       const ask = (mock: Awaited<ReturnType<typeof start>>, currentUrl: string) =>

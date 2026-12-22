@@ -277,8 +277,8 @@ export class SessionStateManager {
   private readonly restoredText = new Set<string>();
 
   /**
-   * Whether a remembered address is this one. Only an address read back after a restart
-   * may differ, and only in its secrets: an address remembered live must match exactly.
+   * Whether a remembered address is this one. Only an address whose text was read back
+   * after a restart may differ, and only in its secrets; any other must match exactly.
    */
   isRemembered(remembered: string | undefined, url: string): boolean {
     return remembered === url || (remembered !== undefined &&
