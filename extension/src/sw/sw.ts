@@ -90,7 +90,8 @@ const ROLLBACK_SUPPRESS_MS = 6000;
 const ROLLBACK_RETURN_TTL_MS = 5000;
 const TYPED_ORIGIN_TTL_MS = 5_000;
 const TYPED_ORIGIN_MAX_MS = 15_000;
-const USER_NAV_CONTEXT_TTL_MS = 10_000;
+/** Script moves closer together than this are one journey, judged from where it began. */
+const MOVE_JOURNEY_MS = 10_000;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
 const TABNAB_MAX_AGE_MS = 30 * 60_000;
@@ -106,9 +107,9 @@ const allowUntilByTab = swState.allowUntilByTab;
 const gestureUntilByTab = swState.gestureUntilByTab;
 const allowStartedByTab = swState.allowStartedByTab;
 const allowTargetByTab = swState.allowTargetByTab;
-const userNavContextUntilByTab = swState.userNavContextUntilByTab;
 const suppressUntilByTab = swState.suppressUntilByTab;
 const typedOriginByTab = swState.typedOriginByTab;
+const moveStartByTab = swState.moveStartByTab;
 const readyTabs = swState.readyTabs;
 const pendingRollbackByTab = swState.pendingRollbackByTab;
 const pendingForwardByTab = swState.pendingForwardByTab;
@@ -606,26 +607,6 @@ function getActiveRollbackReturn(tabId: number): { url: string; expiresAt: numbe
   return entry;
 }
 
-function hasRecentUserNavigationContext(tabId: number, now: number): boolean {
-  const contextUntil = userNavContextUntilByTab.get(tabId);
-  if (contextUntil !== undefined) {
-    if (now <= contextUntil) return true;
-    userNavContextUntilByTab.delete(tabId);
-  }
-
-  const gestureUntil = gestureUntilByTab.get(tabId);
-  if (gestureUntil !== undefined && now <= gestureUntil + USER_NAV_CONTEXT_TTL_MS) {
-    return true;
-  }
-
-  const priorCommit = lastCommittedByTab.get(tabId);
-  return !!priorCommit?.allowedAtCommit && now - priorCommit.ts <= USER_NAV_CONTEXT_TTL_MS;
-}
-
-function rememberUserNavigationContext(tabId: number, now: number): void {
-  userNavContextUntilByTab.set(tabId, now + USER_NAV_CONTEXT_TTL_MS);
-}
-
 function pruneExpiredGesture(tabId: number, now: number): void {
   const gestureUntil = gestureUntilByTab.get(tabId);
   if (gestureUntil !== undefined && now > gestureUntil) {
@@ -867,8 +848,8 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
           // supplied in the message.
           lastUrlByTab.set(tabId, topUrl);
         }
-        rememberUserNavigationContext(tabId, now);
         typedOriginByTab.delete(tabId);
+        moveStartByTab.delete(tabId);
         swState.persistAll();
       }
       sendResponse?.({ ok: true });
@@ -882,7 +863,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof tabId === "number" && senderUrl) {
         // This message restores only the source-page baseline when a cold worker
         // missed its initial commit. It deliberately creates no gesture, allow,
-        // target, or user-navigation-context capability. A trusted pointerdown
+        // or target capability. A trusted pointerdown
         // in any frame may precede top navigation, so accept content-script
         // child frames but use only Chrome's top-tab URL, never page-supplied
         // data or a subframe URL. Re-read the live tab before applying a sender
@@ -1303,7 +1284,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   if (isHistoryTraversal) {
     allowStartedByTab.delete(details.tabId);
     typedOriginByTab.delete(details.tabId);
-    userNavContextUntilByTab.delete(details.tabId);
+    moveStartByTab.delete(details.tabId);
     lastCommittedByTab.delete(details.tabId);
     swState.persistAll();
     return;
@@ -1317,8 +1298,17 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     typedOriginByTab.delete(details.tabId);
   }
 
-  if (isUserTyped) { swState.persistAll(); return; }
-  if (!isRedirect && !isLinkish) { swState.persistAll(); return; }
+  // A page can move the tab several times in a row. Judge each move from the page the
+  // person was on before the first, and return them there. A reload stays in the journey.
+  const started = moveStartByTab.get(details.tabId);
+  const journey = started && now - started.ts <= MOVE_JOURNEY_MS ? started.url : undefined;
+  const reloaded = details.transitionType === "reload" && journey !== undefined;
+
+  if (isUserTyped || (!isRedirect && !isLinkish && !reloaded)) {
+    moveStartByTab.delete(details.tabId);
+    swState.persistAll();
+    return;
+  }
 
   const inTypedOriginWindow = typedOriginEntry !== null && typedOriginEntry !== undefined
     && now - typedOriginEntry.ts < TYPED_ORIGIN_TTL_MS
@@ -1336,31 +1326,35 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   const startedAllowed = startedUrl === details.url;
   const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed;
   allowStartedByTab.delete(details.tabId);
-  const recentUserNavigationContext = hasRecentUserNavigationContext(details.tabId, now);
   pruneExpiredGesture(details.tabId, now);
 
+  const from = journey ?? prevUrl;
   const entry = {
     url: details.url,
-    ...(prevUrl !== undefined ? { prevUrl } : {}),
+    ...(from !== undefined ? { prevUrl: from } : {}),
     qualifiers,
     ts: now,
     allowedAtCommit
   };
 
   if (allowedAtCommit) {
+    moveStartByTab.delete(details.tabId);
     lastCommittedByTab.set(details.tabId, entry);
-    rememberUserNavigationContext(details.tabId, now);
     swState.persistAll();
     return;
   }
 
-  if (!prevUrl) {
+  if (!from) {
     lastCommittedByTab.delete(details.tabId);
     swState.persistAll();
     return;
   }
+  // Only a web page can be returned to, so only a web page starts a journey.
+  if (/^https?:/i.test(from)) moveStartByTab.set(details.tabId, { url: from, ts: now });
 
-  if (!recentUserNavigationContext && isSameRegistrableNavigation(prevUrl, details.url)) {
+  // A site moving between its own pages is never undone, however late it moves after a
+  // click: it could show the same content in place. The hop off the site still is.
+  if (isSameRegistrableNavigation(from, details.url)) {
     lastCommittedByTab.delete(details.tabId);
     swState.persistAll();
     return;
@@ -1385,7 +1379,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // (never a missed rollback). Send now if the tab is already ready. (#323)
   const rollbackEntry = {
     url: details.url,
-    ...(prevUrl !== undefined ? { prevUrl } : {}),
+    prevUrl: from,
     qualifiers
   };
   pendingRollbackByTab.set(details.tabId, rollbackEntry);

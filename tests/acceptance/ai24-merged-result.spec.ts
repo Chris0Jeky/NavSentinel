@@ -88,7 +88,7 @@ test("AI-24: merged #356/#464/#466 behaviour in branded Chrome", async ({}, test
       await trustedClick(page, "#delayed");
       await expect.poll(() => observer.commitsSince(before).some((commit) => /level4-visual-mimicry\.html/.test(commit.url)), { timeout: 8000, message: "Level 4 commits first" }).toBe(true);
       await expect.poll(() => /level10-redirects-and-forms\.html/.test(page.url()), { timeout: 20_000, message: "rolled back to Level 10" }).toBe(true);
-      const toast = await waitForToast(page, /rolled back a suspicious redirect to 127\.0\.0\.1/, 8000);
+      const toast = await waitForToast(page, /rolled back a suspicious redirect to localhost/, 8000);
       session.note(`2: rollback toast "${toast.text}" buttons ${JSON.stringify(toast.buttons)}; commits ${observer.describeCommits(before)}`);
       await session.screenshot(page, "ai24-delayed-redirect-rollback-toast");
       expect(toast.buttons).toContain("Proceed");

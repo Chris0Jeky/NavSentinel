@@ -1263,7 +1263,7 @@ function resolveFormAction(form: HTMLFormElement, submitter?: HTMLElement | null
  * `client_redirect`/`server_redirect`/`link` commits, not for user-typed ones,
  * only when no allowance covers the commit, only when a previous URL is known,
  * not inside the 6s rollback-suppress window, and NOT for a same-registrable-
- * domain hop that follows no recent user-navigation context (a deliberate
+ * domain hop (a deliberate
  * false-positive trade — see the "Exactly when the rollback layer fires"
  * section of `docs/Architecture_and_Data_Flow.md` for the full list). The
  * @rollback lane exercises this via gym fixtures that navigate with a plain
