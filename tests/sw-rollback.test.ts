@@ -276,12 +276,12 @@ describe("service worker rollback gating", () => {
     mock.emitBeforeNavigate({
       tabId: 11,
       frameId: 0,
-      url: "https://example.test/late"
+      url: "https://elsewhere.test/late"
     });
     mock.emitCommitted({
       tabId: 11,
       frameId: 0,
-      url: "https://example.test/late",
+      url: "https://elsewhere.test/late",
       transitionType: "link",
       transitionQualifiers: []
     });
@@ -293,46 +293,130 @@ describe("service worker rollback gating", () => {
 
     expect(response.shouldRollback).toBe(true);
     expect(response.entry?.allowedAtCommit).toBe(false);
-    expect(response.entry?.url).toBe("https://example.test/late");
+    expect(response.entry?.url).toBe("https://elsewhere.test/late");
   });
 
-  it("keeps rolling back a delayed same-domain navigation after a prior page commit", async () => {
+  it.each([
+    ["the same host", "https://www.example.test/late"],
+    ["another host of the site", "https://checkout.example.test/late"]
+  ])("leaves a late move to %s alone, and still undoes the hop off the site", async (_label, late) => {
     const mock = createChromeMock();
     vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
     await import("../extension/src/sw/sw");
-
-    mock.emitCommitted({
-      tabId: 12,
-      frameId: 0,
-      url: "https://example.test/origin",
-      transitionType: "typed",
-      transitionQualifiers: []
-    });
-
-    mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 800 }, { tab: { id: 12 } });
-    vi.setSystemTime(new Date("2026-03-17T12:00:02.200Z"));
-    mock.emitBeforeNavigate({
-      tabId: 12,
-      frameId: 0,
-      url: "https://example.test/late"
-    });
-    mock.emitCommitted({
-      tabId: 12,
-      frameId: 0,
-      url: "https://example.test/late",
-      transitionType: "link",
-      transitionQualifiers: []
-    });
-
-    const response = mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 12 } }) as {
-      shouldRollback: boolean;
-      entry?: { allowedAtCommit?: boolean; prevUrl?: string; url?: string };
+    const tab = { id: 12, url: "https://www.example.test/origin" };
+    const move = (at: string, url: string) => {
+      vi.setSystemTime(new Date(at));
+      mock.emitBeforeNavigate({ tabId: 12, frameId: 0, url });
+      mock.emitCommitted({ tabId: 12, frameId: 0, url, transitionType: "link", transitionQualifiers: ["client_redirect"] });
+      return mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 12 } }) as {
+        shouldRollback: boolean;
+        entry?: { prevUrl?: string; url?: string };
+      };
     };
 
-    expect(response.shouldRollback).toBe(true);
-    expect(response.entry?.allowedAtCommit).toBe(false);
-    expect(response.entry?.prevUrl).toBe("https://example.test/origin");
-    expect(response.entry?.url).toBe("https://example.test/late");
+    mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 800 }, { tab });
+    // Past the click's allowance, well inside the ten seconds that used to undo it.
+    expect(move("2026-03-17T12:00:02.200Z", late).shouldRollback).toBe(false);
+
+    const off = move("2026-03-17T12:00:03.200Z", "https://elsewhere.test/landing");
+    expect(off.shouldRollback).toBe(true);
+    // Back to the page they clicked on, not to a page that would only send them off again.
+    expect(off.entry).toMatchObject({ prevUrl: tab.url, url: "https://elsewhere.test/landing" });
+  });
+
+  describe("several script moves in a row", () => {
+    const start = "https://www.example.test/origin";
+    async function journey() {
+      const mock = createChromeMock();
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      const at = (s: number) => vi.setSystemTime(new Date(Date.parse("2026-03-17T12:00:00.000Z") + s * 1000));
+      const click = (url: string) => mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 800 }, { tab: { id: 12, url } });
+      const move = (s: number, url: string, transitionType = "link") => {
+        at(s);
+        mock.emitBeforeNavigate({ tabId: 12, frameId: 0, url });
+        mock.emitCommitted({ tabId: 12, frameId: 0, url, transitionType, transitionQualifiers: [] });
+        return mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 12 } }) as {
+          shouldRollback: boolean;
+          entry?: { prevUrl?: string; url?: string };
+        };
+      };
+      at(0);
+      click(start);
+      return { mock, at, click, move };
+    }
+
+    it("still undoes a hop off the site when the landing page moves on before it is ready", async () => {
+      const { mock, move } = await journey();
+      expect(move(2.2, "https://elsewhere.test/").shouldRollback).toBe(true);
+      const next = move(2.3, "https://elsewhere.test/landing");
+      expect(next.shouldRollback).toBe(true);
+      expect(next.entry).toMatchObject({ prevUrl: start, url: "https://elsewhere.test/landing" });
+      mock.dispatchRuntimeMessage({ type: "ns-ready" }, { tab: { id: 12 } });
+      expect(mock.chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        12,
+        expect.objectContaining({ type: "ns-rollback", url: "https://elsewhere.test/landing", prevUrl: start }),
+        expect.any(Function)
+      );
+    });
+
+    it("leaves the return to the starting site alone", async () => {
+      const { move } = await journey();
+      expect(move(2.2, "https://elsewhere.test/").shouldRollback).toBe(true);
+      expect(move(2.4, "https://www.example.test/back").shouldRollback).toBe(false);
+    });
+
+    it("returns to the page being read once the moves have settled", async () => {
+      const { move } = await journey();
+      expect(move(2.2, "https://www.example.test/article").shouldRollback).toBe(false);
+      expect(move(13, "https://elsewhere.test/").entry?.prevUrl).toBe("https://www.example.test/article");
+    });
+
+    it("keeps a reload of the landing page in the journey", async () => {
+      const { move } = await journey();
+      move(2.2, "https://elsewhere.test/");
+      expect(move(2.4, "https://elsewhere.test/", "reload").entry?.prevUrl).toBe(start);
+      expect(move(2.6, "https://elsewhere.test/landing").entry?.prevUrl).toBe(start);
+    });
+
+    it("leaves a reload alone when nothing moved the tab before it", async () => {
+      const { move } = await journey();
+      expect(move(2.2, start, "reload").shouldRollback).toBe(false);
+    });
+
+    it("does not start from a page it could not return to", async () => {
+      const { click, move } = await journey();
+      click("chrome-extension://newtab/index.html");
+      move(2.2, "https://shop.test/");
+      expect(move(2.6, "https://shop.test/home").shouldRollback).toBe(false);
+    });
+
+    it("forgets the journey when the tab closes", async () => {
+      const { mock, move } = await journey();
+      move(2.2, "https://www.example.test/out");
+      mock.emitTabRemoved(12);
+      move(2.4, "https://shop.test/");
+      expect(move(2.6, "https://shop.test/home").shouldRollback).toBe(false);
+    });
+
+    it("starts afresh at a click", async () => {
+      const { click, move } = await journey();
+      move(2.2, "https://www.example.test/article");
+      click("https://www.example.test/article");
+      expect(move(4.5, "https://elsewhere.test/").entry?.prevUrl).toBe("https://www.example.test/article");
+    });
+
+    it("lets a page reached by a form or an approved move navigate its own site", async () => {
+      const form = await journey();
+      form.move(2.2, "https://elsewhere.test/");
+      form.move(2.4, "https://bank.test/result", "form_submit");
+      expect(form.move(3, "https://bank.test/next").shouldRollback).toBe(false);
+
+      form.move(9, "https://third.test/");
+      form.mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url: "https://third.test/in" }, { tab: { id: 12 } });
+      expect(form.move(9.5, "https://third.test/in").shouldRollback).toBe(false);
+      expect(form.move(10, "https://third.test/next").shouldRollback).toBe(false);
+    });
   });
 
   it("allows an exact same-tab target that was pre-approved before a slow commit", async () => {
@@ -1363,12 +1447,12 @@ describe("service worker rollback gating", () => {
     mock.emitBeforeNavigate({
       tabId: 17,
       frameId: 0,
-      url: "https://example.test/late"
+      url: "https://elsewhere.test/late"
     });
     mock.emitCommitted({
       tabId: 17,
       frameId: 0,
-      url: "https://example.test/late",
+      url: "https://elsewhere.test/late",
       transitionType: "link",
       transitionQualifiers: []
     });
@@ -1380,7 +1464,7 @@ describe("service worker rollback gating", () => {
 
     expect(response.shouldRollback).toBe(true);
     expect(response.entry?.allowedAtCommit).toBe(false);
-    expect(response.entry?.url).toBe("https://example.test/late");
+    expect(response.entry?.url).toBe("https://elsewhere.test/late");
   });
 
   it("does not roll back a server redirect that follows a typed navigation", async () => {
@@ -2071,61 +2155,6 @@ describe("service worker rollback gating", () => {
       shouldRollback: boolean;
     };
 
-    expect(response.shouldRollback).toBe(false);
-  });
-
-  it("clears user navigation context when a tab is removed (prevents tab-ID reuse leak)", async () => {
-    const mock = createChromeMock();
-    vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
-    await import("../extension/src/sw/sw");
-
-    // Establish user nav context via gesture + allowed commit
-    mock.dispatchRuntimeMessage(
-      { type: "ns-nav-gesture", ttlMs: 1500, url: "https://example.test/origin" },
-      { tab: { id: 70, url: "https://example.test/origin" } }
-    );
-    mock.emitBeforeNavigate({
-      tabId: 70,
-      frameId: 0,
-      url: "https://example.test/page"
-    });
-    mock.emitCommitted({
-      tabId: 70,
-      frameId: 0,
-      url: "https://example.test/page",
-      transitionType: "link",
-      transitionQualifiers: []
-    });
-
-    // Tab removed
-    mock.emitTabRemoved(70);
-
-    // Tab ID reused by a new tab — typed commit to establish prevUrl
-    mock.emitCommitted({
-      tabId: 70,
-      frameId: 0,
-      url: "https://safe.test/new-tab",
-      transitionType: "typed",
-      transitionQualifiers: []
-    });
-
-    // Same-domain redirect after typed-origin expired — should be exempted
-    // by the registrable-domain check, NOT blocked by stale user nav context
-    vi.setSystemTime(new Date("2026-03-17T12:00:11.000Z"));
-    mock.emitCommitted({
-      tabId: 70,
-      frameId: 0,
-      url: "https://safe.test/login",
-      transitionType: "link",
-      transitionQualifiers: ["server_redirect"]
-    });
-
-    const response = mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 70 } }) as {
-      shouldRollback: boolean;
-    };
-
-    // Without the fix, stale userNavContextUntilByTab would suppress
-    // the same-domain exemption, causing a false-positive rollback
     expect(response.shouldRollback).toBe(false);
   });
 

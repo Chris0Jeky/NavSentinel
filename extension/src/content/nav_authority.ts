@@ -44,7 +44,8 @@ export function resolveDeclaredFormActionUrl(
  * destination exists only in script the extension cannot see. A child-frame
  * click with no such in-frame navigation intent therefore grants no tab-wide
  * authority, and any top-frame navigation that follows is evaluated by the
- * EXISTING rollback path rather than being silently allowed.
+ * EXISTING rollback path rather than being silently allowed. (That path leaves
+ * moves within the tab's own site alone, whichever frame made them.)
  *
  * This never blocks a navigation and adds no new UI: the worst case for a
  * misjudged benign click is the existing "rolled back a suspicious redirect"

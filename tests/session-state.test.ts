@@ -181,11 +181,12 @@ describe("SessionStateManager", () => {
         "82": "9999999999999999",
         "83": 500,
       },
-      // userNavContextUntil: a NaN/string value would fake a recent-user-nav context and
-      // suppress rollback triggering; previously had NO test of any kind. (#365 review F-2)
-      "ns_sw:userNavContextUntil": {
-        "84": NaN,
-        "85": 1000,
+      // moveStart: where a rollback returns; it must survive a worker restart.
+      "ns_sw:moveStart": {
+        "86": { url: "https://start.test/", ts: 5 },
+        "87": { url: 3, ts: 5 },
+        "88": { url: "https://start.test/", ts: "5" },
+        "89": null,
       },
       // simple string map: a numeric value would break domain parsing on prevUrl.
       "ns_sw:lastUrl": {
@@ -237,10 +238,9 @@ describe("SessionStateManager", () => {
     expect(mgr.typedOriginByTab.has(73)).toBe(false); // deadline Infinity
     expect(mgr.allowUntilByTab.has(80)).toBe(false); // non-number
     expect(mgr.allowUntilByTab.get(81)).toBe(12345);
+    expect([...mgr.moveStartByTab]).toEqual([[86, { url: "https://start.test/", ts: 5 }]]);
     expect(mgr.suppressUntilByTab.has(82)).toBe(false); // numeric string coerces under `<=`
     expect(mgr.suppressUntilByTab.get(83)).toBe(500);
-    expect(mgr.userNavContextUntilByTab.has(84)).toBe(false); // NaN
-    expect(mgr.userNavContextUntilByTab.get(85)).toBe(1000);
     expect(mgr.lastUrlByTab.has(90)).toBe(false); // numeric, not a string
     expect(mgr.lastUrlByTab.get(91)).toBe("https://ok.test/");
     expect(mgr.redirectChainData.has(100)).toBe(false); // startedAt "bad"
@@ -595,6 +595,8 @@ describe("SessionStateManager", () => {
     mgr.redirectChainData.set(8, { hops: [], startedAt: 0 });
 
     // Delete tab 7
+    mgr.moveStartByTab.set(7, { url: "https://start.test/", ts: 1 });
+    mgr.moveStartByTab.set(8, { url: "https://start.test/", ts: 2 });
     mgr.deleteTab(7);
     await new Promise((r) => setTimeout(r, 0));
 
@@ -617,6 +619,7 @@ describe("SessionStateManager", () => {
     // Verify session storage also persisted the cleanup
     const stored = await sessionStorage.mock.get("ns_sw:allowUntil");
     expect(stored["ns_sw:allowUntil"]).toEqual({ "8": 200 });
+    expect([...mgr.moveStartByTab.keys()]).toEqual([8]);
   });
 
   // -----------------------------------------------------------------------
@@ -968,7 +971,6 @@ describe("SW integration: state persistence through session storage", () => {
     expect(mock.sessionStore["ns_sw:gestureUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowTarget"]).toBeUndefined();
-    expect(mock.sessionStore["ns_sw:userNavContextUntil"]).toBeUndefined();
 
     mock.setTabUrl(9, "https://origin.test/spa-route");
     mock.dispatchRuntimeMessage(
@@ -993,7 +995,6 @@ describe("SW integration: state persistence through session storage", () => {
     expect(mock.sessionStore["ns_sw:gestureUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowTarget"]).toBeUndefined();
-    expect(mock.sessionStore["ns_sw:userNavContextUntil"]).toBeUndefined();
   });
 
   it("does not let a stale nav context rewind a newer top-frame commit", async () => {

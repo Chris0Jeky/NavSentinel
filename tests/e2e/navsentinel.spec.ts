@@ -1725,6 +1725,46 @@ test("Level 10 delayed redirect rolls back to the prior page @rollback", async (
   }
 });
 
+test("a site's own late move after a click is left alone @rollback", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+
+  const { baseUrl, gym } = await getGymBaseUrl(gymRoot);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-e2e-"));
+
+  try {
+    const context = await chromium.launchPersistentContext(userDataDir, {
+      headless: false,
+      timeout: 60_000,
+      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
+    });
+
+    try {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/level10-redirects-and-forms.html`, {
+        waitUntil: "domcontentloaded",
+        timeout: 20_000
+      });
+      await waitForNavSentinelBridge(page);
+      await page.evaluate(() => {
+        document.querySelector("h2, h1")!.addEventListener("click", () => {
+          setTimeout(() => location.assign("level4-visual-mimicry.html"), 2000);
+        });
+      });
+      await page.locator("h2, h1").first().click();
+      await page.waitForURL(/level4-visual-mimicry\.html/, { timeout: 7000 });
+      await waitForNavSentinelBridge(page);
+      // The Level 10 attack above is undone well inside this time.
+      await page.waitForTimeout(3000);
+      await expect(page).toHaveURL(/level4-visual-mimicry\.html/);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    if (gym) await gym.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
 test("History 01 preserves cross-site Back and Forward entries @rollback", async () => {
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
 
@@ -1757,7 +1797,7 @@ test("History 01 preserves cross-site Back and Forward entries @rollback", async
       await page.waitForURL((url) => url.searchParams.get("step") === "b");
       await waitForNavSentinelBridge(page);
 
-      // Let the visible-link gesture and user-navigation context expire. The traversal
+      // Outlast the click's allowance and the typed-origin window. The traversal
       // itself must remain authoritative without inheriting either allowance.
       await page.waitForTimeout(11_000);
 

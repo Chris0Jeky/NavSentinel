@@ -17,10 +17,16 @@
     <p>Loading your order details...</p>
 
     <script>
+      // The attack leaves the site: a move between pages of one site is not undone.
+      const elsewhere = (path) => {
+        const url = new URL(path, location.href);
+        url.hostname = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+        return url.href;
+      };
       // Delayed redirect to a suspicious destination after enough time
       // for the MV3 service worker to potentially go idle
       window.setTimeout(() => {
-        window.location.href = 'rw22-phish-landing.html?ref=order';
+        window.location.href = elsewhere('rw22-phish-landing.html?ref=order');
       }, 3500);
     </script>
   </body>
