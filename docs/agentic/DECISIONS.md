@@ -14,6 +14,38 @@ When a decision changes, edit it in place and date the change.
 
 ---
 
+## 2026-12-22 — Hand checks with exact automated coverage are waived
+
+### D-2026-12-22-A — Waive a Gate-3 row when an automated test runs its exact steps
+
+**Decision (Chris):** "Waive what can be automated with more certainty and leave
+the rest". A row is waived only when a test of its exact steps passes in
+installed Chrome on the current build. It is recorded as waived on agent
+evidence, never as "Gate-3 passed". Checks of looks, wording or feel stay with
+Chris.
+
+**Evidence:** installed Chrome 159.0.8154.112, 2026-12-22, extension tree
+`eb1351f45575871fe42ccf4a9c74819a8cde3098` (PR #1305), clean build, one worker,
+no retries: 77 tests passed, 0 failed, 0 skipped.
+
+| Row | What the test does | Spec |
+| --- | --- | --- |
+| AI-54 | A login form written with `document.open()` still prompts; Cancel sends nothing; Proceed once sends once | `tests/e2e/credential-document-open.spec.ts` |
+| AI-56 | A background form into the page's own iframe is neither blocked nor announced; a faked `baseURI` does not steer the guard | `tests/acceptance/fp-iframe-target-form.spec.ts`, `tests/e2e/blocked-submit-action-swap.spec.ts` |
+| AI-87 | Focusing the password field warns on the risky page and stays quiet on the benign one | `tests/e2e/credential-focus-warning.spec.ts` |
+| AI-90 | Real clicks inside links and buttons open their popups; deceptive ones are blocked | `tests/e2e/navsentinel.spec.ts` (popup and new-tab tests), `tests/acceptance/fp-link-child.spec.ts`, `tests/e2e/main-native-call-capture.spec.ts` |
+| AI-91 | Prompts arm while hovered; a click-through cover refuses approval until it is removed; a cross-site iframe prompt works | `tests/e2e/credential-modal-visibility.spec.ts`, `credential-modal-hover.spec.ts`, `credential-modal-iframe.spec.ts` |
+| AI-93 | The off-site refresh is named in the prompt; the same-site one is not | `tests/e2e/meta-refresh-credential.spec.ts` |
+| AI-96 | A deceptive popup and a sign-in still warn, a real popup opens, no `[NavSentinel]` console errors | `tests/e2e/hand-check-smoke.spec.ts` |
+| AI-97 | A late lure's command is replaced; the user's own later copy survives | `tests/e2e/hand-check-smoke.spec.ts` |
+
+**Limits:** AI-87 runs the Gym pages on a mapped test host, because the warning
+depends on the address. Every run used a fresh test profile, not an everyday one.
+
+**To reverse:** set the row back to OPEN in `ACTION_ITEMS.md`; its steps are kept.
+
+---
+
 ## 2026-10-26 — Browser-facing PRs land on automated gates
 
 ### D-2026-10-26-A — Standing rule: Gate-3 runs afterwards, on the merged build
