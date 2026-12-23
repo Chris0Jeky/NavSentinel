@@ -98,14 +98,15 @@ export function uiGuardLoaderTemplate(chunkPath) {
  * A button the page removed meanwhile cannot be named again. If it carried its own
  * destination or method the form stays: it would go to another address, or put the
  * password in the URL.
- * A person's submit in a frame is reported as theirs, as capture_isolated would have done
+ * A submit from a click on the form's own button is reported as the person's, as capture_isolated would have done
  * (#898): the resent event no longer follows their click closely.
  */
 export const CREDENTIAL_SUBMIT_HOLD =
+  "let clicked=[],clickAt=0;addEventListener('click',e=>{if(e.isTrusted){clicked=e.composedPath();clickAt=performance.now()}},true);" +
   "const held=new Map(),fields=Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'elements').get,send=HTMLFormElement.prototype.requestSubmit;" +
-  "const hold=e=>{const f=e.target;if(!e.isTrusted||!(f instanceof HTMLFormElement)||!Array.from(fields.call(f)).some(i=>i instanceof HTMLInputElement&&i.type==='password'))return;e.preventDefault();e.stopImmediatePropagation();held.set(f,[e.submitter,navigator.userActivation?.isActive])};" +
+  "const hold=e=>{const f=e.target;if(!e.isTrusted||!(f instanceof HTMLFormElement)||!held.has(f)&&!Array.from(fields.call(f)).some(i=>i instanceof HTMLInputElement&&i.type==='password'))return;e.preventDefault();e.stopImmediatePropagation();held.set(f,[e.submitter,clicked.includes(e.submitter)&&performance.now()-clickAt<1000])};" +
   "addEventListener('submit',hold,true);" +
-  "const release=()=>{removeEventListener('submit',hold,true);for(const[f,[s,own]]of held){if(own)try{chrome.runtime.sendMessage({type:'ns-submit',own:true})}catch(_){}try{send.call(f,s)}catch(_){s?.matches('[formaction],[formmethod]')||send.call(f)}}};";
+  "const release=()=>{removeEventListener('submit',hold,true);for(const[f,[s,own]]of held){const live=f.isConnected;try{send.call(f,s)}catch(_){if(s?.matches('[formaction],[formmethod]'))continue;send.call(f)}if(own&&live)try{chrome.runtime.sendMessage({type:'ns-submit',own:true})}catch(_){}}};";
 
 /** The document_start loader for credential_guard. */
 export function credentialLoaderTemplate(chunkPath) {

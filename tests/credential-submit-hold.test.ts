@@ -19,6 +19,14 @@ function submit(target: HTMLFormElement, trusted = true): boolean {
   return target.dispatchEvent(event);
 }
 
+function click(target: Element, trusted = true): void {
+  const event = new MouseEvent("click", { bubbles: true, composed: true });
+  Object.defineProperty(event, "isTrusted", { value: trusted });
+  // Only the loader's listener matters here, not the button's own submit.
+  target.addEventListener("click", (e) => e.preventDefault(), { once: true });
+  target.dispatchEvent(event);
+}
+
 beforeEach(() => {
   sent = [];
   // As the browser does: a button that is no longer the form's own is refused.
@@ -27,7 +35,6 @@ beforeEach(() => {
     sent.push([this, submitter]);
   };
   messages = [];
-  Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true, writable: true });
   vi.stubGlobal("chrome", { runtime: { getURL: (path: string) => path, sendMessage: (message: unknown) => { messages.push(message); } } });
   vi.stubGlobal("__import", () => new Promise((resolve, reject) => {
     settle = { load: () => resolve({}), fail: () => reject(new Error("gone")) };
@@ -62,19 +69,34 @@ describe("a password form sent before the credential guard has loaded", () => {
   it.each([["formaction", "/login"], ["formmethod", "post"]])("stays when the removed button named its own %s", async (name, value) => {
     const target = form('<input type="password">');
     target.querySelector("button")!.setAttribute(name, value);
+    click(target.querySelector("button")!);
     submit(target);
     target.querySelector("button")!.remove();
     settle.load();
     await new Promise((done) => setTimeout(done, 0));
     expect(submit(target), "the hold has ended").toBe(true);
     expect(sent).toEqual([]);
+    expect(messages, "nothing was sent, so nothing is reported").toEqual([]);
   });
 
-  it.each([true, false])("tells the worker whether a person sent it (%s)", async (person) => {
-    Object.assign(navigator, { userActivation: { isActive: person } });
+  it("keeps holding a form whose password field turned into text", async () => {
     const target = form('<input type="password">');
     submit(target);
-    Object.assign(navigator, { userActivation: { isActive: false } });
+    target.querySelector("input")!.type = "text";
+    expect(submit(target)).toBe(false);
+    settle.load();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it.each([
+    ["a click on its button", true, "button", true],
+    ["a click elsewhere", false, "input", true],
+    ["a click the page made up", false, "button", false],
+    ["no click", false, "", true],
+  ])("reports a submit as the person's only after they clicked its button: %s", async (_, person, selector, trusted) => {
+    const target = form('<input type="password">');
+    if (selector) click(target.querySelector(selector)!, trusted);
+    submit(target);
     expect(messages).toEqual([]);
     settle.load();
     await vi.waitFor(() => expect(sent).toHaveLength(1));
