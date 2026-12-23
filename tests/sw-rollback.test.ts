@@ -159,7 +159,7 @@ function createChromeMock(options: { deferSends?: boolean } = {}) {
       }
     },
     emitBeforeNavigate(details: { tabId: number; frameId: number; url: string }) {
-      beforeNavigate.emit(details);
+      beforeNavigate.emit({ ...details, timeStamp: Date.now() } as typeof details);
     },
     emitCommitted(details: {
       tabId: number;
@@ -169,6 +169,9 @@ function createChromeMock(options: { deferSends?: boolean } = {}) {
       transitionQualifiers?: string[];
     }) {
       committed.emit(details);
+    },
+    emitCreatedNavigationTarget(details: { tabId: number; sourceTabId: number; sourceFrameId: number; url: string; timeStamp: number }) {
+      createdNavigationTarget.emit(details);
     },
     emitErrorOccurred(details: { tabId: number; frameId: number; url?: string }) {
       errorOccurred.emit(details);
@@ -282,6 +285,70 @@ describe("service worker rollback gating", () => {
     mock.emitBeforeNavigate({ tabId: 7, frameId: 0, url: "https://shop.test/pay" });
     vi.setSystemTime(start + begins + 9_000);
     mock.emitCommitted({ tabId: 7, frameId: 0, url: "https://bank.test/", transitionType: "link", transitionQualifiers });
+    expect(mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 7 } }))
+      .toMatchObject({ shouldRollback: undone });
+  });
+
+  // Times are relative to the click; the new tab opens 20 ms after it.
+  it.each([
+    ["undoes the old tab's move when the new tab is reported after the click", ["click", "tab"], true],
+    ["undoes it when the new tab is reported first", ["tab", "click"], true],
+    ["undoes it when the page also asks for that address", ["click", "tab", "ask"], true],
+    ["undoes it when the move is reported before the new tab", ["click", "move", "tab"], true],
+    ["undoes a form it sends", ["click", "tab", "form"], true],
+    ["leaves a form sent after a second click", ["click", "tab", "click2", "form"], false],
+    ["leaves a move that an earlier click began", ["click", "move", "click2", "tab2"], false],
+    ["leaves the click's move when the person middle-clicks a link", ["click", "own", "tab"], false],
+    ["leaves a slow form after such a middle click", ["click", "own", "tab", "late", "form"], false],
+    ["undoes it when the middle click came after the new tab", ["click", "ownAfter", "tab"], true],
+    ["undoes it when a middle click opened nothing and the tab came later", ["click", "own", "laterTab"], true],
+    ["leaves the second click's move when the first click is reported late", ["click2", "click", "tab"], false],
+    ["leaves the move after a second click", ["click", "tab", "click2"], false],
+    ["leaves the move after a second click that is reported before the new tab", ["click", "click2", "tab"], false],
+    ["leaves the move Heedline itself approved", ["click", "tab", "approve"], false],
+  ])("one click, one move: %s", async (_name, events, undone) => {
+    const mock = createChromeMock();
+    vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+    await import("../extension/src/sw/sw");
+    const start = Date.now();
+    const sender = { tab: { id: 7, url: "https://shop.test/" } };
+    const ad = "https://ad.test/";
+    const click = (ts: number) => {
+      mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 1500, ts }, sender);
+      mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 5_000, ts }, sender);
+    };
+    let transitionType = "link";
+    const report: Record<string, () => void> = {
+      click: () => click(start),
+      click2: () => click(start + 40),
+      tab: () => mock.emitCreatedNavigationTarget({
+        tabId: 8, sourceTabId: 7, sourceFrameId: 0, url: "https://shop.test/film", timeStamp: start + 20,
+      }),
+      ask: () => { mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url: ad, byPage: true }, sender); },
+      own: () => { mock.dispatchRuntimeMessage({ type: "ns-own-tab", ts: start + 10 }, sender); },
+      move: () => { vi.setSystemTime(start + 30); mock.emitBeforeNavigate({ tabId: 7, frameId: 0, url: ad }); vi.setSystemTime(start + 60); },
+      form: () => { transitionType = "form_submit"; },
+      ownAfter: () => { mock.dispatchRuntimeMessage({ type: "ns-own-tab", ts: start + 55 }, sender); },
+      late: () => { vi.setSystemTime(start + 5_010); },
+      laterTab: () => {
+        vi.setSystemTime(start + 1_500);
+        mock.emitCreatedNavigationTarget({
+          tabId: 8, sourceTabId: 7, sourceFrameId: 0, url: "https://shop.test/film", timeStamp: start + 1_400,
+        });
+      },
+      tab2: () => mock.emitCreatedNavigationTarget({
+        tabId: 8, sourceTabId: 7, sourceFrameId: 0, url: "https://shop.test/film", timeStamp: start + 50,
+      }),
+      approve: () => { mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url: ad }, sender); },
+    };
+    // The slow form must outlast the allowance, so its click is reported at once.
+    vi.setSystemTime(events.includes("late") ? start : start + 60);
+    for (const event of events) report[event]!();
+    if (!events.includes("move")) mock.emitBeforeNavigate({ tabId: 7, frameId: 0, url: ad });
+    mock.emitCommitted({
+      tabId: 7, frameId: 0, url: ad, transitionType,
+      transitionQualifiers: transitionType === "link" ? ["client_redirect"] : [],
+    });
     expect(mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 7 } }))
       .toMatchObject({ shouldRollback: undone });
   });

@@ -116,7 +116,8 @@ const budgets = [
     // consent_gate file below, which has its own ceiling.
     // Raised 21 -> 21.5: the slow-server rule adds 43 B to a file that had 6 B left. The
     // owner allows up to 25KB (2026-12-23) before code has to move out.
-    maxKB: 21.5,
+    // Raised 21.5 -> 22 (#1326): one click pays for one move.
+    maxKB: 22,
   },
   {
     label: "consent gate (worker)",

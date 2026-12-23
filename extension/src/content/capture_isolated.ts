@@ -604,7 +604,7 @@ function handleBridgeMessage(message: unknown): void {
         url,
         ttlMs,
         silentEvent ?? undefined,
-        { matchQueryPrefix: data.matchQueryPrefix === true }
+        { matchQueryPrefix: data.matchQueryPrefix === true, byPage: true }
       );
     }
     return;
@@ -705,17 +705,17 @@ function appendOutcomeSafely(
   });
 }
 
-function notifyNavAllow(ttlMs = NAV_ALLOW_TTL_MS): void {
+function notifyNavAllow(ttlMs = NAV_ALLOW_TTL_MS, ts = Date.now()): void {
   try {
-    chrome.runtime.sendMessage({ type: "ns-allow-nav", ttlMs });
+    chrome.runtime.sendMessage({ type: "ns-allow-nav", ttlMs, ts });
   } catch {
     // ignore
   }
 }
 
-function notifyNavGesture(ttlMs = NAV_GESTURE_TTL_MS): void {
+function notifyNavGesture(ts: number, ttlMs = NAV_GESTURE_TTL_MS): void {
   try {
-    chrome.runtime.sendMessage({ type: "ns-nav-gesture", ttlMs, url: location.href });
+    chrome.runtime.sendMessage({ type: "ns-nav-gesture", ttlMs, ts, url: location.href });
   } catch {
     // ignore
   }
@@ -756,7 +756,7 @@ function notifyAllowedTarget(
   url: string,
   ttlMs = NAV_TARGET_ALLOW_TTL_MS,
   silentEvent?: EventLogEntry,
-  options?: { matchQueryPrefix?: boolean }
+  options?: { matchQueryPrefix?: boolean; byPage?: boolean }
 ): void {
   if (!url) return;
   try {
@@ -765,6 +765,7 @@ function notifyAllowedTarget(
       url,
       ttlMs,
       ...(options?.matchQueryPrefix ? { matchQueryPrefix: true } : {}),
+      ...(options?.byPage ? { byPage: true } : {}),
       ...(silentEvent ? { silentEvent } : {})
     });
   } catch {
@@ -1843,6 +1844,16 @@ addPersistentListener(window, "submit", (e) => {
   notifySubmit(byEnter);
 });
 
+// A middle click opens a tab for the person: that spends no earlier click (see sw.ts).
+addPersistentListener(window, "auxclick", (e) => {
+  if (!e.isTrusted || (e as MouseEvent).button !== 1) return;
+  try {
+    chrome.runtime.sendMessage({ type: "ns-own-tab", ts: Date.now() });
+  } catch {
+    // ignore
+  }
+});
+
 addPersistentListener(
   window,
   "pointerdown",
@@ -1893,6 +1904,8 @@ addPersistentListener(
       !isKeyboardActivation && lastDown && performance.now() - lastDown.ts < 1500
         ? lastDown
         : null;
+    // The press, not the click: the page's clock may run a little ahead of the browser's (see sw.ts).
+    const pressedAt = Date.now() - (downForClick ? performance.now() - downForClick.ts : 0);
 
     const ctx = (() => {
       if (isKeyboardActivation) {
@@ -2214,7 +2227,7 @@ addPersistentListener(
     // A held click ends what an earlier click allowed: five seconds is long enough to click
     // twice. So does answering our own prompt: Cancel is a no, and an approval grants its own.
     if (e.isTrusted && (ownPrompt || decision !== "allow")) {
-      notifyNavAllow(0);
+      notifyNavAllow(0, pressedAt);
       postToMain("ns-allow", {});
     }
     if (decision === "allow") {
@@ -2261,8 +2274,8 @@ addPersistentListener(
           isDocumentNavigationHref(parsed?.href, destHost, location.href) ||
           declaredFormAction !== null
       })) {
-        notifyNavGesture();
-        notifyNavAllow(ownPrompt ? NAV_ALLOW_TTL_MS : clickMs());
+        notifyNavGesture(pressedAt);
+        notifyNavAllow(ownPrompt ? NAV_ALLOW_TTL_MS : clickMs(), pressedAt);
       }
       if (e.isTrusted || mode === "off") {
         postToMain("ns-allow", {
