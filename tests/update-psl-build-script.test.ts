@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 // Importing the build script must NOT trigger its network fetch — main() is guarded
 // to run only when the script is invoked directly. (#322 / disc#15)
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { buildTrie, dropDefaultSuffixes, encodeTrie, packTrie, parsePSL, renderTrieModule, assertEnoughRules, MIN_PSL_RULES } from "../scripts/update-psl.mjs";
@@ -141,6 +142,7 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(moduleText).toBe(renderTrieModule({ words: PSL_WORDS, lines: PSL_TRIE }));
     expect(Object.keys(trie).length).toBeGreaterThan(300);
     expect(encodeTrie(trie).split(/[,{]/).length).toBeGreaterThan(8000);
+    expect(createHash("sha256").update(encodeTrie(trie)).digest("hex")).toBe("a4277bf44ad208d04d7be862c20fc79aea1496fa6a19155867026b8e44e8c920"); // change it with a list update only
     // Every label left after unpacking is one the text form can carry: no pack symbol survives.
     expect(encodeTrie(trie)).not.toMatch(/[A-Z#%&()./:;<=>?@[\]^_|~]/);
     expect(Object.getPrototypeOf(trie)).toBeNull();
@@ -162,6 +164,9 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(() => packTrie({ com: 1 })).toThrow(/cannot be packed/);
     expect(() => packTrie({ "*": { a: 1 } })).toThrow(/cannot be packed/);
     expect(() => packTrie({ com: { "a_b": 1 } })).toThrow(/pack symbol _/);
+    expect(() => packTrie({ "c_m": { a: 1 } })).toThrow(/pack symbol _/);
+    expect(() => packTrie({ com: { "a$b": 1 } })).toThrow(/pack symbol \$/);
+    expect(() => packTrie({ com: { a: 1 } })).toThrow(/does not unpack/); // nothing repeats: not the real list
   });
 
   it("every committed rule still decides the registrable domain through the real lookup", () => {

@@ -219,7 +219,9 @@ export function packTrie(trie) {
     bodies.push(text.slice(body, -1));
   }
   let packed = bodies.join("\n");
-  const taken = PACK_SYMBOLS.find((symbol) => packed.includes(symbol));
+  const plain = encodeTrie(trie);
+  // "$" would be read as a pattern by the replaceAll that unpacks.
+  const taken = [...PACK_SYMBOLS, "$"].find((symbol) => plain.includes(symbol));
   if (taken) throw new Error(`PSL label contains the pack symbol ${taken}`);
   const words = [];
   for (const symbol of PACK_SYMBOLS) {
@@ -228,7 +230,11 @@ export function packTrie(trie) {
     packed = packed.replaceAll(run, symbol);
     words.push(symbol + run);
   }
-  return { words: words.join(" "), lines: packed.split("\n").map((body, index) => heads[index] + body).join("\n") };
+  const lines = packed.split("\n").map((body, index) => heads[index] + body);
+  // Same steps as unpackPslLine (domain.ts): never write a table the extension would read differently.
+  const unpacked = lines.map((line) => `${[...words].reverse().reduce((text, word) => text.replaceAll(word[0], word.slice(1)), line)}}`);
+  if (words.length === 0 || unpacked.join(",") !== plain) throw new Error("Packed suffix table does not unpack to its source");
+  return { words: words.join(" "), lines: lines.join("\n") };
 }
 
 /** Serialise a compacted trie to the text form decodePslTrie (domain.ts) reads. */
