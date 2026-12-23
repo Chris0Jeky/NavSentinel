@@ -265,7 +265,9 @@ describe("debrief", () => {
     session.follow("guide");
     session.follow("checkout");
     expect(record.events.filter((e) => e.type === "followed")).toMatchObject([{ slot: "guide" }]);
-    expect(line([flagged])).toMatchObject({ status: "through", heedline: "Heedline flagged a fake instruction overlay" });
+    expect(line([flagged])).toMatchObject({ status: "through", heedline: "Heedline warned about fake instructions" });
+    // With its own warning on the clipboard there was nothing left to run.
+    expect(line([{ ...flagged, reasons: ["clipboard_neutralized"] }])).toMatchObject({ status: "undone" });
   });
 
   it("says Heedline let a trick through only when its log says so", () => {

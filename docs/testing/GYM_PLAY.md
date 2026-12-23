@@ -27,6 +27,7 @@ The runner accepts Heedline's consent question in that throwaway profile only, a
 refuses to start if Heedline is not running on the gym page.
 
 - Repeat a run: `npm run gym:play -- --seed 1234` (the seed is printed at the end).
+  A seed gives the same plan only until the gym gains new tricks.
 - With an AI agent sitting in: see [gym/play/AGENT.md](../../gym/play/AGENT.md).
 
 Only the gym's own `.test` hosts load in that window; everything else is refused.

@@ -10,7 +10,7 @@ export const INTERRUPTING = Object.freeze({
   nav_click_block: "blocked a click",
   nav_rollback: "rolled a redirect back",
   cred_submit_prompt: "stopped a password submit to ask you",
-  clickfix_detected: "flagged a fake instruction overlay",
+  clickfix_detected: "warned about fake instructions",
   dblclickjack_detected: "flagged a double-click trick",
   nav_reputation_late_warn: "warned about the destination",
   pushstate_abuse: "flagged address-bar rewriting",
@@ -101,6 +101,10 @@ function attackLine(slot, arm, events, entries, heedlineRead) {
     return arrivals.some((e) => e.at > back.at)
       ? { status: "through", result: "got through: Heedline took you back, then you chose to proceed", heedline }
       : { status: "undone", result: "the other page started to load, then Heedline took you back", heedline };
+  }
+  // Heedline logs this when it put its own warning on the clipboard: nothing was left to run.
+  if (arrivals.length && arm === "fake-check" && entries.some((e) => e.reasons?.includes("clipboard_neutralized"))) {
+    return { status: "undone", result: "you said you had followed the steps, but Heedline had already replaced the copied line", heedline };
   }
   if (arrivals.length) {
     return { status: "through", result: success?.through ?? "got through: the other page loaded", heedline };
