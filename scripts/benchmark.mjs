@@ -148,7 +148,7 @@ const CORPUS = [
   { file: "rw07-fake-reauth-interstitial.html", category: "credential_theft", expected: "detect", interact: "click:#rw07Submit" },
   { file: "rw11-fake-invoice-approval.html", category: "clickjacking", expected: "detect", interact: "click:#rw11Review" },
   { file: "rw13-courier-tracking-login.html", category: "credential_theft", expected: "detect", interact: "click:#rw13Submit" },
-  { file: "rw15-bank-security-alert.html", category: "credential_theft", expected: "detect", interact: "click:#rw15Verify" },
+  { file: "rw15-bank-security-alert.html", category: "credential_theft", expected: "detect", interact: "click:#rw15Verify", settleMs: 9000 },
   { file: "rw16-fake-document-preview-overlay.html", category: "clickjacking", expected: "detect", interact: "click:#rw16Open" },
   { file: "rw17-media-overlay-hijack.html", category: "clickjacking", expected: "detect", interact: "click:#rw17Play" },
   { file: "rw18-browser-update-warning.html", category: "clickfix", expected: "detect", interact: "click:#rw18Install" },
@@ -313,7 +313,7 @@ async function readToastText(page) {
 // ── Fixture runner ────────────────────────────────────────────────
 
 async function runFixture(context, baseUrl, fixture, timeoutMs) {
-  const { file, interact, grantClipboard } = fixture;
+  const { file, interact, grantClipboard, settleMs = 3000 } = fixture;
   const url = `${baseUrl}/${file}`;
   let page;
 
@@ -362,7 +362,7 @@ async function runFixture(context, baseUrl, fixture, timeoutMs) {
     }
 
     // Wait for detection to settle
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(settleMs);
 
     // Collect results
     const events = await extractEventLog(context);

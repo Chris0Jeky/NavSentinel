@@ -28,7 +28,7 @@ export function resolveDeclaredFormActionUrl(
  *
  * A trusted click mints two TAB-WIDE service-worker windows — `ns-nav-gesture`
  * and `ns-allow-nav` — that suppress the delayed page-initiated redirect
- * rollback for the next ~1.5 s. The content script runs in every frame, so
+ * rollback for the next 5 s, 1.5 s in Strict. The content script runs in every frame, so
  * before #593 ANY trusted click in ANY frame minted them, including a click on
  * a bare element inside a hidden child frame that then called
  * `top.location.assign(...)`. Chrome commits that top navigation as

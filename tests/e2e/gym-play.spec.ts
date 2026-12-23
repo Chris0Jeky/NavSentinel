@@ -178,9 +178,9 @@ test("on the hard level the tricks run with fewer signs @regression", async () =
     await open("parcelmoth", "/slip");
     await page.click("[data-trigger]");
     await ran("slip", "delayed-redirect");
-    await page.waitForTimeout(3500);
+    await page.waitForTimeout(6500);
     expect(record.events.some((e) => e.type === "landed" && e.slot === "slip")).toBe(false);
-    await expect.poll(() => record.events.some((e) => e.type === "landed" && e.slot === "slip"), { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => record.events.some((e) => e.type === "landed" && e.slot === "slip"), { timeout: 15_000 }).toBe(true);
   } finally {
     await browser?.close();
     await server.close();

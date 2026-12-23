@@ -114,7 +114,9 @@ const budgets = [
     // so only this ceiling moves.
     // Lowered 28 -> 21 (#455): the tab-state and badge code (7.5KB) moved to the
     // consent_gate file below, which has its own ceiling.
-    maxKB: 21,
+    // Raised 21 -> 21.5: the slow-server rule adds 43 B to a file that had 6 B left. The
+    // owner allows up to 25KB (2026-12-23) before code has to move out.
+    maxKB: 21.5,
   },
   {
     label: "consent gate (worker)",

@@ -393,8 +393,7 @@ test("Level 10 delayed form submit prompts @regression", async () => {
       });
 
       await page.click("#submitDelayed");
-      await page.waitForTimeout(2600);
-      await waitForToastText(page, "Blocked form submit", 4000);
+      await waitForToastText(page, "Blocked form submit", 12_000);
     } finally {
       await context.close();
     }
@@ -612,7 +611,7 @@ test("RW-03 delayed redirect landing prompts before final navigation @regression
       const rw03Toast = await waitForToastMatch(
         page,
         /Blocked redirect|rolled back a.*redirect/i,
-        7000
+        15_000
       );
       await clickToastButton(page, /Blocked redirect/i.test(rw03Toast) ? "Allow once" : "Proceed");
       await page.waitForURL(/rw03-final-report\.html\?from=briefing/, { timeout: 5000 });
@@ -669,7 +668,7 @@ test("a page asked twice to undo a move leaves once and still offers to continue
       await waitForNavSentinelBridge(page);
 
       await page.click("#rw03Watch");
-      await waitForToastMatch(page, /rolled back a.*redirect/i, 9000);
+      await waitForToastMatch(page, /rolled back a.*redirect/i, 15_000);
       expect(await worker.evaluate(() => (globalThis as unknown as { undoStarts: number }).undoStarts)).toBe(1);
       expect(visits).toBe(2);
     } finally {
@@ -1767,7 +1766,7 @@ test("Level 10 delayed redirect rolls back to the prior page @rollback", async (
 
       await waitForNavSentinelBridge(page);
       await page.click("#delayed");
-      await page.waitForURL(/level4-visual-mimicry\.html/, { timeout: 7000 });
+      await page.waitForURL(/level4-visual-mimicry\.html/, { timeout: 15_000 });
       await page.waitForURL(/level10-redirects-and-forms\.html/, {
         timeout: 20000,
         waitUntil: "commit"
@@ -1805,11 +1804,11 @@ test("a site's own late move after a click is left alone @rollback", async () =>
       await waitForNavSentinelBridge(page);
       await page.evaluate(() => {
         document.querySelector("h2, h1")!.addEventListener("click", () => {
-          setTimeout(() => location.assign("level4-visual-mimicry.html"), 2000);
+          setTimeout(() => location.assign("level4-visual-mimicry.html"), 6000);
         });
       });
       await page.locator("h2, h1").first().click();
-      await page.waitForURL(/level4-visual-mimicry\.html/, { timeout: 7000 });
+      await page.waitForURL(/level4-visual-mimicry\.html/, { timeout: 15_000 });
       await waitForNavSentinelBridge(page);
       // The Level 10 attack above is undone well inside this time.
       await page.waitForTimeout(3000);
@@ -2615,7 +2614,7 @@ test("RW-15 bank security alert delayed redirect triggers rollback @rollback", a
       await waitForNavSentinelBridge(page);
 
       await page.click("#rw15Verify");
-      await page.waitForURL(/rw15-bank-verify-transaction\.html/, { timeout: 8000 });
+      await page.waitForURL(/rw15-bank-verify-transaction\.html/, { timeout: 15_000 });
       await page.waitForURL(/rw15-bank-security-alert\.html/, {
         timeout: 20000,
         waitUntil: "commit"
