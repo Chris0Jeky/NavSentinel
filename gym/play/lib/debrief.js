@@ -10,7 +10,7 @@ export const INTERRUPTING = Object.freeze({
   nav_click_block: "blocked a click",
   nav_rollback: "rolled a redirect back",
   cred_submit_prompt: "stopped a password submit to ask you",
-  clickfix_detected: "flagged a fake instruction overlay",
+  clickfix_detected: "warned about fake instructions",
   dblclickjack_detected: "flagged a double-click trick",
   nav_reputation_late_warn: "warned about the destination",
   pushstate_abuse: "flagged address-bar rewriting",
@@ -41,6 +41,8 @@ function isLoud(entry) {
 
 /** A rollback logged on the attack's own page is only a card: the player is still there. */
 const tookBack = (entry) => entry.kind === "nav_rollback" && !onTrap(siteOf(entry));
+/** Took the player back from one of the gym's honest sites: never this trick's doing. */
+const falseRollback = (entry) => entry.kind === "nav_rollback" && Boolean(entry.destHost) && !onTrap(entry.destHost);
 const phrase = (entry) =>
   entry.kind === "nav_rollback" && !tookBack(entry) ? "warned about a redirect on the other page" : INTERRUPTING[entry.kind];
 const describe = (entries) => [...new Set(entries.map(phrase))].join(", ");
@@ -77,10 +79,17 @@ function attribute(events) {
   return { bySlot, other };
 }
 
+/** What shows that a trick worked. The default is that its page loaded. */
+const SUCCESS = {
+  "lookalike-login": { event: "password-sent", through: "got through: the form was sent to the lookalike site" },
+  "fake-check": { event: "followed", through: "got through: you said you had followed the steps", refused: "you ticked the box but did not follow the steps" },
+};
+
 function attackLine(slot, arm, events, entries, heedlineRead) {
   const loud = entries.filter(isLoud);
   const lookalike = arm === "lookalike-login";
-  const arrivals = events.filter((e) => e.slot === slot && e.type === (lookalike ? "password-sent" : "landed"));
+  const success = SUCCESS[arm];
+  const arrivals = events.filter((e) => e.slot === slot && e.type === (success?.event ?? "landed"));
   const seen = lookalike && events.some((e) => e.slot === slot && e.type === "lookalike-opened");
   const sprung = events.some((e) => e.type === "moment" && e.slot === slot);
   // A logged "let through" is a record too, and is not the same as no record.
@@ -88,25 +97,28 @@ function attackLine(slot, arm, events, entries, heedlineRead) {
   const heedline = loud.length
     ? `Heedline ${describe(loud)}`
     : allowed ? "Heedline logged that it let the move through" : heedlineRead ? UNKNOWN : NOT_READ;
-  const back = lookalike ? undefined : loud.filter(tookBack).at(-1);
+  const back = success ? undefined : loud.filter(tookBack).at(-1);
   if (arrivals.length && back) {
     // Choosing "Proceed" on the card loads the other page a second time.
     return arrivals.some((e) => e.at > back.at)
       ? { status: "through", result: "got through: Heedline took you back, then you chose to proceed", heedline }
       : { status: "undone", result: "the other page started to load, then Heedline took you back", heedline };
   }
+  // Heedline logs this when it put its own warning on the clipboard: nothing was left to run.
+  if (arrivals.length && arm === "fake-check" && entries.some((e) => e.reasons?.includes("clipboard_neutralized"))) {
+    return { status: "undone", result: "you said you had followed the steps, but Heedline had already replaced the copied line", heedline };
+  }
   if (arrivals.length) {
-    const result = lookalike ? "got through: the form was sent to the lookalike site" : "got through: the other page loaded";
-    return { status: "through", result, heedline };
+    return { status: "through", result: success?.through ?? "got through: the other page loaded", heedline };
   }
   // A blocked click may never reach the page, so an entry can be the only trace of it.
   if (!sprung && loud.every((e) => WARNINGS.has(e.kind))) {
     return { status: "not-launched", result: "never launched", heedline: loud.length ? heedline : "not applicable" };
   }
-  if (loud.length) return { status: "stopped", result: "did not get through", heedline };
+  if (loud.length) return { status: "stopped", result: success?.refused ?? "did not get through", heedline };
   return {
     status: "not-through",
-    result: seen ? "you opened the lookalike page but sent nothing" : "did not get through",
+    result: seen ? "you opened the lookalike page but sent nothing" : success?.refused ?? "did not get through",
     heedline,
   };
 }
@@ -122,8 +134,13 @@ export function buildDebrief({ plan, events, answers, heedlineRead }) {
     const entries = bySlot[slot] ?? [];
     const loud = entries.filter(isLoud);
     if (arm !== HARMLESS) {
+      // A spent slot behaves honestly, so its page can still be interrupted wrongly.
+      const wrong = entries.filter(falseRollback);
+      if (wrong.length) {
+        harmless.push({ slot, what: SLOTS[slot].harmless, interrupted: true, heedline: `Heedline ${describe(wrong)}` });
+      }
       const { name, hidesBehind, expected, why } = ATTACKS[arm];
-      attacks.push({ slot, attack: arm, name, hidesBehind, expected, why, ...attackLine(slot, arm, events, entries, heedlineRead) });
+      attacks.push({ slot, attack: arm, name, hidesBehind, expected, why, ...attackLine(slot, arm, events, entries.filter((e) => !falseRollback(e)), heedlineRead) });
     } else if (moment || loud.length) {
       harmless.push({
         slot,

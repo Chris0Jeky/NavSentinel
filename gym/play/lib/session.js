@@ -55,6 +55,10 @@ export function createSession({ seed, record }) {
       plan[slot] = arm;
       record.event("moment", { slot, arm });
     },
+    /** The player pressed "done" on the fake check. */
+    follow(slot) {
+      if (used.has(slot) && plan[slot] === "fake-check") record.event("followed", { slot });
+    },
     goal(id) {
       if (goals.has(id)) return;
       goals.add(id);

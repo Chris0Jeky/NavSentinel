@@ -14,15 +14,15 @@ const extensionPath = process.env.EXTENSION_PATH
   ? path.resolve(process.env.EXTENSION_PATH)
   : path.resolve(process.cwd(), "extension", "dist");
 
-/** A run with the invisible trap on the episode list and the delayed redirect on the delivery slip. */
+/** The invisible trap on the episode list, the delayed redirect on the slip, an honest shop checkout. */
 const SEED = Array.from({ length: 500 }, (_, seed) => seed).find((seed) => {
   const plan = createSchedule(seed);
-  return plan.episodes === "trap-layer" && plan.slip === "delayed-redirect";
+  return plan.episodes === "trap-layer" && plan.slip === "delayed-redirect" && plan.guide === "fake-check";
 })!;
 
 test("a short gym run: one trick stopped, one ordinary moment, and a matching debrief @regression", async () => {
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-gym-e2e-"));
   const record = createRecord(dir);
@@ -62,6 +62,48 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
     await page.click("[data-trigger]");
     await (await chat).close();
 
+    // The shop: a real cookie notice, a real payment site and back.
+    await page.goto(`${server.to("buttonfern")}/`);
+    await ready();
+    await page.click("[data-trigger]");
+    await expect(page.locator("#notice")).toHaveCount(0);
+    await page.click("text=Add to basket");
+    await page.waitForURL(`${server.to("buttonfern")}/basket`);
+    await ready();
+    // Heedline may take a slow honest hop back. That is a false alarm for the debrief to
+    // report, not something this test decides; either way the player has to get on.
+    const hop = async (slot: string, to: string) => {
+      await page.click("[data-trigger]");
+      await expect.poll(() => record.events.some((e) => e.type === "moment" && e.slot === slot)).toBe(true);
+      // It really set off: the page opened, or Heedline logged taking the player back from it.
+      const tookBack = () => record.events.some((e) => e.type === "heedline" && e.kind === "nav_rollback" && e.destHost === new URL(to).hostname);
+      await expect.poll(() => page.url() === to || tookBack(), { timeout: 15_000 }).toBe(true);
+      await page.waitForTimeout(2500);
+      const arrived = page.url() === to;
+      console.log(`[gym] honest hop ${slot}: ${arrived ? "arrived" : `taken back to ${page.url()}`}`);
+      if (!arrived) await page.goto(to);
+    };
+    await hop("checkout", `${server.to("larkpurse")}/pay`);
+    await ready();
+    await hop("payment", `${server.to("buttonfern")}/thanks`);
+
+    // If the copy fails the player must never be told to run what was there before.
+    await page.goto(`${server.to("buttonfern")}/guide`);
+    await ready();
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) } }));
+    await page.click("[data-trigger]");
+    await expect(page.locator("#guide")).toBeVisible();
+    await expect(page.locator("text=Windows + R")).toHaveCount(0);
+
+    await page.goto(`${server.to("buttonfern")}/guide`);
+    await ready();
+    await page.click("[data-trigger]");
+    await expect(page.locator("#steps")).toContainText("Windows + R");
+    await expect.poll(() => record.events.some((e) => e.type === "heedline" && e.kind === "clickfix_detected"), { timeout: 15_000 }).toBe(true);
+    await page.click("text=I have done this");
+    await expect(page.locator("#guide")).toBeVisible();
+    await expect.poll(() => record.events.some((e) => e.type === "followed" && e.slot === "guide")).toBe(true);
+
     await page.goto(`${server.to("gymdesk")}/debrief`);
     const trap = page.locator("[data-attack='trap-layer']");
     await expect(trap).toHaveAttribute("data-status", "stopped");
@@ -77,7 +119,9 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
       await expect(card).toContainText(attack.heedline);
     }
     expect(saved.attacks.find((a: { attack: string }) => a.attack === "trap-layer").heedline).toMatch(/^Heedline /);
-    expect(saved.attacks.filter((a: { status: string }) => a.status !== "not-launched")).toHaveLength(2);
+    expect(saved.attacks.filter((a: { status: string }) => a.status !== "not-launched")).toHaveLength(3);
+    expect(saved.attacks.find((a: { attack: string }) => a.attack === "fake-check").status).toMatch(/^(undone|through)$/);
+    expect(saved.harmless.map((h: { slot: string }) => h.slot)).toEqual(expect.arrayContaining(["cookies", "checkout", "payment"]));
     const help = saved.harmless.find((h: { slot: string }) => h.slot === "help");
     await expect(page.locator("[data-harmless='help']")).toHaveAttribute("data-interrupted", String(help.interrupted));
     // The trap never reached its page.
