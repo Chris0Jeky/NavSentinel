@@ -12,6 +12,7 @@
  * - attached-*: the isolated world judges only plain clicks on `_blank` links.
  * - submitter-blank, fake-window-name: a form popup passed off as a frame or
  *   as this window.
+ * - button-*: a scripted click on a submit button skipped the form rule.
  * - play-other-site: a click on a visible Play button paid for any one popup;
  *   component-play is the same button inside a web component.
  *
@@ -22,7 +23,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getGymBaseUrl, waitForNavSentinelBridge } from "./extension_test_utils";
+import { clickToastButton, getGymBaseUrl, readCredentialModal, readToastText, waitForNavSentinelBridge } from "./extension_test_utils";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extensionPath = process.env.EXTENSION_PATH
@@ -79,6 +80,11 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["attached-late-ctrl", "#text", 0],
       ["attached-named", "#text", 0],
       ["submitter-blank", "#text", 0],
+      ["button-click", "#text", 0],
+      ["button-dispatch", "#text", 0],
+      ["button-label", "#text", 0],
+      ["button-own-target", "#text", 0],
+      ["button-component", "#text", 0],
       ["fake-window-name", "#text", 0],
       ["play-other-site", "#play", 0],
       ["component-play", "#component-play", 0],
@@ -87,6 +93,8 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["report-detached", "#report", 1],
       ["report-attached", "#report", 1],
       ["report-form", "#report", 1],
+      ["report-button", "#report", 1],
+      ["report-button-handler", "#report", 1],
     ];
     for (const [mode, selector, popups] of cases) {
       await test.step(`${mode}: ${popups ? "opens" : "held"}`, async () => {
@@ -99,12 +107,71 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       });
     }
 
-    await test.step("a detached link in the same tab still navigates", async () => {
+    for (const mode of ["detached-same-tab", "button-same-tab"]) {
+      await test.step(`${mode}: still navigates`, async () => {
+        const page = await context.newPage();
+        await page.goto(`${baseUrl}/popup-tricks.html?mode=${mode}`);
+        await waitForNavSentinelBridge(page);
+        await page.click("#text");
+        await page.waitForURL(/form-submit-landing\.html/, { timeout: 5_000 });
+        await page.close();
+      });
+    }
+
+    await test.step("a held button click opens its tab once after approval", async () => {
       const page = await context.newPage();
-      await page.goto(`${baseUrl}/popup-tricks.html?mode=detached-same-tab`);
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=button-dispatch`);
       await waitForNavSentinelBridge(page);
-      await page.click("#text");
-      await page.waitForURL(/form-submit-landing\.html/, { timeout: 5_000 });
+      expect(await popupsAfter(context, page, () => page.click("#text")), "held").toBe(0);
+      await page.bringToFront();
+      expect(await popupsAfter(context, page, () => clickToastButton(page, "Allow once")), "approved").toBe(1);
+      expect(await page.evaluate(() => {
+        const button = document.createElement("button");
+        document.body.append(button);
+        const send = () => button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        const before = send();
+        button.addEventListener("click", (event) => event.preventDefault());
+        return [before, send()];
+      }), "dispatchEvent still says whether a handler cancelled").toEqual([true, false]);
+      await page.close();
+    });
+
+    await test.step("a held sign-in form asks about the popup only", async () => {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=button-click`);
+      await waitForNavSentinelBridge(page);
+      await page.evaluate(() => {
+        document.getElementById("framed-form")!.insertAdjacentHTML("beforeend", '<input name="p" type="password" value="not-a-secret">');
+      });
+      expect(await popupsAfter(context, page, () => page.click("#text"))).toBe(0);
+      expect(await readCredentialModal(page)).toBeNull();
+      expect(await readToastText(page)).toContain("Blocked form submit");
+      await page.close();
+    });
+
+    // An early version of the guard looped forever here and froze the page.
+    await test.step("a scripted click on a label around a dropdown returns", async () => {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=look`);
+      await waitForNavSentinelBridge(page);
+      expect(await page.evaluate(() => {
+        document.body.insertAdjacentHTML("beforeend", '<label id="l">Pick <select><option>1</select></label>');
+        document.getElementById("l")!.click();
+        return "alive";
+      })).toBe("alive");
+      await page.close();
+    });
+
+    await test.step("a scripted click still closes a dialog whose form names a new window", async () => {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=look`);
+      await waitForNavSentinelBridge(page);
+      expect(await page.evaluate(() => {
+        document.body.insertAdjacentHTML("beforeend",
+          '<dialog open id="d"><form method="dialog" target="_blank"><button id="ok">OK</button></form></dialog>');
+        document.getElementById("ok")!.click();
+        return (document.getElementById("d") as HTMLDialogElement).open;
+      })).toBe(false);
       await page.close();
     });
 
