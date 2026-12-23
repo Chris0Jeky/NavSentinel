@@ -42,6 +42,11 @@ describe("focusWarningReason (#1170)", () => {
     expect(code("https://[2001:db8::1]/signin")).toBe("IP_HOST");
     expect(code("https://paypa1.com/signin", ["paypal.com"])).toBe("LOOKALIKE_DOMAIN");
     expect(code("https://paypal.login.billing-example.com/")).toBe("SUBDOMAIN_STUFFING");
+    expect(code("https://paypal.vercel.app/")).toBe("SUBDOMAIN_STUFFING");
+    expect(code("https://paypal.surge.sh/")).toBe("SUBDOMAIN_STUFFING");
+    expect(code("https://paypal.co.uk/")).toBeNull();
+    expect(code("https://paypal.com.au/")).toBeNull();
+    expect(code("https://microsoft.github.io/")).toBeNull();
     expect(code("https://gooogle.com/", ["google.com"])).toBe("LOOKALIKE_DOMAIN");
   });
 

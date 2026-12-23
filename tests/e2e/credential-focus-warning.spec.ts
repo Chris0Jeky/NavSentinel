@@ -12,6 +12,10 @@ import { evaluateInToast, readToastText, waitForNavSentinelBridge, waitForToastM
 // bypass the mapping; foreign http(s) requests are aborted by the route below.
 const RISKY = "risky-login.example";
 const INTRANET = "mail.internal";
+// Same brand name: surge.sh is a hosting suffix anyone can publish under, co.uk a country one.
+const HOSTED_BRAND = "paypal.surge.sh";
+const COUNTRY_BRAND = "paypal.co.uk";
+const HOSTS = [RISKY, INTRANET, HOSTED_BRAND, COUNTRY_BRAND];
 
 // The toast's shadow root is closed (#1142), so read it through the CDP helper.
 async function toastButtons(page: Page): Promise<string[]> {
@@ -20,7 +24,7 @@ async function toastButtons(page: Page): Promise<string[]> {
 }
 
 test("password focus warns on a risky http address and not on an intranet one (#1170) @regression", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const extensionPath = path.resolve("extension/dist");
   test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
   const gym = path.resolve("gym");
@@ -37,14 +41,14 @@ test("password focus warns on a risky http address and not on an intranet one (#
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Missing local fixture address");
-  const allowed = new Set([`http://${RISKY}:${address.port}`, `http://${INTRANET}:${address.port}`]);
+  const allowed = new Set(HOSTS.map((host) => `http://${host}:${address.port}`));
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ns-focus-warning-"));
   let context: BrowserContext | undefined;
   try {
     context = await chromium.launchPersistentContext(profile, {
       headless: false,
       args: ["--disable-background-networking", "--disable-quic", "--no-first-run",
-        `--host-resolver-rules=MAP ${RISKY} 127.0.0.1, MAP ${INTRANET} 127.0.0.1`,
+        `--host-resolver-rules=${HOSTS.map((host) => `MAP ${host} 127.0.0.1`).join(", ")}`,
         `--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
     });
     await context.route("**/*", (route) => {
@@ -61,6 +65,19 @@ test("password focus warns on a risky http address and not on an intranet one (#
     const text = await waitForToastMatch(risky, /looks risky for a password/, 8000);
     expect(text).toContain("the sign-in page was not using HTTPS");
     expect(await toastButtons(risky)).toEqual(["Dismiss"]);
+
+    // Plain http warns on both; only the hosted name is called out as a borrowed brand.
+    for (const [host, why] of [
+      [HOSTED_BRAND, "a brand name is placed in front of an unrelated site name"],
+      [COUNTRY_BRAND, "the sign-in page was not using HTTPS"],
+    ] as const) {
+      const page = await context.newPage();
+      await page.goto(`http://${host}:${address.port}/fetch-login-phish.html`);
+      await waitForNavSentinelBridge(page);
+      await page.bringToFront();
+      await page.click("#password");
+      expect(await waitForToastMatch(page, /looks risky for a password/, 8000), host).toContain(why);
+    }
 
     const intranet = await context.newPage();
     await intranet.goto(`http://${INTRANET}:${address.port}/fetch-login-benign.html`);

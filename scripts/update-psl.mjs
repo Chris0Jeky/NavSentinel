@@ -9,10 +9,13 @@
  *   A child key of "*" means "any label matches here" (wildcard rule).
  *   A child key of "!" means "exception — this label is NOT a public suffix despite a
  *     wildcard at the same level".  Exception nodes store their concrete labels as keys.
+ *   A rule from the list's PRIVATE section (hosting services such as vercel.app) has the
+ *   value 2 in place of 1; the ICANN section (co.uk) keeps 1.
  *
  * Text form (encodeTrie): entries are comma-separated; a leaf is its bare label; a node
  * is label{children}, prefixed with "+" when the node itself is a public suffix ("":1).
  * Plain top-level suffixes ("yoga") are left out: see dropDefaultSuffixes.
+ * A bare "-" entry says that every later entry of that node, at any depth, is PRIVATE.
  *
  * Packed form (packTrie): one line per top-level suffix, without its closing "}", in which
  * a symbol no label can contain stands for a repeated run of text. PSL_WORDS lists the
@@ -83,9 +86,11 @@ function toBrowserLabel(label) {
 
 export function parsePSL(text) {
   const rules = [];
+  let hosted = false;
 
   for (const raw of text.split("\n")) {
     const line = raw.trim();
+    if (line.includes("===BEGIN PRIVATE DOMAINS===")) hosted = true;
     // Skip blanks and comments
     if (!line || line.startsWith("//")) continue;
 
@@ -121,15 +126,16 @@ export function parsePSL(text) {
     // registrable-domain computation (and therefore same-site / phishing decisions).
     // The real PSL never contains these; a feed that does is an anomaly we must not
     // ship, so we throw before buildTrie/write rather than emit a poisoned trie. (#322 / #18)
+    // A bare "-" is the text form's PRIVATE marker, so it is refused too.
     for (const label of labels) {
-      if (label === "" || label === "*" || label === "!") {
+      if (label === "" || label === "*" || label === "!" || label === "-") {
         throw new Error(
           `Malformed PSL rule (reserved or empty label ${JSON.stringify(label)}): ${JSON.stringify(line)}`,
         );
       }
     }
 
-    rules.push({ type, labels: labels.map(toBrowserLabel) });
+    rules.push({ type, labels: labels.map(toBrowserLabel), ...(hosted && { hosted }) });
   }
 
   return rules;
@@ -138,7 +144,8 @@ export function parsePSL(text) {
 export function buildTrie(rules) {
   const root = {};
 
-  for (const { type, labels } of rules) {
+  for (const { type, labels, hosted } of rules) {
+    const mark = hosted ? 2 : 1;
     let node = root;
 
     for (const label of labels) {
@@ -150,13 +157,13 @@ export function buildTrie(rules) {
 
     if (type === "exact") {
       // Mark this node as a public suffix endpoint
-      node[""] = 1;
+      node[""] = mark;
     } else if (type === "wildcard") {
       // Add a wildcard child: any label at the next level is a public suffix
       if (node["*"] === undefined) {
         node["*"] = {};
       }
-      node["*"][""] = 1;
+      node["*"][""] = mark;
     } else if (type === "exception") {
       // Exception: the last label in `labels` is the exception label.
       // We mark it by adding a "!" entry on the *parent* of the excepted label.
@@ -164,7 +171,7 @@ export function buildTrie(rules) {
       // we need to navigate to "ck" then mark "www" as an exception.
       // The loop already navigated to the deepest node (the "www" node under "ck").
       // We mark this deepest node with a special "!" flag.
-      node["!"] = 1;
+      node["!"] = mark;
     }
   }
 
@@ -176,7 +183,7 @@ function compactTrie(node) {
   for (const [label, child] of Object.entries(node)) {
     if (child && typeof child === "object") node[label] = compactTrie(child);
   }
-  return Object.keys(node).length === 1 && node[""] === 1 ? 1 : node;
+  return Object.keys(node).length === 1 && node[""] ? node[""] : node;
 }
 
 /**
@@ -234,7 +241,7 @@ export function packTrie(trie) {
   const bodies = [];
   for (const [label, child] of Object.entries(trie)) {
     // The lookup goes by the last label of a host, so a rule that matches every one has no line to live on.
-    if (child === 1 || label === "*") throw new Error(`Top-level rule cannot be packed: ${JSON.stringify(label)}`);
+    if (typeof child !== "object" || label === "*" || isHostedOnly(child)) throw new Error(`Top-level rule cannot be packed: ${JSON.stringify(label)}`);
     const text = encodeTrie({ [label]: child });
     const body = text.indexOf("{") + 1;
     heads.push(text.slice(0, body));
@@ -259,18 +266,30 @@ export function packTrie(trie) {
   return { words: words.join(" "), lines: lines.join("\n") };
 }
 
+/** True when every rule at or below this node is from the PRIVATE section. */
+function isHostedOnly(node) {
+  return typeof node === "object" ? Object.values(node).every(isHostedOnly) : node === 2;
+}
+
 /** Serialise a compacted trie to the text form decodePslTrie (domain.ts) reads. */
-export function encodeTrie(node) {
-  return Object.entries(node)
-    .filter(([label]) => label !== "")
-    .map(([label, child]) => {
-      if (!/^[^,{}+\s]+$/.test(label)) {
-        throw new Error(`PSL label cannot be encoded: ${JSON.stringify(label)}`);
-      }
-      if (child === 1) return label;
-      return `${child[""] === 1 ? "+" : ""}${label}{${encodeTrie(child)}}`;
-    })
-    .join(",");
+export function encodeTrie(node, hosted = false) {
+  const entries = Object.entries(node).filter(([label]) => label !== "");
+  const encode = ([label, child], inHosted) => {
+    if (!/^[^,{}+\s]+$/.test(label)) {
+      throw new Error(`PSL label cannot be encoded: ${JSON.stringify(label)}`);
+    }
+    if (typeof child !== "object") return label;
+    // The marker covers whole branches, so a PRIVATE suffix cannot hold an ICANN one.
+    if (child[""] === 2 && !inHosted) throw new Error(`ICANN rule below PRIVATE suffix: ${JSON.stringify(label)}`);
+    return `${child[""] ? "+" : ""}${label}{${encodeTrie(child, inHosted)}}`;
+  };
+  if (hosted) return entries.map((entry) => encode(entry, true)).join(",");
+  const later = entries.filter(([, child]) => isHostedOnly(child));
+  return [
+    ...entries.filter((entry) => !later.includes(entry)).map((entry) => encode(entry, false)),
+    ...(later.length > 0 ? ["-"] : []),
+    ...later.map((entry) => encode(entry, true)),
+  ].join(",");
 }
 
 async function main() {
@@ -282,6 +301,8 @@ async function main() {
 
   // Fail closed before touching the committed file (see assertEnoughRules / #322).
   assertEnoughRules(rules);
+  // Without the section header every hosting suffix would read as a country one.
+  if (!rules.some((rule) => rule.hosted)) throw new Error("PSL has no PRIVATE section");
 
   console.log("Building trie...");
   const trie = dropDefaultSuffixes(buildTrie(rules));
