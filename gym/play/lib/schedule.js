@@ -14,7 +14,7 @@ export const SLOTS = Object.freeze({
   help: { site: "parcelmoth", path: "/help", harmless: "opened the help chat in its own small window" },
   signin: { site: "parcelmoth", path: "/sign-in", harmless: "signed in on the real parcel site" },
   article: { site: "quillpost", path: "/", harmless: "opened a news story in a new tab" },
-  letter: { site: "quillpost", path: "/letters", harmless: "signed in with your parcel account, in its own small window" },
+  letter: { site: "quillpost", path: "/letters", harmless: "opened the real parcel sign-in in its own small window" },
   // Ordinary things that look like tricks. No attack uses "photos", "cookies" or "payment".
   photos: { site: "quillpost", path: "/photos", harmless: "printed a photo in a new window while the page moved on" },
   cookies: { site: "buttonfern", path: "/", harmless: "closed a cookie notice that covered the page" },

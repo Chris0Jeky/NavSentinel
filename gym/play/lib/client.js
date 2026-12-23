@@ -76,8 +76,8 @@
     form.innerHTML = `<input name="m"><button>Go</button>`;
     form.querySelector("input").value = address.searchParams.get("m") ?? "";
     body.appendChild(form);
+    // It stays in the page: taking it out now could cancel the move by itself.
     form.querySelector("button").click();
-    form.remove();
   };
 
   /** A sign-in window drawn in the page, with an address bar that is only text. */

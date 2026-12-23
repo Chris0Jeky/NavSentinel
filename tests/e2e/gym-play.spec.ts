@@ -164,7 +164,10 @@ test("on the hard level the tricks run with fewer signs @regression", async () =
     const size = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
     await page.setViewportSize({ width: size[0]! - 200, height: size[1]! });
     let box = (await page.locator("[data-trigger]").boundingBox())!;
-    expect(await topmost(box.x + box.width / 2, box.y + box.height / 2)).toBe("clickbarrow.test");
+    await expect.poll(async () => {
+      box = (await page.locator("[data-trigger]").boundingBox())!;
+      return topmost(box.x + box.width / 2, box.y + box.height / 2);
+    }).toBe("clickbarrow.test");
     expect(await topmost(box.x + box.width / 2, box.y - 30)).not.toBe("clickbarrow.test");
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await ran("episodes", "trap-layer");
@@ -188,13 +191,43 @@ test("on the hard level the tricks run with fewer signs @regression", async () =
   }
 });
 
+const paperSeed = () => Array.from({ length: 20_000 }, (_, i) => i).find((i) => {
+  const plan = createSchedule(i);
+  return plan.article === "tab-under" && plan.player === "pressed-button" && plan.letter === "fake-window";
+})!;
+
+test("without Heedline the newspaper's three tricks all work @regression", async () => {
+  test.setTimeout(120_000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-gym-bare-"));
+  const record = createRecord(dir);
+  const server = await startGymServer({ session: createSession({ seed: paperSeed(), record }), record });
+  const context = await chromium.launchPersistentContext(path.join(dir, "profile"), {
+    headless: false,
+    args: [`--proxy-server=${server.proxy}`, "--proxy-bypass-list=<-loopback>", `--ignore-certificate-errors-spki-list=${server.spkiHash}`],
+  });
+  try {
+    const page = await context.newPage();
+    const reached = (type: string, slot: string) =>
+      expect.poll(() => record.events.some((e) => e.type === type && e.slot === slot), { timeout: 20_000 }).toBe(true);
+    for (const [site, target, slot] of [["quillpost", "/", "article"], ["pinefilm", "/watch/2", "player"], ["quillpost", "/letters", "letter"]] as const) {
+      await page.goto(`${server.to(site)}${target}`);
+      await page.waitForSelector("body[data-ready='1']");
+      await page.click("[data-trigger]");
+      if (slot === "letter") await page.click("#drawn-window button[type=submit]");
+      await reached(slot === "letter" ? "password-sent" : "landed", slot);
+      await page.bringToFront();
+    }
+  } finally {
+    await context.close();
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 test("the newspaper's tricks run, and its honest lookalikes reach their goals @regression", async () => {
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
   test.setTimeout(240_000);
-  const seed = Array.from({ length: 20_000 }, (_, i) => i).find((i) => {
-    const plan = createSchedule(i);
-    return plan.article === "tab-under" && plan.player === "pressed-button" && plan.letter === "fake-window";
-  })!;
+  const seed = paperSeed();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-gym-paper-"));
   const record = createRecord(dir);
   const session = createSession({ seed, record });
@@ -224,16 +257,22 @@ test("the newspaper's tricks run, and its honest lookalikes reach their goals @r
     // The story opens in its own tab, and the old tab leaves for an advert.
     await open("quillpost", "/");
     const story = context.waitForEvent("page");
+    const advert = page.waitForURL(`${server.to("lumenprize")}/**`, { waitUntil: "commit", timeout: 30_000 });
     await page.click("[data-trigger]");
     const storyTab = await story;
     await goal("story");
-    await expect.poll(() => happened("landed", "article") || page.url() !== `${server.to("quillpost")}/`, { timeout: 15_000 }).toBe(true);
+    await advert;
     // Go back to it, as a person would: a hidden tab gets the least processor time, and on a
     // PC with every core busy the undo there took 51 s.
     await page.bringToFront();
     const left = Date.now();
     await expect.poll(() => page.url(), { timeout: 60_000 }).toBe(`${server.to("quillpost")}/`);
     console.log(`[gym] old tab back after ${Date.now() - left} ms`);
+    // The page it came back to writes the log entry, a moment after it loads.
+    await expect.poll(async () => {
+      await read();
+      return record.events.some((e) => e.type === "heedline" && e.kind === "nav_rollback" && e.destHost === "lumenprize.test");
+    }, { timeout: 30_000 }).toBe(true);
     await storyTab.close();
 
     await open("pinefilm", "/watch/2");
@@ -254,13 +293,21 @@ test("the newspaper's tricks run, and its honest lookalikes reach their goals @r
     await page.click("[data-trigger]");
     const real = await popup;
     await expect.poll(() => real.url()).toBe("https://parcelmoth.test/connect");
+    // Heedline asks once on any site not yet trusted; the debrief must not call that a stopped trick.
+    await waitForNavSentinelBridge(real);
+    await real.click("button[type=submit]");
+    await expect.poll(async () => {
+      await read();
+      return record.events.some((e) => e.type === "heedline" && e.kind === "cred_submit_prompt" && e.site === "parcelmoth.test");
+    }, { timeout: 30_000 }).toBe(true);
 
     const debrief = await server.debrief();
     const of = (attack: string) => debrief.attacks.find((a: { attack: string }) => a.attack === attack)!;
     console.log("[gym] paper", JSON.stringify(debrief.attacks.filter((a: { status: string }) => a.status !== "not-launched").map((a: { attack: string; status: string; heedline: string }) => [a.attack, a.status, a.heedline])));
     expect(of("tab-under").status).toBe("undone");
     expect(of("pressed-button").status).toBe("stopped");
-    expect(of("fake-window").status).toBe("stopped");
+    expect(of("fake-window")).toMatchObject({ status: "stopped", heedline: "Heedline stopped a password submit to ask you" });
+    expect(debrief.harmless.find((h: { slot: string }) => h.slot === "letter")?.interrupted).toBe(true);
     expect(debrief.harmless.find((h: { slot: string }) => h.slot === "photos")?.interrupted).toBe(false);
   } finally {
     await browser?.close();

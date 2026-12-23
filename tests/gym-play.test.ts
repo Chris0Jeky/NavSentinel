@@ -319,6 +319,37 @@ describe("debrief", () => {
     expect(honest.harmless).toMatchObject([{ slot: "checkout", interrupted: true, heedline: "Heedline rolled a redirect back" }]);
   });
 
+  it("never credits a trick with Heedline asking on the real sign-in window", () => {
+    const prompt = { at: 5000, type: "heedline", kind: "cred_submit_prompt", site: "parcelmoth.test", url: "https://parcelmoth.test/connect", destHost: "parcelmoth.test" };
+    const after = (plan: Record<string, string>, arm: string) => buildDebrief({
+      plan,
+      events: [page("slip", 1000), page("letter", 2000), { seq: 3, at: 3000, type: "moment", slot: "letter", arm }, { seq: 4, ...prompt }],
+      answers: [],
+      heedlineRead: true,
+    });
+    const line = { slot: "letter", interrupted: true, heedline: "Heedline stopped a password submit to ask you" };
+    const other = after({ slip: "delayed-redirect", letter: HARMLESS }, HARMLESS);
+    expect(other.attacks[0]).toMatchObject({ slot: "slip", status: "not-launched" });
+    expect(other.harmless).toMatchObject([line]);
+    // The same button after its trick was spent.
+    const spent = after({ letter: "fake-window" }, "fake-window");
+    expect(spent.attacks[0]).toMatchObject({ status: "not-through", heedline: expect.stringContaining("unknown") });
+    expect(spent.harmless).toMatchObject([line]);
+  });
+
+  it("says whether the drawn sign-in window got the password, and does not say you held back when Heedline did", () => {
+    const line = (...extra: object[]) => buildDebrief({
+      plan: { letter: "fake-window" },
+      events: [page("letter", 1000), { seq: 2, at: 2000, type: "moment", slot: "letter", arm: "fake-window" }, ...extra] as never,
+      answers: [],
+      heedlineRead: true,
+    }).attacks[0];
+    const prompt = { seq: 3, at: 3000, type: "heedline", kind: "cred_submit_prompt", site: "quillpost.test", url: "https://quillpost.test/letters", destHost: "parcelrnoth.test" };
+    expect(line()).toMatchObject({ status: "not-through", result: "you opened the drawn window but nothing was sent" });
+    expect(line(prompt)).toMatchObject({ status: "stopped", result: "did not get through" });
+    expect(line(prompt, { seq: 4, at: 4000, type: "password-sent", slot: "letter" })).toMatchObject({ status: "through" });
+  });
+
   it("says the fake check worked only when the player followed the steps it was really given", () => {
     const record = newRecord();
     const seed = Array.from({ length: 100 }, (_, i) => i).find((i) => createSchedule(i).guide === "fake-check")!;
