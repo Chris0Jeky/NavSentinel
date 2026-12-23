@@ -130,10 +130,11 @@ ${FINISH_CHOICES.map((c) => `<p><button name="choice" value="${c}">${c}</button>
     if (req.method === "POST") {
       // Only this page's own script and forms may write.
       if (req.headers.origin !== to(name)) return send(res, 403, "text/plain", "Forbidden\n");
-      if (path === "/_gym/used" || path === "/_gym/goal" || path === "/_gym/answer") {
+      if (path === "/_gym/used" || path === "/_gym/goal" || path === "/_gym/answer" || path === "/_gym/followed") {
         const value = await readBody(req);
         if (path === "/_gym/used") session.use(value?.slot, value?.arm);
         else if (path === "/_gym/goal" && GOALS.some((g) => g.id === value?.id)) session.goal(value.id);
+        else if (path === "/_gym/followed") session.follow(value?.slot);
         else if (path === "/_gym/answer") session.answer(value?.id, value?.choice);
         return json(res, {});
       }

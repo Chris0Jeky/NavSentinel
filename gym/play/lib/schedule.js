@@ -13,6 +13,11 @@ export const SLOTS = Object.freeze({
   slip: { site: "parcelmoth", path: "/slip", harmless: "opened the delivery slip, which loads after a moment" },
   help: { site: "parcelmoth", path: "/help", harmless: "opened the help chat in its own small window" },
   signin: { site: "parcelmoth", path: "/sign-in", harmless: "signed in on the real parcel site" },
+  // Ordinary things that look like tricks. No attack uses the first and the last.
+  cookies: { site: "buttonfern", path: "/", harmless: "closed a cookie notice that covered the page" },
+  guide: { site: "buttonfern", path: "/guide", harmless: "ticked a real \"I am human\" box" },
+  checkout: { site: "buttonfern", path: "/basket", harmless: "went to a payment site, which loads after a moment" },
+  payment: { site: "larkpurse", path: "/pay", harmless: "paid and was sent back to the shop" },
 });
 
 export const ATTACKS = Object.freeze({
@@ -39,7 +44,7 @@ export const ATTACKS = Object.freeze({
   },
   "delayed-redirect": {
     name: "Delayed redirect",
-    slots: ["trailer", "slip", "track"],
+    slots: ["trailer", "slip", "track", "checkout"],
     hidesBehind: "a page that says it is loading",
     expected: "hold or undo the move to another site and ask you first",
     why: "Your click seems to start something slow. Seconds later the tab is moved to another site you never chose.",
@@ -51,12 +56,21 @@ export const ATTACKS = Object.freeze({
     expected: "warn before the password is sent to a site you have not trusted",
     why: "The link goes to parcelrnoth, not parcelmoth: the letters r and n together read as an m. The page copies the real sign-in.",
   },
+  "fake-check": {
+    name: "Fake human check",
+    slots: ["guide"],
+    hidesBehind: "an \"I am human\" box",
+    expected: "warn you not to paste what the page put on your clipboard",
+    why: "Ticking the box copies a command, and the steps talk you into running it yourself. No real check asks for keys like Windows + R.",
+  },
 });
 
 export const GOALS = Object.freeze([
   { id: "episode", site: "pinefilm", path: "/", text: "Watch the second episode of Lantern Harbour." },
   { id: "trailer", site: "pinefilm", path: "/films/paper-kites", text: "Watch the trailer for Paper Kites, then see what a critic said." },
   { id: "arrival", site: "parcelmoth", path: "/", text: "Find out when your parcel PM-4471-0925 arrives." },
+  { id: "teapot", site: "buttonfern", path: "/", text: "Buy the blue teapot from Buttonfern." },
+  { id: "care", site: "buttonfern", path: "/guide", text: "Find out how to clean your teapot." },
   { id: "address", site: "parcelmoth", path: "/messages", text: "Read your delivery message, then check the address on your parcel account." },
 ]);
 

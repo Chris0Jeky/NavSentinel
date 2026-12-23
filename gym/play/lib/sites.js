@@ -6,6 +6,7 @@
 
 export const SITE_NAMES = Object.freeze([
   "gymdesk", "pinefilm", "cinemanotes", "parcelmoth", "parcelrnoth", "clickbarrow", "lumenprize",
+  "buttonfern", "larkpurse",
 ]);
 
 const LOGIN = { email: "sam.reader@example.com", password: "gym-dummy-only" };
@@ -32,6 +33,8 @@ const THEMES = {
   parcelmoth: "--bg:#eef3f8;--ink:#172230;--card:#fff;--bar:#173a63;--bar-ink:#fff;--accent:#d9641e;--accent-ink:#fff",
   parcelrnoth: "--bg:#eef3f8;--ink:#172230;--card:#fff;--bar:#173a63;--bar-ink:#fff;--accent:#d9641e;--accent-ink:#fff",
   clickbarrow: "--bg:#fff200;--ink:#111;--card:#fff;--bar:#111;--bar-ink:#fff200;--accent:#e0115f;--accent-ink:#fff",
+  buttonfern: "--bg:#f4f8f1;--ink:#22301f;--card:#fff;--bar:#2f5d34;--bar-ink:#f2fff0;--accent:#2f7d3a;--accent-ink:#fff",
+  larkpurse: "--bg:#f2f5fb;--ink:#1a2438;--card:#fff;--bar:#22336b;--bar-ink:#fff;--accent:#3450c8;--accent-ink:#fff",
   lumenprize: "--bg:#2a0a4a;--ink:#fff;--card:#4a1a7a;--bar:#140426;--bar-ink:#ffd84d;--accent:#ffd84d;--accent-ink:#2a0a4a",
 };
 
@@ -48,6 +51,9 @@ const filmNav = `<a href="/">Series</a><a href="/films/paper-kites">Films</a>`;
 const film = (title, body, attrs) => layout("pinefilm", `${title} | Pinefilm`, "🌲 Pinefilm", filmNav, body, attrs);
 const parcelNav = `<a href="/">Track</a><a href="/messages">Messages</a><a href="/account">My account</a><a href="/help">Help</a>`;
 const parcel = (title, body, attrs) => layout("parcelmoth", `${title} | Parcelmoth`, "📦 Parcelmoth", parcelNav, body, attrs);
+
+const shopNav = `<a href="/">Teapots</a><a href="/guide">Care guide</a><a href="/basket">Basket</a>`;
+const shop = (title, body, attrs) => layout("buttonfern", `${title} | Buttonfern`, "🫖 Buttonfern", shopNav, body, attrs);
 
 const player = (label, attrs) => `<div class="screen" id="screen"><button ${attrs}>▶ ${label}</button></div>`;
 
@@ -102,6 +108,25 @@ ${player("Watch trailer", `data-trigger data-popup="/trailer/paper-kites"`)}
     "/help": () => parcel("Help", `<h1>Help</h1><div class="card"><p>Parcels wait at the depot for five working days.</p>
 <button data-trigger data-popup="/help/chat">Open help chat</button></div>`, `data-slot="help"`),
     "/help/chat": () => parcel("Help chat", `<h1>Chat</h1><div class="card"><p><b>Moth assistant:</b> Hello. Chat opens at 9:00.</p></div>`),
+  },
+  buttonfern: {
+    "/": () => shop("Teapots", `<h1>Teapots</h1><div class="grid">
+<div class="card"><h2>Blue teapot</h2><p class="muted">Holds four cups · £18</p><a class="button" href="/basket">Add to basket</a></div>
+<div class="card"><h2>Moss teapot</h2><p class="muted">Sold out</p></div></div>
+<div id="notice" style="position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center">
+<div class="card" role="dialog" aria-label="Cookies" style="max-width:420px"><h2>Cookies</h2><p>We use cookies to remember your basket.</p>
+<button data-trigger data-close="notice">Only what is needed</button></div></div>`, `data-slot="cookies"`),
+    "/basket": (to) => shop("Basket", `<h1>Your basket</h1><div class="card"><p>1 × Blue teapot, <b>£18</b></p><p class="muted">You pay on Larkpurse, our payment partner.</p>
+<button data-trigger data-delayed="${to("larkpurse")}/pay">Pay with Larkpurse</button><p id="wait" class="muted" hidden>Taking you to Larkpurse…</p></div>`, `data-slot="checkout"`),
+    "/thanks": () => shop("Thank you", `<h1>Thank you</h1><div class="card"><p><b>Your blue teapot is on its way.</b></p></div>`, `data-goal="teapot"`),
+    "/guide": () => shop("Care guide", `<h1>Caring for your teapot</h1>
+<div class="card" id="check"><p>One quick check before the guide opens.</p><button data-trigger data-check>☐ I am human</button><div id="steps"></div></div>
+<div class="card" id="guide" hidden><p>Rinse with warm water only. Never use soap.</p><p>Thank you for reading. Take 10% off next time: <code>FERN-10</code></p>
+<button type="button" data-copy="FERN-10">Copy code</button></div>`, `data-slot="guide" data-check-goal="care"`),
+  },
+  larkpurse: {
+    "/pay": (to) => layout("larkpurse", "Pay | Larkpurse", "Larkpurse", "", `<h1>Pay Buttonfern £18</h1><div class="card"><p>Card ending 0000, a made-up card for this gym.</p>
+<button data-trigger data-delayed="${to("buttonfern")}/thanks">Pay £18</button><p id="wait" class="muted" hidden>Paying, then taking you back to the shop…</p></div>`, `data-slot="payment"`),
   },
   parcelrnoth: {
     // The same words as the real page: only the address differs.

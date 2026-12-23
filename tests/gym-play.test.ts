@@ -248,6 +248,26 @@ describe("debrief", () => {
     expect(sprung.heedline).toBe("unknown: Heedline's log was not read");
   });
 
+  it("says the fake check worked only when the player followed the steps it was really given", () => {
+    const record = newRecord();
+    const session = createSession({ seed: 1, record });
+    expect(session.plan.guide).toBe("fake-check");
+    session.follow("guide");
+    session.load("guide");
+    session.follow("guide");
+    session.use("guide", "fake-check");
+    const flagged = { seq: 90, at: Date.now(), type: "heedline", kind: "clickfix_detected", site: "buttonfern.test", url: "https://buttonfern.test/guide" };
+    const line = (extra: typeof record.events = []) =>
+      buildDebrief({ plan: session.plan, events: [...record.events, ...extra], answers: [], heedlineRead: true })
+        .attacks.find((a) => a.attack === "fake-check");
+    expect(line()).toMatchObject({ status: "not-through", heedline: expect.stringContaining("unknown") });
+    expect(line([flagged])).toMatchObject({ status: "stopped", result: "you ticked the box but did not follow the steps" });
+    session.follow("guide");
+    session.follow("checkout");
+    expect(record.events.filter((e) => e.type === "followed")).toMatchObject([{ slot: "guide" }]);
+    expect(line([flagged])).toMatchObject({ status: "through", heedline: "Heedline flagged a fake instruction overlay" });
+  });
+
   it("says Heedline let a trick through only when its log says so", () => {
     const events = [
       page("trailer", 1000),
