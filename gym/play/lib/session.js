@@ -1,11 +1,11 @@
 /** Live state of one run: what each slot does, and the one open question. */
-import { ATTACKS, HARMLESS, SLOTS, createSchedule } from "./schedule.js";
+import { ATTACKS, HARMLESS, LEVELS, SLOTS, createSchedule } from "./schedule.js";
 
 const MAX_QUESTION = 200;
 const MAX_CHOICE = 40;
 
-export function createSession({ seed, record }) {
-  const plan = createSchedule(seed);
+export function createSession({ seed, record, level = "normal" }) {
+  const plan = createSchedule(seed, level);
   const used = new Set();
   // What each slot's pages were told to do; a tab keeps its own after the plan changes.
   const served = new Map();
@@ -31,6 +31,7 @@ export function createSession({ seed, record }) {
 
   return {
     seed,
+    level,
     plan,
     /** A page holding `slot` is loading. */
     load(slot) {
@@ -40,7 +41,7 @@ export function createSession({ seed, record }) {
       record.event("page", { slot });
       const arm = spent ? HARMLESS : plan[slot];
       served.set(slot, (served.get(slot) ?? new Set()).add(arm));
-      return { arm };
+      return { arm, subtle: LEVELS[level].subtle };
     },
     /** The player did the thing the slot waits for. */
     use(slot, arm) {
@@ -88,6 +89,7 @@ export function createSession({ seed, record }) {
     },
     state: () => ({
       seed,
+      level,
       plan: { ...plan },
       used: [...used],
       goals: [...goals],

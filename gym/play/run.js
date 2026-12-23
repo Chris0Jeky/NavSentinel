@@ -1,5 +1,5 @@
 /**
- * npm run gym:play [-- --seed 7] [-- --no-browser [--port 4680]]
+ * npm run gym:play [-- --level easy|normal|hard] [-- --seed 7] [-- --no-browser [--port 4680]]
  * See docs/testing/GYM_PLAY.md and gym/play/AGENT.md.
  */
 import fs from "node:fs";
@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { assertExtensionBuild, assertProtected, launchGymBrowser } from "./lib/browser.js";
 import { startControl } from "./lib/control.js";
 import { createRecord, sessionDirName } from "./lib/record.js";
+import { LEVELS } from "./lib/schedule.js";
 import { createScores, defaultScoresFile } from "./lib/scores.js";
 import { startGymServer } from "./lib/server.js";
 import { createSession } from "./lib/session.js";
@@ -27,6 +28,8 @@ async function main(args) {
   if (!everyday) assertExtensionBuild(extensionPath);
   const seed = Number(option(args, "--seed") ?? randomInt(1, 1_000_000));
   if (!Number.isSafeInteger(seed) || seed < 0) throw new Error("--seed takes a whole number");
+  const level = option(args, "--level") ?? "normal";
+  if (args.includes("--level") && !Object.hasOwn(LEVELS, option(args, "--level") ?? "")) throw new Error("--level takes easy, normal or hard");
 
   const id = sessionDirName(new Date());
   const record = createRecord(path.join(root, ".runtime", "gym-sessions", id));
@@ -36,12 +39,13 @@ async function main(args) {
     run: {
       id,
       seed,
+      level,
       mode: everyday ? "everyday" : "gym",
       // In your own browser the gym cannot see which copy of Heedline runs.
       version: everyday ? "yours" : JSON.parse(fs.readFileSync(path.join(extensionPath, "manifest.json"), "utf8")).version,
     },
   });
-  const session = createSession({ seed, record });
+  const session = createSession({ seed, record, level });
   let read = async () => false;
   const sync = () => read();
   const server = await startGymServer({
@@ -50,7 +54,7 @@ async function main(args) {
   const control = await startControl({ session, record, sync });
   const agentFile = path.join(record.dir, "agent.json");
   fs.writeFileSync(agentFile, JSON.stringify({ url: control.url, token: control.token }), { mode: 0o600 });
-  record.event("start", { seed, mode: everyday ? "everyday" : "gym" });
+  record.event("start", { seed, level, mode: everyday ? "everyday" : "gym" });
 
   let browser = null;
   let stopping = null;
@@ -62,7 +66,7 @@ async function main(args) {
     fs.rmSync(agentFile, { force: true });
     console.log(`Session saved in ${record.dir}`);
     console.log(`Scores of all runs: ${scoresFile}`);
-    console.log(`Repeat it with: npm run gym:play -- --seed ${seed}`);
+    console.log(`Repeat it with: npm run gym:play -- --level ${level} --seed ${seed}`);
   })());
   process.once("SIGINT", () => void stop());
   process.once("SIGTERM", () => void stop());

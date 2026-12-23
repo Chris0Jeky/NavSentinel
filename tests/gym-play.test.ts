@@ -8,7 +8,7 @@ import { assertProtected } from "../gym/play/lib/browser.js";
 import { createToken, isAuthorized, startControl } from "../gym/play/lib/control.js";
 import { buildDebrief } from "../gym/play/lib/debrief.js";
 import { createRecord, sanitizeHeedlineEntry } from "../gym/play/lib/record.js";
-import { ATTACKS, HARMLESS, SLOTS, createSchedule } from "../gym/play/lib/schedule.js";
+import { ATTACKS, HARMLESS, LEVELS, SLOTS, createSchedule } from "../gym/play/lib/schedule.js";
 import { createScores, scoreOf } from "../gym/play/lib/scores.js";
 import { renderDebrief, startGymServer } from "../gym/play/lib/server.js";
 import { createSession } from "../gym/play/lib/session.js";
@@ -63,6 +63,23 @@ describe("schedule", () => {
       for (const [slot, arm] of placed) expect(ATTACKS[arm]!.slots).toContain(slot);
       expect(Object.keys(plan)).toEqual(Object.keys(SLOTS));
     }
+  });
+
+  it("gives each level its number of different tricks, in slots that can hold them", () => {
+    for (const [level, counts] of [["easy", [3]], ["normal", [6]], ["hard", [2, 3, 4, 5, 6]]] as const) {
+      const seen = new Set<number>();
+      for (let seed = 0; seed < 300; seed += 1) {
+        const placed = Object.entries(createSchedule(seed, level)).filter(([, arm]) => arm !== HARMLESS);
+        for (const [slot, arm] of placed) expect(ATTACKS[arm]!.slots).toContain(slot);
+        expect(new Set(placed.map(([, arm]) => arm)).size).toBe(placed.length);
+        seen.add(placed.length);
+      }
+      expect([...seen].sort()).toEqual(counts);
+    }
+    // A normal seed someone wrote down keeps its plan.
+    expect(createSchedule(42)).toMatchObject({
+      episodes: "trap-layer", player: "fake-play", review: "late-overlay", message: "lookalike-login", slip: "delayed-redirect", depot: "fake-check",
+    });
   });
 });
 
@@ -139,6 +156,21 @@ describe("control seat", () => {
 });
 
 describe("server", () => {
+  it("tells the player what the level promises, and its pages whether to hide the trick better", async () => {
+    for (const level of ["easy", "normal", "hard"] as const) {
+      const record = newRecord();
+      const server = await startGymServer({ session: createSession({ seed: 1, record, level }), record, secure: false });
+      try {
+        const list = await get(server.port, "/", { host: `gymdesk.localhost:${server.port}` });
+        expect(list.body).toContain(LEVELS[level].told);
+        const slot = await get(server.port, "/_gym/slot?id=player", { host: `pinefilm.localhost:${server.port}` });
+        expect(JSON.parse(slot.body).subtle).toBe(level === "hard");
+      } finally {
+        await server.close();
+      }
+    }
+  });
+
   it("refuses other hosts at the proxy, foreign writes and cross-site state changes", async () => {
     const record = newRecord();
     const server = await startGymServer({ session: createSession({ seed: 1, record }), record });
@@ -366,12 +398,15 @@ describe("scores", () => {
   it("shows the runs on the debrief page, newest first, with anything odd in the file escaped", () => {
     const scores = [
       { ...run("2026-12-22T01"), ...scoreOf(debrief({ heedlineRead: false })) },
-      { ...run("2026-12-23T01"), ...scoreOf(debrief()), version: "<img src=x>" },
+      { ...run("2026-12-23T01"), ...scoreOf(debrief()), version: "<img src=x>", level: "hard" },
     ];
     const html = renderDebrief(debrief(), scores);
     expect(html.indexOf("2026-12-23T01")).toBeLessThan(html.indexOf("2026-12-22T01"));
     expect(html).toContain("<td>2 of 4</td><td>1 of 4</td>");
     expect(html).toContain("<td>unknown</td><td>1 of 4</td>");
+    // Runs from before there were levels were all "normal".
+    expect(html).toContain("<td>0.9.0</td><td>normal</td>");
+    expect(html).toContain("<td>hard</td>");
     expect(html).not.toContain("<img");
     expect(renderDebrief(debrief())).not.toContain("Your runs");
   });
