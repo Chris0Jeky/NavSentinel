@@ -212,7 +212,7 @@ function directTextPaints(el: Element, x: number, y: number): boolean {
   return false;
 }
 
-/** The control paints a direct glyph at the point, or a visible background. */
+/** The element paints a direct glyph at the point, a loaded picture, or a visible background. */
 function paintsOwnContent(el: Element, x: number, y: number): boolean {
   const style = window.getComputedStyle(el);
   const own = Number.parseFloat(style.opacity);
@@ -222,6 +222,10 @@ function paintsOwnContent(el: Element, x: number, y: number): boolean {
   if (directTextPaints(el, x, y)) return true;
   // A hidden box's opaque background is not visible paint (review rv-928-vis M2).
   if (style.visibility && style.visibility !== "visible") return false;
+  // Sites fade between two stacked logos in one link, so the clicked one can be invisible
+  // over the one you see. A picture may itself be see-through, but clicked on its own it
+  // already scores as visible, so counting it here opens nothing new.
+  if (el instanceof HTMLImageElement && el.naturalWidth > 0) return true;
   return colorAlpha(style.backgroundColor) >= CONCEALED_OPACITY_CEILING;
 }
 
