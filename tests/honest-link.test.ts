@@ -20,6 +20,7 @@ beforeEach(() => {
   document.body.replaceChildren(anchor);
   box(anchor, 10, 10, 100, 40);
   box(logo, 10, 10, 100, 40);
+  document.elementsFromPoint = () => [logo, anchor, document.body, document.documentElement];
   honest = {
     mode: "smart", isTopFrame: true, isTrusted: true, isSameTabAnchor: true, anchor, target: logo,
     at: { x: 50, y: 30 }, cdsReasons: [], nrsFactors: ["nrs_cross_site", "nrs_redirect_chain_depth", "nrs_redirect_via_known_redirector"],
@@ -52,6 +53,23 @@ describe("an honest link on a page reached through redirects", () => {
     expect(isHonestLinkClick({ ...honest, target: empty })).toBe(false);
     anchor.setAttribute("aria-label", "Home");
     expect(isHonestLinkClick({ ...honest, target: empty }), "a label nobody sees").toBe(false);
+  });
+
+  it("is not a see-through link on top of something else", () => {
+    const play = document.createElement("div");
+    document.body.append(play);
+    document.elementsFromPoint = () => [logo, anchor, play, document.body];
+    expect(isHonestLinkClick(honest)).toBe(false);
+  });
+
+  it("is not a link whose only text is hidden", () => {
+    const empty = document.createElement("div");
+    const hidden = document.createElement("span");
+    hidden.textContent = "open";
+    hidden.style.display = "none";
+    anchor.replaceChildren(empty, hidden);
+    box(empty, 10, 10, 100, 40);
+    expect(isHonestLinkClick({ ...honest, target: empty })).toBe(false);
   });
 
   it("is not a link that covers the page, itself or through something inside it", () => {

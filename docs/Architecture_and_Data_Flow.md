@@ -564,7 +564,7 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
 - In Smart mode these two, with or without a weak content policy, do not block a real click on
   an ordinary same-tab link of the main page (`extension/src/content/honest_link.ts`): they say
   how the person reached the page, not what the link does. The link must show text or a picture
-  and cover at most a tenth of the window, and the click must show no sign of deception. Any
+  cover at most a tenth of the window and lie on top of nothing else, and the click must show no sign of deception. Any
   other warning factor brings the block back, and so does Strict. A click let through this way
   is left out of the site's repeat-offender record.
 

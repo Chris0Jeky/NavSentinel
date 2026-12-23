@@ -769,8 +769,19 @@ test.describe("Redirect Chains", () => {
             document.body.appendChild(link);
           }
           // An empty full-page link: the click lands on the plain box inside it.
-          (window as unknown as { cover: () => void }).cover = () => {
+          (window as unknown as { cover: (kind: string) => void }).cover = (kind) => {
             const link = Object.assign(document.createElement("a"), { id: "cover", href });
+            if (kind === "glass") {
+              // A see-through picture, small enough for a link, over a box the person can see.
+              const play = document.body.appendChild(document.createElement("div"));
+              play.style.cssText = "position:fixed;left:300px;top:200px;width:200px;height:100px;background:red";
+              link.style.cssText = "position:fixed;left:300px;top:200px;z-index:99999";
+              link.appendChild(Object.assign(document.createElement("img"), {
+                src: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+              })).style.cssText = "display:block;width:200px;height:100px";
+              document.body.appendChild(link);
+              return;
+            }
             link.style.cssText = "position:fixed;inset:0;z-index:99999";
             link.appendChild(document.createElement("div")).style.cssText = "width:100%;height:100%";
             document.body.appendChild(link);
@@ -797,12 +808,12 @@ test.describe("Redirect Chains", () => {
 
       const blocks = async (): Promise<number> => (await extractEventLog(context!)).filter((entry) =>
         entry.kind === "nav_click_block" && entry.reasons?.includes("nrs_redirect_via_known_redirector")).length;
-      for (const kind of ["cover", "unnamed"]) {
+      for (const kind of ["cover", "glass", "unnamed"]) {
         await expect(async () => {
           await arriveThroughRedirects();
           const before = await blocks();
-          if (kind === "cover") await page.evaluate(() => (window as unknown as { cover: () => void }).cover());
-          await page.locator(kind === "cover" ? "#cover > div" : "#unnamed").click({ noWaitAfter: true });
+          if (kind !== "unnamed") await page.evaluate((k) => (window as unknown as { cover: (kind: string) => void }).cover(k), kind);
+          await page.locator(kind === "unnamed" ? "#unnamed" : "#cover > *").click({ noWaitAfter: true });
           await expect.poll(blocks, { timeout: 4_000 }).toBe(before + 1);
           expect(page.url(), kind).toContain("/redirect/landing-3");
         }).toPass({ timeout: 30_000 });
