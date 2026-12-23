@@ -1,6 +1,6 @@
 import type { Debrief } from "./debrief.js";
 
-export type GymRun = { id: string; seed: number; mode: string; version: string };
+export type GymRun = { id: string; seed: number; mode: string; level?: string; version: string };
 export type GymScore = GymRun & {
   tricks: number;
   stopped: number | null;

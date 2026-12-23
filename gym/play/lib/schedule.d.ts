@@ -9,4 +9,6 @@ export const ATTACKS: Readonly<Record<string, {
 }>>;
 export const GOALS: readonly { id: string; site: string; path: string; text: string }[];
 export function createRandom(seed: number): () => number;
-export function createSchedule(seed: number): Record<string, string>;
+export type GymLevel = "easy" | "normal" | "hard";
+export const LEVELS: Readonly<Record<GymLevel, { min: number; max: number; subtle: boolean; told: string }>>;
+export function createSchedule(seed: number, level?: GymLevel): Record<string, string>;
