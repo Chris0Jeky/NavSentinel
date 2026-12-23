@@ -65,7 +65,8 @@ describe("a password form sent before the credential guard has loaded", () => {
     submit(target);
     target.querySelector("button")!.remove();
     settle.load();
-    await vi.waitFor(() => expect(submit(target)).toBe(true));
+    await new Promise((done) => setTimeout(done, 0));
+    expect(submit(target), "the hold has ended").toBe(true);
     expect(sent).toEqual([]);
   });
 
