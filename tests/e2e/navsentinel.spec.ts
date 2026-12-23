@@ -625,6 +625,62 @@ test("RW-03 delayed redirect landing prompts before final navigation @regression
   }
 });
 
+test("a page asked twice to undo a move leaves once and still offers to continue @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+
+  const { baseUrl, gym } = await getGymBaseUrl(gymRoot);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-e2e-"));
+
+  try {
+    const context = await chromium.launchPersistentContext(userDataDir, {
+      headless: false,
+      timeout: 60_000,
+      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
+    });
+
+    try {
+      // The worker's push and the page's own poll both deliver an undo, and may land together.
+      // Repeat the push as soon as the page starts leaving, so they always do.
+      const worker = await getServiceWorker(context);
+      await worker.evaluate(() => {
+        const state = globalThis as unknown as { undoStarts: number };
+        state.undoStarts = 0;
+        chrome.runtime.onMessage.addListener((message, sender) => {
+          if (message?.type !== "ns-begin-rollback") return;
+          state.undoStarts++;
+          if (state.undoStarts > 1) return;
+          void chrome.tabs.sendMessage(sender.tab!.id!, {
+            type: "ns-rollback", url: sender.url, prevUrl: message.returnUrl, qualifiers: []
+          }).catch(() => {});
+        });
+      });
+
+      const page = await context.newPage();
+      // Hold the way back, so the second delivery always finds the page still there.
+      let visits = 0;
+      await page.route(/rw03-delayed-redirect-landing\.html/, async (route) => {
+        if (++visits > 1) await new Promise((resolve) => setTimeout(resolve, 1000));
+        await route.continue().catch(() => {});
+      });
+      await page.goto(`${baseUrl}/rw03-delayed-redirect-landing.html`, {
+        waitUntil: "domcontentloaded",
+        timeout: 20_000
+      });
+      await waitForNavSentinelBridge(page);
+
+      await page.click("#rw03Watch");
+      await waitForToastMatch(page, /rolled back a.*redirect/i, 9000);
+      expect(await worker.evaluate(() => (globalThis as unknown as { undoStarts: number }).undoStarts)).toBe(1);
+      expect(visits).toBe(2);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    if (gym) await gym.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
 test("RW-04 open redirect laundering prompts on the intermediary page @regression", async () => {
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
 
