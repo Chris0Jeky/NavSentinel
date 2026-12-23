@@ -18,7 +18,7 @@ import {
 } from "../shared/allowlist";
 import { getRegistrableDomain } from "../shared/domain";
 import { areSameOrganization } from "../shared/domain_groups";
-import { computeNRS, getTierAdjustedBlockThreshold, NRS_BLOCK_THRESHOLD, NRS_STRICT_BLOCK_THRESHOLD } from "../shared/nrs";
+import { computeNRS, getTierAdjustedBlockThreshold, isArrivalOnlyScore, NRS_BLOCK_THRESHOLD, NRS_STRICT_BLOCK_THRESHOLD } from "../shared/nrs";
 import type { NavigationContext } from "../shared/nrs";
 import { resolveFrameNavigationTrustTier } from "../shared/top_sites";
 import {
@@ -2111,7 +2111,8 @@ addPersistentListener(
       const hasClickfix = cfScore > 0;
       const interceptBlank = isBlankAnchor && !isAllowed && !explicitNewTab &&
         !smartAllowsBlank && !smartSuppressesBlankPrompt;
-      const blockSameTab = !isBlankAnchor && nrs >= blockThreshold;
+      const honestLink = mode === "smart" && e.isTrusted && isSameTabAnchor && isArrivalOnlyScore(cds, nrsFactors);
+      const blockSameTab = !isBlankAnchor && nrs >= blockThreshold && !honestLink;
       if (interceptBlank || blockSameTab) {
         e.preventDefault();
         e.stopImmediatePropagation();

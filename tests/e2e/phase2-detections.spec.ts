@@ -737,6 +737,51 @@ test.describe("Redirect Chains", () => {
     }
   });
 
+  test("chain-06 redirects before a page do not block its honest link, but still count against an unnamed one @phase2", async () => {
+    test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
+
+    const redirectServer = await startRedirectChainServer();
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-chain-honest-"));
+    let context: import("@playwright/test").BrowserContext | null = null;
+    try {
+      context = await chromium.launchPersistentContext(userDataDir, {
+        headless: false,
+        timeout: 60_000,
+        args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      });
+      const away = `${redirectServer.baseUrl.replace("127.0.0.1", "localhost")}/start`;
+      const page = await context.newPage();
+      await page.goto(`${redirectServer.baseUrl}/start`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+      for (const step of [1, 2, 3]) {
+        await waitForNavSentinelBridge(page);
+        await Promise.all([
+          page.waitForURL(`${redirectServer.baseUrl}/redirect/landing-${step}`, { timeout: 10_000 }),
+          page.locator("#next").click(),
+        ]);
+      }
+      await waitForNavSentinelBridge(page);
+      await page.evaluate((href) => {
+        for (const [id, text] of [["unnamed", ""], ["honest", "Go to our other site"]] as const) {
+          const link = Object.assign(document.createElement("a"), { id, href, textContent: text });
+          link.style.cssText = "display:block;width:200px;height:30px;margin:20px";
+          document.body.appendChild(link);
+        }
+      }, away);
+
+      await page.locator("#unnamed").click();
+      await expect.poll(async () => (await extractEventLog(context!)).filter((entry) => entry.kind === "nav_click_block")
+        .flatMap((entry) => entry.reasons ?? []), { timeout: 10_000 }).toContain("nrs_redirect_via_known_redirector");
+      expect(page.url()).toContain("/redirect/landing-3");
+
+      await page.locator("#honest").click();
+      await page.waitForURL(away, { timeout: 10_000, waitUntil: "commit" });
+    } finally {
+      if (context) await context.close();
+      await redirectServer.close();
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  });
+
   test("chain-05 Back and Forward clear stale redirect factors @phase2", async () => {
     test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
 

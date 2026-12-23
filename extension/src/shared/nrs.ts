@@ -129,6 +129,17 @@ export function isTopSiteReliefEligible(nrsFactors: readonly string[]): boolean 
   return nrsFactors.every((f) => BENIGN_STRUCTURAL_NRS_FACTORS.has(f));
 }
 
+/**
+ * True when a score blames an honest link for how the person reached the page: the click
+ * shows no layout deception at all, and beyond ordinary navigation structure only the
+ * redirects before this page (and its CSP) add to it. A sign-in page reached through a few
+ * redirects, one with `redirect_uri=`, scored 80 for its own logo link (myfritz.net).
+ */
+export function isArrivalOnlyScore(cds: number, nrsFactors: readonly string[]): boolean {
+  return cds <= 0 && nrsFactors.every((f) => BENIGN_STRUCTURAL_NRS_FACTORS.has(f) ||
+    f === "nrs_redirect_chain_depth" || f === "nrs_redirect_via_known_redirector" || f === "nrs_csp_weakness");
+}
+
 export function getTierAdjustedBlockThreshold(
   baseThreshold: number,
   trustTier?: NavigationTrustTier | undefined,
