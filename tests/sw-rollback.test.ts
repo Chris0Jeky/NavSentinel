@@ -268,7 +268,8 @@ describe("service worker rollback gating", () => {
     ["leaves a move that began in time and that a slow server redirects", 200, ["server_redirect"], false],
     ["undoes a move that began too late, server redirect or not", 6_000, ["server_redirect"], true],
     ["undoes a commit to another address without a server redirect", 200, [], true],
-  ])("%s", async (_name, begins, transitionQualifiers, undone) => {
+    ["undoes a move after a held click, however soon after an allowed one", 0, ["server_redirect"], true, true],
+  ])("%s", async (_name, begins, transitionQualifiers, undone, held = false) => {
     const mock = createChromeMock();
     vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
     await import("../extension/src/sw/sw");
@@ -276,6 +277,7 @@ describe("service worker rollback gating", () => {
     const tab = { id: 7, url: "https://shop.test/" };
     mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 1500 }, { tab });
     mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 5_000 }, { tab });
+    if (held) mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 0 }, { tab });
     vi.setSystemTime(start + begins);
     mock.emitBeforeNavigate({ tabId: 7, frameId: 0, url: "https://shop.test/pay" });
     vi.setSystemTime(start + begins + 9_000);

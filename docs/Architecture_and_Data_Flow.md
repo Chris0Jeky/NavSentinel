@@ -208,7 +208,7 @@ running on the destination page (otherwise the entry stays queued in
 
 An allowed click gives the tab 5 s, and 1.5 s in Strict (owner decision 2026-12-23), so
 slow sites are not interrupted. A page that moves the tab within those 5 s is not undone.
-A click Heedline blocks ends the time an earlier click gave. "Proceed" and the return
+A click Heedline holds or blocks ends the time an earlier click gave. "Proceed" and the return
 after an undo still give 1.5 s.
 
 The accurate summary is therefore: **a top-frame script redirect is rolled back

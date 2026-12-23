@@ -16,14 +16,14 @@ const SETTLE_MS = 7_000;
 const INVISIBLE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="30"/>')}`;
 /** The shop's ways to its payment page: where a click leads, and how slowly. */
 const PAGE = `<!doctype html><title>Shop</title><body>
-  <p><a id="slow-link" href="/redirect?after=3500&to=http://one.test/">Slow link</a></p>
+  <p><a id="slow-link" href="/redirect?after=7000&to=http://one.test/">Slow link</a></p>
   <p><button id="script" onclick="setTimeout(() => location.assign('http://two.test/'), 3000)">Pay</button></p>
   <p><button id="post" onclick="setTimeout(() => document.forms[0].submit(), 3000)">Post</button></p>
   <form action="http://four.test/"></form>
   <p><button id="late" onclick="setTimeout(() => location.assign('http://three.test/'), 9000)">Wait</button></p>
   <p><button id="harmless">Hello</button></p>
   <a id="trap" href="http://trap.test/" aria-label="Next" style="position:relative;display:block;width:120px;height:30px"
-    onpointerdown="setTimeout(() => location.assign('http://five.test/'), 2500)"><img alt="" src="${INVISIBLE}"
+    onpointerdown="setTimeout(() => location.assign('http://five.test/'), 1000)"><img alt="" src="${INVISIBLE}"
     style="position:absolute;inset:0;width:120px;height:30px;opacity:0"></a>`;
 
 test("slow sites get five seconds after a click, and slow servers as long as they need @regression", async () => {
@@ -82,7 +82,10 @@ test("slow sites get five seconds after a click, and slow servers as long as the
     });
     await test.step("Strict keeps 1.5 seconds", async () => {
       await updateNavigationSettings(context!, { defaultMode: "strict" });
-      await undone(await shop("script", "http://two.test/"), "two.test");
+      const page = await shop("script", "http://two.test/");
+      await undone(page, "two.test");
+      await page.click("#post", { noWaitAfter: true });
+      await waitForToastText(page, "Blocked form submit", 15_000);
     });
   } finally {
     await context?.close();

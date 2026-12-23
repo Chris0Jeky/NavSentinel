@@ -2203,15 +2203,18 @@ addPersistentListener(
       sendIconUpdate("yellow");
     }
 
-    // A click on Heedline's own sign-in prompt, Cancel included, gives the frame nothing.
+    // A click on Heedline's own sign-in prompt, Cancel included, gives a frame nothing
+    // and the page no longer time.
+    const ownPrompt = (e.target as Element).id === "__sentinelsuite_cred_modal_host__";
     if (e.isTrusted && !topFrame) {
-      frameClickAt = decision === "allow" && (e.target as Element).id !== "__sentinelsuite_cred_modal_host__"
+      frameClickAt = decision === "allow" && !ownPrompt
         ? performance.now()
         : -Infinity;
     }
-    // Being blocked ends what an earlier click allowed: five seconds is long enough to click twice.
-    if (e.isTrusted && decision === "block") {
-      notifyNavAllow(1);
+    // A held click ends what an earlier click allowed: five seconds is long enough to click
+    // twice. So does answering our own prompt: Cancel is a no, and an approval grants its own.
+    if (e.isTrusted && (ownPrompt || decision !== "allow")) {
+      notifyNavAllow(0);
       postToMain("ns-allow", {});
     }
     if (decision === "allow") {
@@ -2259,7 +2262,7 @@ addPersistentListener(
           declaredFormAction !== null
       })) {
         notifyNavGesture();
-        notifyNavAllow(clickMs());
+        notifyNavAllow(ownPrompt ? NAV_ALLOW_TTL_MS : clickMs());
       }
       if (e.isTrusted || mode === "off") {
         postToMain("ns-allow", {
@@ -2272,7 +2275,7 @@ addPersistentListener(
           ...(declaredFormAction ? { redirectTarget: declaredFormAction } : {}),
           // Lets the MAIN world recognise this as the follow-up for the click it
           // armed in the click's own task, so the gesture keeps one budget (#864).
-          gestureTs: e.timeStamp
+          ...(ownPrompt ? {} : { gestureTs: e.timeStamp })
         });
       }
 

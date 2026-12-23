@@ -866,6 +866,12 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof tabId === "number") {
         const ttl = clampTtl(message.ttlMs, NAV_ALLOW_TTL_MS);
         allowUntilByTab.set(tabId, Date.now() + ttl);
+        // Heedline held a click: that ends what an earlier one allowed.
+        if (message.ttlMs === 0) {
+          allowUntilByTab.delete(tabId);
+          gestureUntilByTab.delete(tabId);
+          swState.persistMap(gestureUntilByTab, "gestureUntil");
+        }
         swState.persistMap(allowUntilByTab, "allowUntil");
       }
       sendResponse?.({ ok: true });
