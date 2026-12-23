@@ -141,7 +141,11 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(unpackPslText("com,net")).toBe("com,net");
   });
 
-  it("unpacks every shorthand the packer can use, including ones built from earlier ones", () => {
+  it("expands a piece that uses earlier shorthands", () => {
+    expect(unpackPslText("Aco.uk BxA,A yB,B")).toBe("yxco.uk,co.uk,xco.uk,co.uk");
+  });
+
+  it("unpacks every shorthand the packer can use", () => {
     let seed = 7;
     const pick = (max: number) => (seed = (seed * 48271) % 2147483647) % max;
     const word = () => Array.from({ length: 12 }, () => "abcdefghijklmnopqrstuvwxyz0123456789-"[pick(37)]).join("");

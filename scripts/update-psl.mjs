@@ -192,7 +192,8 @@ const MAX_PIECE = 60;
 const MIN_GAIN = 25;
 
 /** Replace the most wasteful repeated piece with a shorthand, again and again. */
-export function packText(text) {
+export function packText(original) {
+  let text = original;
   const bytes = (value) => Buffer.byteLength(value, "utf-8");
   for (const shorthand of ` ${SHORTHANDS}`) {
     if (text.includes(shorthand)) throw new Error(`PSL text already contains ${JSON.stringify(shorthand)}`);
@@ -218,6 +219,10 @@ export function packText(text) {
     text = text.replaceAll(best.piece, () => shorthand);
     pieces.push(shorthand + best.piece);
   }
+  // Undo it the other way round (last shorthand first) from domain.ts, so a packing
+  // mistake stops the build script instead of reaching the bundle.
+  const undone = pieces.reduceRight((value, piece) => value.replaceAll(piece[0], () => piece.slice(1)), text);
+  if (undone !== original) throw new Error("PSL packing lost data");
   return [...pieces, text].join(" ");
 }
 
