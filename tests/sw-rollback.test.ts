@@ -370,6 +370,8 @@ describe("service worker rollback gating", () => {
         [{ frameId: 3, at: 19_000, own: 1_000 }, { frameId: 4, at: 19_900 }], {}, true],
       ["another frame posted while the clicked frame's post waited for a slow server",
         [{ frameId: 3, at: 1_000, own: 500 }, { frameId: 4, at: 19_900 }], { beginAt: 1_100 }, false],
+      ["a clicked frame and then another frame posted while the page's own submit waited",
+        [{ frameId: 0, at: 1_000 }, { frameId: 3, at: 2_000, own: 500 }, { frameId: 4, at: 3_000 }], { beginAt: 1_100 }, false],
       ["the frame's submit is over a minute old", [{ frameId: 3, at: 100 }], { at: 61_000 }, false],
     ])("when %s", async (_name, submits, options, expected) => {
       expect((await commit(submits, options)).shouldRollback).toBe(expected);

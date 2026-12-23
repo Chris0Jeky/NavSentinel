@@ -879,7 +879,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       const ts = Date.now() - (message.own | 0);
       // The page's own submit may still be waiting for its server when a frame submits too.
       // What the person did in one frame speaks for no other frame.
-      if (by > 0 && last && (!last.by || last.by === -by) && ts - last.ts < TOP_SUBMIT_MS) return;
+      if (frame && last && (!last.by || last.by === -by) && ts - last.ts < TOP_SUBMIT_MS) return;
       lastSubmitByTab.set(tabId, { by, ts });
       swState.persistMap(lastSubmitByTab, "lastSubmit");
     }, false);
