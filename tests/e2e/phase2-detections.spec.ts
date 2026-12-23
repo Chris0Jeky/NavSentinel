@@ -1534,6 +1534,7 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
             const honest = document.createElement("iframe");
             honest.src = "http://honest.test/";
             honest.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
+            box.style.position = "relative"; // keeps it off the button until fullscreen
             box.prepend(honest);
           }
           const button = document.createElement("button");
@@ -1552,6 +1553,19 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
           await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null), { timeout: 5000 }).toBe(true);
           await assertNoToastFor(page, 2500);
           expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+        }
+        if (size !== "100%") {
+          // Ask as the worker does. The scam frame answers for a window of its own size, so it
+          // is ready; for the full window nobody answers.
+          const ask = (w: number, h: number) => context.serviceWorkers()[0]!.evaluate(async ([w, h]) => {
+            const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+            return Promise.race([
+              chrome.tabs.sendMessage(tab!.id!, { type: "ns-fullscreen", w, h }),
+              new Promise((done) => setTimeout(done, 3000, "silent")),
+            ]);
+          }, [w, h] as const);
+          await expect.poll(() => ask(300, 300), { timeout: 20_000 }).toContain("fullscreen_scare_text");
+          expect(await ask(1280, 720)).toBe("silent");
         }
       } finally {
         await cleanup();
