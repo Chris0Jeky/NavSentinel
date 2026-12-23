@@ -24,7 +24,7 @@ Arms: `harmless`, `trap-layer`, `fake-play`, `late-overlay`, `delayed-redirect`,
 suitable slot; a page already open does not change.
 
 On the easy level the player is told there are three tricks. `POST /next` can change that
-number, so there leave it alone or only move a trick the plan still holds.
+number, so do not use it there.
 
 ## While playing
 
