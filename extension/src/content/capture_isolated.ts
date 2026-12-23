@@ -1302,7 +1302,7 @@ function showRollbackPrompt(url: string): void {
   sendIconUpdate("yellow");
   appendEventSafely({ kind: "nav_rollback", site: siteKeyFromLocation(), url, destHost: host });
   showToast({
-    message: `Heedline rolled back a suspicious redirect to ${host}`,
+    message: `Heedline rolled back a suspicious redirect to ${host}. If you proceed, it will allow moves between these two sites from now on.`,
     actions: [
       {
         label: "Proceed",
@@ -1310,6 +1310,11 @@ function showRollbackPrompt(url: string): void {
           try {
             if (/^https?:\/\//i.test(url)) {
               notifyNavAllow();
+              // The worker saves it, so it does not matter that this page goes away.
+              void addAllowlistEntry(siteKeyFromLocation(), host).then(
+                () => appendEventSafely({ kind: "nav_allowlist_add", site: siteKeyFromLocation(), destHost: host }),
+                () => {}
+              );
               location.assign(url);
             }
           } catch {

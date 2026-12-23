@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ALLOWLIST_KEY } from "../extension/src/shared/allowlist";
 import { EVENT_LOG_KEY, type EventLogEntry } from "../extension/src/shared/storage";
 
 vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
@@ -426,6 +427,68 @@ describe("service worker rollback gating", () => {
     expect(off.shouldRollback).toBe(true);
     // Back to the page they clicked on, not to a page that would only send them off again.
     expect(off.entry).toMatchObject({ prevUrl: tab.url, url: "https://elsewhere.test/landing" });
+  });
+
+  describe("a pair of sites the person approved", () => {
+    const SHOP = "https://shop.test/basket";
+    const PAY = "https://pay.test/card";
+    const start = async (list: Record<string, string[]>) => {
+      const mock = createChromeMock();
+      mock.localStore[ALLOWLIST_KEY] = list;
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushMicrotasks();
+      return mock;
+    };
+    const undone = (mock: _ChromeMock, from: string, to: string, tabId = 5) => {
+      mock.emitCommitted({ tabId, frameId: 0, url: from, transitionType: "link" });
+      mock.emitCommitted({
+        tabId, frameId: 0, url: to, transitionType: "link", transitionQualifiers: ["client_redirect"]
+      });
+      return (mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: tabId } }) as {
+        shouldRollback: boolean;
+      }).shouldRollback;
+    };
+
+    it.each([
+      ["the approved move", SHOP, PAY, false],
+      ["the way back", PAY, SHOP, false],
+      ["a move to another site", SHOP, "https://scam.test/", true],
+      ["a move from another site", "https://scam.test/", PAY, true],
+      ["another host of the approved site", SHOP, "https://user.pay.test/", true],
+    ])("judges %s", async (_name, from, to, expected) => {
+      expect(undone(await start({ "shop.test": ["pay.test"] }), from, to)).toBe(expected);
+    });
+
+    it("still undoes a hop from the approved site to another one", async () => {
+      const mock = await start({ "shop.test": ["pay.test"] });
+      expect(undone(mock, SHOP, PAY)).toBe(false);
+      expect(undone(mock, PAY, "https://scam.test/")).toBe(true);
+    });
+
+    it("follows changes made while the worker runs", async () => {
+      const mock = await start({});
+      const change = (newValue: unknown) =>
+        mock.chrome.storage.onChanged.emit({ [ALLOWLIST_KEY]: { oldValue: undefined, newValue } }, "local");
+      expect(undone(mock, SHOP, PAY, 1)).toBe(true);
+      change({ "shop.test": ["pay.test"] });
+      expect(undone(mock, SHOP, PAY, 2)).toBe(false);
+      change({});
+      expect(undone(mock, SHOP, PAY, 3)).toBe(true);
+    });
+
+    it("undoes the move when the list cannot be read", async () => {
+      const mock = createChromeMock();
+      const get = mock.chrome.storage.local.get;
+      mock.chrome.storage.local.get = async (keys) => {
+        if (Array.isArray(keys) && keys.includes(ALLOWLIST_KEY)) throw new Error("unreadable");
+        return get(keys);
+      };
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushMicrotasks();
+      expect(undone(mock, SHOP, PAY)).toBe(true);
+    });
   });
 
   describe("several script moves in a row", () => {

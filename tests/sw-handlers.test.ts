@@ -6,6 +6,7 @@ import {
 } from "../extension/src/shared/storage";
 import { ADAPTIVE_SCORES_KEY } from "../extension/src/shared/adaptive_scoring";
 import { DOMAIN_PROFILES_KEY } from "../extension/src/shared/domain_profile";
+import { ALLOWLIST_KEY } from "../extension/src/shared/allowlist";
 
 vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
 
@@ -2794,6 +2795,9 @@ describe("service worker handlers", () => {
   });
 
   describe("cachedDefaultMode refresh on worker start (#303)", () => {
+    // The worker reads the allowlist at start too. These tests fail or hold back only the mode read.
+    const readsAllowlist = (keys: unknown) => Array.isArray(keys) && keys.includes(ALLOWLIST_KEY);
+
     it("paints a fresh top-frame nav gray when persisted mode is 'off' after a mid-session restart", async () => {
       const mock = createChromeMock();
       // Persisted mode is "off". loadSw simulates a mid-session MV3 restart: the
@@ -2831,7 +2835,8 @@ describe("service worker handlers", () => {
       // Persisted mode is "off", but the FIRST cachedDefaultMode read rejects (a transient
       // storage failure). The retry must recover "off" so the badge does not flash green.
       let localGetCalls = 0;
-      mock.chrome.storage.local.get = (async () => {
+      mock.chrome.storage.local.get = (async (keys: unknown) => {
+        if (readsAllowlist(keys)) return {};
         localGetCalls++;
         if (localGetCalls === 1) throw new Error("transient storage failure");
         return { [SUITE_SETTINGS_KEY]: { nav: { defaultMode: "off" } } };
@@ -3002,7 +3007,8 @@ describe("service worker handlers", () => {
       const localGate = new Promise<void>((r) => { releaseLocal = r; });
       const sessionGate = new Promise<void>((r) => { releaseSession = r; });
 
-      mock.chrome.storage.local.get = (async () => {
+      mock.chrome.storage.local.get = (async (keys: unknown) => {
+        if (readsAllowlist(keys)) return {};
         await localGate;
         return { [SUITE_SETTINGS_KEY]: { nav: { defaultMode: "off" } } };
       }) as unknown as typeof mock.chrome.storage.local.get;
@@ -3127,7 +3133,8 @@ describe("service worker handlers", () => {
       // Mode is "smart" (on) -> the baseline reset would paint GREEN. The escalation paints
       // red; with a naive deferred paint the late green would overwrite the red and hide the
       // threat. The chain-anchored reset must be ordered BEFORE the escalation so red wins.
-      mock.chrome.storage.local.get = (async () => {
+      mock.chrome.storage.local.get = (async (keys: unknown) => {
+        if (readsAllowlist(keys)) return {};
         await localGate;
         return { [SUITE_SETTINGS_KEY]: { nav: { defaultMode: "smart" } } };
       }) as unknown as typeof mock.chrome.storage.local.get;
