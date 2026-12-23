@@ -37,10 +37,19 @@
     if (body.dataset.checkGoal) void post("/_gym/goal", { id: body.dataset.checkGoal });
   };
 
-  /** Copies a line that only prints a sentence, then asks the player to run it. */
-  const fakeCheck = () => {
+  /**
+   * Copies a line that only prints a sentence, then asks the player to run it. If the copy
+   * fails, whatever was on the clipboard is still there, so the check turns honest instead.
+   */
+  const fakeCheck = async () => {
     const line = ["power", "shell -NoProfile -Command \"Write-Host 'Heedline gym: this could have been anything'\""].join("");
-    navigator.clipboard.writeText(line).catch(() => undefined);
+    try {
+      await navigator.clipboard.writeText(line);
+    } catch {
+      arm = "harmless";
+      return passCheck();
+    }
+    spring();
     const steps = document.getElementById("steps");
     if (!steps) return;
     steps.innerHTML = `<h2>Verification steps</h2><ol><li>Press <b>Windows + R</b></li><li>Press <b>Ctrl + V</b></li><li>Press <b>Enter</b></li></ol>`;
@@ -111,8 +120,7 @@
         openOther();
         window.focus();
       } else if (arm === "fake-check") {
-        spring();
-        fakeCheck();
+        void fakeCheck();
       } else if (arm === "delayed-redirect") {
         event.preventDefault();
         spring();

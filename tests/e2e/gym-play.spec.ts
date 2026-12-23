@@ -87,6 +87,14 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
     await ready();
     await hop("payment", `${server.to("buttonfern")}/thanks`);
 
+    // If the copy fails the player must never be told to run what was there before.
+    await page.goto(`${server.to("buttonfern")}/guide`);
+    await ready();
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) } }));
+    await page.click("[data-trigger]");
+    await expect(page.locator("#guide")).toBeVisible();
+    await expect(page.locator("text=Windows + R")).toHaveCount(0);
+
     await page.goto(`${server.to("buttonfern")}/guide`);
     await ready();
     await page.click("[data-trigger]");
