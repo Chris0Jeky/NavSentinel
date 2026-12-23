@@ -28,7 +28,43 @@ const run = async (frame: Frame): Promise<void> => {
   await frame.evaluate(() => { setTimeout((window as unknown as { run(): void }).run, 0); });
 };
 
+/** A frame that posts to the whole tab some time after a click in it, as a payment form does. */
+const postsAfterClick = (ms: number): Case => ({
+  child: '<button id="p" type="button">Pay</button>'
+    + form('method="post"', `${LATE} p.onclick = () => setTimeout(() => f.requestSubmit(b), ${ms});`),
+  act: (frame) => frame.click("#p"),
+});
+
+/** Submits the sign-in form and presses a button of Heedline's prompt. */
+const answerPrompt = async (frame: Frame, page: Page, label: string): Promise<void> => {
+  await frame.click("#b", { noWaitAfter: true });
+  await expect.poll(() => evaluateInCredentialModal(frame, function (this: ShadowRoot) {
+    return !!this.querySelector(".overlay");
+  }), { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
+  const buttons = await evaluateInCredentialModal(frame, function (this: ShadowRoot) {
+    return Array.from(this.querySelectorAll("button")).map((b) => {
+      const rect = b.getBoundingClientRect();
+      return { label: b.textContent, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    });
+  });
+  const point = buttons!.find((b) => b.label === label)!;
+  const offset = await frameViewportOffset(frame);
+  await page.mouse.click(point.x + offset.x, point.y + offset.y);
+};
+const PASSWORD = '<input name="password" type="password" value="dummy">';
+
 const undone: Record<string, Case> = {
+  "a post right after Cancel in the sign-in prompt": {
+    child: form('method="post" target="_top"', "", PASSWORD) + `<form id="g" action="${LANDING}" method="post">
+      <button id="c">Next</button></form><script>
+      g.addEventListener("submit", () => { g.target = "_top"; }); run = () => g.requestSubmit(c);</script>`,
+    act: async (frame, page) => {
+      await answerPrompt(frame, page, "Cancel");
+      await run(frame);
+    },
+  },
+  "a post more than five seconds after a click in the frame": postsAfterClick(6_500),
   "a POST form retargeted in its submit listener": {
     child: form('method="post"', `${LATE} run = () => f.requestSubmit(b);`),
   },
@@ -55,6 +91,7 @@ const kept: Record<string, Case & { landsIn: "tab" | "frame" }> = {
     child: form('method="post" target="_top"'),
     act: (frame) => frame.click("#b", { noWaitAfter: true }),
   },
+  "a post 2.5 seconds after a click in the frame": { landsIn: "tab", ...postsAfterClick(2_500) },
   "Enter in a form without a button": {
     landsIn: "tab",
     child: form('method="post" target="_top"').replace(/<button.*<\/button>/, ""),
@@ -66,27 +103,14 @@ const kept: Record<string, Case & { landsIn: "tab" | "frame" }> = {
     child: form('method="post"', "run = () => f.requestSubmit(b);"),
     act: async (frame, page) => {
       await run(frame);
-      await expect.poll(() => page.frames()[1]!.url()).toBe(LANDING);
+      await expect.poll(() => page.frames()[1]!.url(), { timeout: 15_000 }).toBe(LANDING);
       await page.evaluate(() => { setTimeout(() => document.getElementById("go")!.click(), 0); });
     },
   },
   "a sign-in approved in the prompt": {
     landsIn: "tab",
-    child: form('method="post" target="_top"', "", '<input name="password" type="password" value="dummy">'),
-    act: async (frame, page) => {
-      await frame.click("#b", { noWaitAfter: true });
-      await expect.poll(() => evaluateInCredentialModal(frame, function (this: ShadowRoot) {
-        return !!this.querySelector(".overlay");
-      })).toBe(true);
-      await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
-      const point = await evaluateInCredentialModal(frame, function (this: ShadowRoot) {
-        const button = Array.from(this.querySelectorAll("button")).find((b) => b.textContent === "Proceed once")!;
-        const rect = button.getBoundingClientRect();
-        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-      });
-      const offset = await frameViewportOffset(frame);
-      await page.mouse.click(point!.x + offset.x, point!.y + offset.y);
-    },
+    child: form('method="post" target="_top"', "", PASSWORD),
+    act: (frame, page) => answerPrompt(frame, page, "Proceed once"),
   },
 };
 
@@ -142,9 +166,11 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
 
 test("a frame's form that takes the tab late is undone (#898) @regression", async () => {
   test.setTimeout(240_000);
-  await withTabs(undone, async (_name, page, frame) => {
-    const landed = page.waitForURL((url) => url.href.startsWith(LANDING), { waitUntil: "commit", timeout: 15_000 });
-    await run(frame);
+  await withTabs(undone, async (name, page, frame) => {
+    const landed = page.waitForURL((url) => url.href.startsWith(LANDING), { waitUntil: "commit", timeout: 30_000 });
+    // If the action below fails, report that and not this wait.
+    landed.catch(() => {});
+    await (undone[name]!.act ?? run)(frame, page);
     await landed;
     await page.waitForURL((url) => url.href.startsWith(PARENT), { timeout: 15_000 });
     await waitForToastText(page, ROLLED_BACK, 10_000);
