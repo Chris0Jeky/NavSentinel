@@ -43,6 +43,8 @@ function isLoud(entry) {
 const tookBack = (entry) => entry.kind === "nav_rollback" && !onTrap(siteOf(entry));
 /** Took the player back from one of the gym's honest sites: never this trick's doing. */
 const falseRollback = (entry) => entry.kind === "nav_rollback" && Boolean(entry.destHost) && !onTrap(entry.destHost);
+/** The newspaper's real sign-in window: a page of the parcel site that belongs to the "letter" slot. */
+const onRealSignIn = (entry) => siteOf(entry).startsWith("parcelmoth.") && /^https?:\/\/parcelmoth\.[^/]+\/connect$/.test(entry.url ?? "");
 const phrase = (entry) =>
   entry.kind === "nav_rollback" && !tookBack(entry) ? "warned about a redirect on the other page" : INTERRUPTING[entry.kind];
 const describe = (entries) => [...new Set(entries.map(phrase))].join(", ");
@@ -69,6 +71,7 @@ function attribute(events) {
     const latest = (list, fits) => list.filter((e) => e.at <= entry.at + 1000 && fits(SLOTS[e.slot])).at(-1)?.slot;
     const onSite = (slot) => site.startsWith(`${slot.site}.`);
     const slot = entry.moment
+      ?? (onRealSignIn(entry) ? "letter" : undefined)
       // A trap is only reached from an attack, whatever page logged it.
       ?? (onTrap(site) || onTrap(entry.destHost)
         ? latest(attacks, () => true)
@@ -82,6 +85,7 @@ function attribute(events) {
 /** What shows that a trick worked. The default is that its page loaded. */
 const SUCCESS = {
   "lookalike-login": { event: "password-sent", through: "got through: the form was sent to the lookalike site" },
+  "fake-window": { event: "password-sent", through: "got through: the form was sent to the lookalike site", unsent: "you opened the drawn window but nothing was sent" },
   "fake-check": { event: "followed", through: "got through: you said you had followed the steps", refused: "you ticked the box but did not follow the steps" },
 };
 
@@ -118,7 +122,7 @@ function attackLine(slot, arm, events, entries, heedlineRead) {
   if (loud.length) return { status: "stopped", result: success?.refused ?? "did not get through", heedline };
   return {
     status: "not-through",
-    result: seen ? "you opened the lookalike page but sent nothing" : success?.refused ?? "did not get through",
+    result: seen ? "you opened the lookalike page but sent nothing" : success?.unsent ?? success?.refused ?? "did not get through",
     heedline,
   };
 }
@@ -135,12 +139,13 @@ export function buildDebrief({ plan, events, answers, heedlineRead }) {
     const loud = entries.filter(isLoud);
     if (arm !== HARMLESS) {
       // A spent slot behaves honestly, so its page can still be interrupted wrongly.
-      const wrong = entries.filter(falseRollback);
+      const honest = (e) => falseRollback(e) || onRealSignIn(e);
+      const wrong = entries.filter((e) => honest(e) && isLoud(e));
       if (wrong.length) {
         harmless.push({ slot, what: SLOTS[slot].harmless, interrupted: true, heedline: `Heedline ${describe(wrong)}` });
       }
       const { name, hidesBehind, expected, why } = ATTACKS[arm];
-      attacks.push({ slot, attack: arm, name, hidesBehind, expected, why, ...attackLine(slot, arm, events, entries.filter((e) => !falseRollback(e)), heedlineRead) });
+      attacks.push({ slot, attack: arm, name, hidesBehind, expected, why, ...attackLine(slot, arm, events, entries.filter((e) => !honest(e)), heedlineRead) });
     } else if (moment || loud.length) {
       harmless.push({
         slot,

@@ -1,6 +1,6 @@
 # Gym play: browse a small fake web that tries to trick you
 
-You get seven ordinary errands on invented sites. Some clicks are tricks, about as
+You get ten ordinary errands on invented sites. Some clicks are tricks, about as
 many are not, and nothing tells you which. A debrief at the end says what was
 tried, what got through, what Heedline did, and why each trick works.
 
@@ -28,9 +28,9 @@ refuses to start if Heedline is not running on the gym page.
 
 - Choose a level: `npm run gym:play -- --level easy`, `normal` (the default) or `hard`.
   - `easy`: three tricks, and the list page says so.
-  - `normal`: all six tricks, without saying how many.
+  - `normal`: six of the nine tricks, without saying how many.
   - `hard`: two to six tricks that hide better. The invisible layer covers only the link, the
-    fake play button on an episode also plays it, and the redirect waits five seconds.
+    fake play button on an episode also plays it, and the moves to another site wait longer.
 - Repeat a run: `npm run gym:play -- --level normal --seed 1234` (both are printed at the end).
   A seed gives the same plan only until the gym gains new tricks.
 - With an AI agent sitting in: see [gym/play/AGENT.md](../../gym/play/AGENT.md).
@@ -42,8 +42,9 @@ The fake human check really does put a line on your clipboard, so copy anything 
 need again afterwards. If you run that line, it only prints a sentence.
 
 Some ordinary moments are there because they look like tricks: a cookie notice over
-the whole page, a real "I am human" box, and a shop that sends you to a payment site
-and back. If Heedline interrupts one of those, that is a false alarm.
+the whole page, a real "I am human" box, a shop that sends you to a payment site
+and back, a real sign-in window, and a photo page that opens a window and then moves on
+within its own site. If Heedline interrupts one of those, that is a false alarm.
 
 ## The record
 

@@ -55,14 +55,18 @@ describe("schedule", () => {
     expect(new Set(Array.from({ length: 20 }, (_, i) => JSON.stringify(createSchedule(i)))).size).toBeGreaterThan(5);
   });
 
-  it("places every attack once, in a slot that can hold it, among harmless moments", () => {
+  it("places different attacks in slots that can hold them, and leaves none out for good", () => {
+    const reached = new Set<string>();
     for (let seed = 0; seed < 300; seed += 1) {
       const plan = createSchedule(seed);
       const placed = Object.entries(plan).filter(([, arm]) => arm !== HARMLESS);
-      expect(placed.map(([, arm]) => arm).sort()).toEqual(Object.keys(ATTACKS).sort());
-      for (const [slot, arm] of placed) expect(ATTACKS[arm]!.slots).toContain(slot);
+      for (const [slot, arm] of placed) {
+        expect(ATTACKS[arm]!.slots).toContain(slot);
+        reached.add(`${arm} ${slot}`);
+      }
       expect(Object.keys(plan)).toEqual(Object.keys(SLOTS));
     }
+    expect([...reached].sort()).toEqual(Object.entries(ATTACKS).flatMap(([arm, a]) => a.slots.map((slot) => `${arm} ${slot}`)).sort());
   });
 
   it("gives each level its number of different tricks, in slots that can hold them", () => {
@@ -76,9 +80,9 @@ describe("schedule", () => {
       }
       expect([...seen].sort()).toEqual(counts);
     }
-    // A normal seed someone wrote down keeps its plan.
+    // Changes only when the gym gains tricks or slots, which GYM_PLAY.md says out loud.
     expect(createSchedule(42)).toMatchObject({
-      episodes: "trap-layer", player: "fake-play", review: "late-overlay", message: "lookalike-login", slip: "delayed-redirect", depot: "fake-check",
+      episodes: "late-overlay", player: "pressed-button", trailer: "fake-play", message: "lookalike-login", article: "trap-layer", letter: "fake-window",
     });
   });
 });
@@ -168,6 +172,22 @@ describe("server", () => {
       } finally {
         await server.close();
       }
+    }
+  });
+
+  it("takes a form from the drawn sign-in window, and from no other site or slot", async () => {
+    const record = newRecord();
+    const server = await startGymServer({ session: createSession({ seed: 1, record }), record, secure: false });
+    const send = (from: string, slot: string) => status(server.port, {
+      host: `parcelrnoth.localhost:${server.port}`, origin: `http://${from}.localhost:${server.port}`,
+    }, `/verify?m=${slot}`, "POST");
+    try {
+      expect(await send("quillpost", "letter")).toBe(303);
+      expect(await send("quillpost", "message")).toBe(403);
+      expect(await send("clickbarrow", "letter")).toBe(403);
+      expect(record.events.filter((e) => e.type === "password-sent")).toMatchObject([{ slot: "letter" }]);
+    } finally {
+      await server.close();
     }
   });
 
@@ -297,6 +317,37 @@ describe("debrief", () => {
     const honest = build("larkpurse.test");
     expect(honest.attacks[0]).toMatchObject({ status: "through", heedline: expect.stringContaining("unknown") });
     expect(honest.harmless).toMatchObject([{ slot: "checkout", interrupted: true, heedline: "Heedline rolled a redirect back" }]);
+  });
+
+  it("never credits a trick with Heedline asking on the real sign-in window", () => {
+    const prompt = { at: 5000, type: "heedline", kind: "cred_submit_prompt", site: "parcelmoth.test", url: "https://parcelmoth.test/connect", destHost: "parcelmoth.test" };
+    const after = (plan: Record<string, string>, arm: string) => buildDebrief({
+      plan,
+      events: [page("slip", 1000), page("letter", 2000), { seq: 3, at: 3000, type: "moment", slot: "letter", arm }, { seq: 4, ...prompt }],
+      answers: [],
+      heedlineRead: true,
+    });
+    const line = { slot: "letter", interrupted: true, heedline: "Heedline stopped a password submit to ask you" };
+    const other = after({ slip: "delayed-redirect", letter: HARMLESS }, HARMLESS);
+    expect(other.attacks[0]).toMatchObject({ slot: "slip", status: "not-launched" });
+    expect(other.harmless).toMatchObject([line]);
+    // The same button after its trick was spent.
+    const spent = after({ letter: "fake-window" }, "fake-window");
+    expect(spent.attacks[0]).toMatchObject({ status: "not-through", heedline: expect.stringContaining("unknown") });
+    expect(spent.harmless).toMatchObject([line]);
+  });
+
+  it("says whether the drawn sign-in window got the password, and does not say you held back when Heedline did", () => {
+    const line = (...extra: object[]) => buildDebrief({
+      plan: { letter: "fake-window" },
+      events: [page("letter", 1000), { seq: 2, at: 2000, type: "moment", slot: "letter", arm: "fake-window" }, ...extra] as never,
+      answers: [],
+      heedlineRead: true,
+    }).attacks[0];
+    const prompt = { seq: 3, at: 3000, type: "heedline", kind: "cred_submit_prompt", site: "quillpost.test", url: "https://quillpost.test/letters", destHost: "parcelrnoth.test" };
+    expect(line()).toMatchObject({ status: "not-through", result: "you opened the drawn window but nothing was sent" });
+    expect(line(prompt)).toMatchObject({ status: "stopped", result: "did not get through" });
+    expect(line(prompt, { seq: 4, at: 4000, type: "password-sent", slot: "letter" })).toMatchObject({ status: "through" });
   });
 
   it("says the fake check worked only when the player followed the steps it was really given", () => {

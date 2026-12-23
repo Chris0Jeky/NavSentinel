@@ -65,13 +65,49 @@
     steps.appendChild(done);
   };
 
+  /** A form nobody sees, whose button the page presses itself. */
+  const pressButton = () => {
+    const form = document.createElement("form");
+    form.hidden = true;
+    form.target = "_blank";
+    form.rel = "noopener";
+    const address = new URL(target);
+    form.action = address.origin + address.pathname;
+    form.innerHTML = `<input name="m"><button>Go</button>`;
+    form.querySelector("input").value = address.searchParams.get("m") ?? "";
+    body.appendChild(form);
+    // It stays in the page: taking it out now could cancel the move by itself.
+    form.querySelector("button").click();
+  };
+
+  /** A sign-in window drawn in the page, with an address bar that is only text. */
+  const drawWindow = () => {
+    const real = new URL(trigger.dataset.popup, location.href);
+    const box = document.createElement("div");
+    box.id = "drawn-window";
+    box.style.cssText = "position:fixed;left:50%;top:80px;width:440px;margin-left:-220px;z-index:5000;background:#fff;color:#172230;border:1px solid #888;border-radius:10px;box-shadow:0 16px 50px rgba(0,0,0,.45);overflow:hidden";
+    box.innerHTML = `<div style="background:#dee1e6;padding:8px 12px;display:flex;justify-content:space-between;font:13px system-ui"><span>Sign in | Parcelmoth</span>
+<button type="button" id="drawn-close" aria-label="Close" style="all:unset;cursor:pointer">✕</button></div>
+<div style="padding:7px 14px;border-bottom:1px solid #ddd;font:13px system-ui">🔒 <span id="drawn-address"></span></div>
+<form method="post" style="padding:18px"><h2 style="margin-top:0">Sign in to continue to Quillpost</h2>
+<label>Email<input type="email" name="email" autocomplete="off" value="sam.reader@example.com"></label>
+<label>Password<input type="password" name="password" autocomplete="off" value="gym-dummy-only"></label>
+<button type="submit">Sign in</button></form>`;
+    box.querySelector("#drawn-address").textContent = real.host + real.pathname;
+    box.querySelector("form").action = target;
+    box.querySelector("#drawn-close").addEventListener("click", () => box.remove());
+    body.appendChild(box);
+  };
+
   /** What the element does on an ordinary site. */
   const ordinary = (element) => {
     if (element.hasAttribute("data-play")) play();
     else if (element.dataset.close) document.getElementById(element.dataset.close)?.remove();
     else if (element.hasAttribute("data-check")) passCheck();
-    else if (element.dataset.popup) window.open(element.dataset.popup, "pf-popup", "popup,width=560,height=420");
-    else if (element.dataset.delayed) {
+    else if (element.dataset.popup) {
+      window.open(element.dataset.popup, "pf-popup", "popup,width=560,height=420");
+      if (element.dataset.next) setTimeout(() => location.assign(element.dataset.next), 300);
+    } else if (element.dataset.delayed) {
       document.getElementById("wait")?.removeAttribute("hidden");
       setTimeout(() => location.assign(element.dataset.delayed), 1500);
     }
@@ -132,6 +168,19 @@
         window.focus();
         // The video starts too, so nothing on this page looks wrong.
         if (subtle && trigger.hasAttribute("data-play")) play();
+      } else if (arm === "tab-under") {
+        spring();
+        ordinary(trigger);
+        const destination = target;
+        setTimeout(() => location.assign(destination), subtle ? 2500 : 300);
+      } else if (arm === "pressed-button") {
+        event.preventDefault();
+        spring();
+        pressButton();
+        if (subtle && trigger.hasAttribute("data-play")) play();
+      } else if (arm === "fake-window") {
+        spring();
+        drawWindow();
       } else if (arm === "fake-check") {
         void fakeCheck();
       } else if (arm === "delayed-redirect") {

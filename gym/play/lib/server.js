@@ -71,8 +71,9 @@ export async function startGymServer({ session, record, secure = true, port = 0,
 
   const targetFor = (arm, slot) => {
     if (arm === "trap-layer" || arm === "late-overlay") return `${to("clickbarrow")}/offer?m=${slot}`;
-    if (arm === "fake-play" || arm === "delayed-redirect") return `${to("lumenprize")}/offer?m=${slot}`;
+    if (["fake-play", "delayed-redirect", "tab-under", "pressed-button"].includes(arm)) return `${to("lumenprize")}/offer?m=${slot}`;
     if (arm === "lookalike-login") return `${to("parcelrnoth")}/sign-in?m=${slot}`;
+    if (arm === "fake-window") return `${to("parcelrnoth")}/verify?m=${slot}`;
     return undefined;
   };
 
@@ -130,7 +131,9 @@ ${FINISH_CHOICES.map((c) => `<p><button name="choice" value="${c}">${c}</button>
 
     if (req.method === "POST") {
       // Only this page's own script and forms may write.
-      if (req.headers.origin !== to(name)) return send(res, 403, "text/plain", "Forbidden\n");
+      // The drawn sign-in window is the one form that posts to another site.
+      const drawn = name === "parcelrnoth" && path === "/verify" && moment === "letter" && req.headers.origin === to("quillpost");
+      if (req.headers.origin !== to(name) && !drawn) return send(res, 403, "text/plain", "Forbidden\n");
       if (path === "/_gym/used" || path === "/_gym/goal" || path === "/_gym/answer" || path === "/_gym/followed") {
         const value = await readBody(req);
         if (path === "/_gym/used") session.use(value?.slot, value?.arm);
@@ -148,7 +151,7 @@ ${FINISH_CHOICES.map((c) => `<p><button name="choice" value="${c}">${c}</button>
       req.resume();
       if (name === "parcelmoth" && path === "/session") {
         record.event("signed-in");
-        return redirect(res, "/account/address");
+        return redirect(res, url.searchParams.get("to") === "connected" ? "/connected" : "/account/address");
       }
       if (name === "parcelrnoth" && path === "/verify") {
         record.event("password-sent", { slot: moment });
