@@ -221,7 +221,7 @@ cannot open what the person wanted and send the old tab to an ad. The worker com
 the click with the time the tab opened, because the two reports arrive in either order. A site that
 honestly sends the old tab to another company is undone once; "Proceed" is remembered.
 A top-page form sent within 5 s of the new tab is judged the same way, after it commits. A tab the
-person opens with a middle click or from the menu leaves an earlier click's allowance alone. The
+person opens with a middle click leaves an earlier click's allowance alone. The
 click times live in memory only, so a worker restart between click and move forgets them.
 
 The accurate summary is therefore: **a top-frame script redirect is rolled back

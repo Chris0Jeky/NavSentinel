@@ -37,6 +37,7 @@ const PAGES: Record<string, string> = {
   "own-form": button(`window.open("${FILM}"); ${form("post", "http://shop.test/thanks")}`),
   "named-form": button(`window.open("", "pay"); const f = document.createElement("form"); f.target = "pay";
     f.method = "post"; f.action = "http://bank.test/"; document.body.append(f); f.submit();`),
+  "pay": `${button(move(3_000))}<a id="terms" href="${FILM}">Terms</a>`,
   "own-site": button(`window.open("${FILM}"); location.href = "http://shop.test/thanks";`),
 };
 
@@ -103,6 +104,10 @@ test("a click that opened a tab cannot also send the old tab to an ad @regressio
       await click(pages[2]);
       const ownForm = await open("own-form");
       await click(ownForm);
+      const pay = await open("pay");
+      await pay.waitForTimeout(SETTLE_MS);
+      await pay.click("#go");
+      await pay.click("#terms", { button: "middle" });
       const bank = await click(await open("named-form"));
       // An undo starts within a second or two; a busy PC needs more.
       await pages[2].waitForTimeout(8_000);
@@ -110,6 +115,7 @@ test("a click that opened a tab cannot also send the old tab to an ad @regressio
       expect.soft(pages[1].url(), "second click").toBe("http://ad.test/");
       expect.soft(pages[2].url(), "own site").toBe("http://shop.test/thanks");
       expect.soft(ownForm.url(), "own form").toBe("http://shop.test/thanks");
+      expect.soft(pay.url(), "pay, then a middle click").toBe("http://ad.test/");
       expect.soft(bank.url(), "form into the new window").toBe("http://bank.test/");
     });
   } finally {

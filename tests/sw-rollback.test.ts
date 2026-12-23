@@ -299,6 +299,8 @@ describe("service worker rollback gating", () => {
     ["leaves a form sent after a second click", ["click", "tab", "click2", "form"], false],
     ["leaves a move that an earlier click began", ["click", "move", "click2", "tab2"], false],
     ["leaves the click's move when the person middle-clicks a link", ["click", "own", "tab"], false],
+    ["leaves a slow form after such a middle click", ["click", "own", "tab", "late", "form"], false],
+    ["undoes it when a middle click opened nothing and the tab came later", ["click", "own", "laterTab"], true],
     ["leaves the second click's move when the first click is reported late", ["click2", "click", "tab"], false],
     ["leaves the move after a second click", ["click", "tab", "click2"], false],
     ["leaves the move after a second click that is reported before the new tab", ["click", "click2", "tab"], false],
@@ -325,6 +327,13 @@ describe("service worker rollback gating", () => {
       own: () => { mock.dispatchRuntimeMessage({ type: "ns-own-tab", ts: start + 10 }, sender); },
       move: () => { vi.setSystemTime(start + 30); mock.emitBeforeNavigate({ tabId: 7, frameId: 0, url: ad }); vi.setSystemTime(start + 60); },
       form: () => { transitionType = "form_submit"; },
+      late: () => { vi.setSystemTime(start + 5_010); },
+      laterTab: () => {
+        vi.setSystemTime(start + 1_500);
+        mock.emitCreatedNavigationTarget({
+          tabId: 8, sourceTabId: 7, sourceFrameId: 0, url: "https://shop.test/film", timeStamp: start + 1_400,
+        });
+      },
       tab2: () => mock.emitCreatedNavigationTarget({
         tabId: 8, sourceTabId: 7, sourceFrameId: 0, url: "https://shop.test/film", timeStamp: start + 50,
       }),

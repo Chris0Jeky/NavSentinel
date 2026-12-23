@@ -1844,17 +1844,15 @@ addPersistentListener(window, "submit", (e) => {
   notifySubmit(byEnter);
 });
 
-// A middle click or the menu may open a tab: that spends no earlier click (see sw.ts).
-for (const type of ["auxclick", "contextmenu"]) {
-  addPersistentListener(window, type, (e) => {
-    if (!e.isTrusted) return;
-    try {
-      chrome.runtime.sendMessage({ type: "ns-own-tab", ts: Date.now() });
-    } catch {
-      // ignore
-    }
-  });
-}
+// A middle click opens a tab for the person: that spends no earlier click (see sw.ts).
+addPersistentListener(window, "auxclick", (e) => {
+  if (!e.isTrusted || (e as MouseEvent).button !== 1) return;
+  try {
+    chrome.runtime.sendMessage({ type: "ns-own-tab", ts: Date.now() });
+  } catch {
+    // ignore
+  }
+});
 
 addPersistentListener(
   window,
@@ -1906,7 +1904,7 @@ addPersistentListener(
       !isKeyboardActivation && lastDown && performance.now() - lastDown.ts < 1500
         ? lastDown
         : null;
-    // A page can open its tab on the press and move on the click: that is one click.
+    // The press, not the click: the page's clock may run a little ahead of the browser's (see sw.ts).
     const pressedAt = Date.now() - (downForClick ? performance.now() - downForClick.ts : 0);
 
     const ctx = (() => {
