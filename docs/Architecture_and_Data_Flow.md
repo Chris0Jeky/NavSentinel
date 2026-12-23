@@ -227,7 +227,8 @@ click times live in memory only, so a worker restart between click and move forg
 The accurate summary is therefore: **a top-frame script redirect is rolled back
 after it commits when it crosses to a different registrable domain, no allowance
 covers it and none of the suppression windows above is open.** A redirect that
-stays on the same registrable domain is never rolled back.
+stays on the same registrable domain, or goes between two listed main sites of one
+company (`extension/src/shared/company_sites.ts`), is never rolled back.
 
 The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
 5 s click allowance expires, and at 6 s the page moves the tab from
@@ -235,7 +236,8 @@ The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
 
 ##### The same-registrable-domain exclusion is deliberate
 
-Condition 7 is `if (isSameRegistrableNavigation(prevUrl, details.url)) return;`.
+Condition 7 is `if (isSameSiteNavigation(prevUrl, details.url)) return;`. It also covers
+the listed main sites of one company (D-2026-12-23-B), matched by exact address.
 Concretely, on `example.com`:
 
 ```js

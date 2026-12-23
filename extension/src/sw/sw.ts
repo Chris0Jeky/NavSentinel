@@ -1476,7 +1476,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // Only a web page can be returned to, so only a web page starts a journey.
   if (/^https?:/i.test(from)) moveStartByTab.set(details.tabId, { url: from, ts: now });
 
-  // A site moving between its own pages is never undone, however late it moves after a
+  // A site moving between its own pages, or its company's, is never undone, however late it moves after a
   // click: it could show the same content in place. The hop off the site still is.
   if (isSameSiteNavigation(from, details.url)) {
     lastCommittedByTab.delete(details.tabId);
