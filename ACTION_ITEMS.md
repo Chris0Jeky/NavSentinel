@@ -323,7 +323,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-111 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
 | AI-112 | public suffix list of 2026-12-23: two owners under `co.fo` count as two sites, `sinaapp.com` counts as one | branch `chore/psl-refresh-2026-12-23` | OPEN — not run |
 | AI-113 | a password page at `paypal.surge.sh` is called out as a borrowed brand; `paypal.co.uk` is not | branch `fix/brand-on-hosting-suffix` | OPEN — not run |
-| AI-114 | #1328, #1329 and the redirect-score fix: three real sites from the 500-site count are left alone | merge commits `545b571f`, `2c2e335d`; branch `fix/myfritz-false-alarm` | OPEN — not run |
+| AI-114 | #1328, #1329 and the redirect-score fix: three real sites from the 500-site count are left alone | merge commits `545b571f`, `2c2e335d`, `24eb54f6` | WAIVED on agent evidence (D-2026-12-22-A) |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -538,10 +538,14 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   the warning says only that the page was not using HTTPS, because this local copy is not. Type no real password.
   Relaunch Chrome normally afterwards. A failure gets a revert PR for the merge.
 
-- **AI-114 (false alarms from the 500-site count):** in Smart mode, with no sign-in anywhere: open `https://www.myfritz.net`,
+- **WAIVED, nothing to do. AI-114 (false alarms from the 500-site count):** in Smart mode, with no sign-in anywhere: open `https://www.myfritz.net`,
   which moves to a sign-in page at `sso.myfritz.net`, stay there, then click the white FRITZ! logo; open
   `https://www.canva.com` and click three links in its top menu; open `https://www.bbc.com`. Every page opens and Heedline
   shows no message. A failure gets a revert PR for the merge that caused it.
+  Evidence, 2026-12-23: a one-off script ran these steps on the live sites in installed Chrome, on the build of
+  `62912dd8` with a new profile. The logo click went to `www.myfritz.net` and the site moved back to its sign-in page;
+  Resumes, Brand management and Canva Enterprise each opened; `www.bbc.com` settled on `www.bbc.co.uk`. The screenshots show no
+  Heedline message and the event log holds no block, prompt or undo. The script is not in the repository.
 
 - **WAIVED, nothing to do. AI-97 (#1245):** with the Gym served (`npm run gym:serve`), on `http://localhost:5173/rw-fullscreen-benign.html`
   run the AI-83 DevTools line (a delayed inert command copy, then the shadow-root lure a second later) and click the
