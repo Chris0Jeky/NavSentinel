@@ -440,11 +440,14 @@ describe("service worker rollback gating", () => {
       await flushMicrotasks();
       return mock;
     };
-    const undone = (mock: _ChromeMock, from: string, to: string, tabId = 5) => {
+    const move = (mock: _ChromeMock, from: string, to: string, tabId = 5) => {
       mock.emitCommitted({ tabId, frameId: 0, url: from, transitionType: "link" });
       mock.emitCommitted({
         tabId, frameId: 0, url: to, transitionType: "link", transitionQualifiers: ["client_redirect"]
       });
+    };
+    const undone = (mock: _ChromeMock, from: string, to: string, tabId = 5) => {
+      move(mock, from, to, tabId);
       return (mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: tabId } }) as {
         shouldRollback: boolean;
       }).shouldRollback;
@@ -475,6 +478,27 @@ describe("service worker rollback gating", () => {
       expect(undone(mock, SHOP, PAY, 2)).toBe(false);
       change({});
       expect(undone(mock, SHOP, PAY, 3)).toBe(true);
+    });
+
+    it("waits for the list when a move arrives as the worker starts", async () => {
+      const mock = createChromeMock();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const get = mock.chrome.storage.local.get;
+      mock.chrome.storage.local.get = async (keys) => {
+        if (Array.isArray(keys) && keys.includes(ALLOWLIST_KEY)) await gate;
+        return get(keys);
+      };
+      mock.localStore[ALLOWLIST_KEY] = { "shop.test": ["pay.test"] };
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushMicrotasks();
+      move(mock, SHOP, PAY);
+      await flushMicrotasks();
+      release();
+      await flushMicrotasks();
+      expect(mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 5 } }))
+        .toMatchObject({ shouldRollback: false, entry: { url: PAY } });
     });
 
     it("undoes the move when the list cannot be read", async () => {

@@ -57,6 +57,7 @@ test("Proceed on an undone move is remembered for that pair of sites @regression
     await page.goto(SHOP);
     await hop("pay", PAY);
     await undone(SHOP, PAY);
+    await waitForToastText(page, "moves between shop.test and pay.test will be allowed from now on");
     await clickToastButton(page, "Proceed");
     await page.waitForURL(PAY, { timeout: 15_000 });
 
