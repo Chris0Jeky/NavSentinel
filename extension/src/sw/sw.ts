@@ -95,11 +95,10 @@ const MOVE_JOURNEY_MS = 10_000;
 // #898: a form inside a frame can take the whole tab after the page guard judged it.
 // Which frame submitted last tells that apart from a page posting its own form, as
 // sign-in and payment pages do. A frame's submit that the person made (Enter, or an
-// approved prompt) counts as the page's own. Lost with the worker, which leaves the
-// move alone.
+// approved prompt) counts as the page's own.
 const FRAME_SUBMIT_MS = 60_000;
 const TOP_SUBMIT_MS = 5_000;
-const lastSubmitByTab = new Map<number, { child: boolean; ts: number }>();
+const lastSubmitByTab = swState.lastSubmitByTab;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
 const TABNAB_MAX_AGE_MS = 30 * 60_000;
@@ -861,6 +860,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       // The page's own submit may still be waiting for its server when a frame submits too.
       if (child && last && !last.child && ts - last.ts < TOP_SUBMIT_MS) return;
       lastSubmitByTab.set(tabId, { child, ts });
+      swState.persistMap(lastSubmitByTab, "lastSubmit");
     }, false);
   }
 
@@ -1198,6 +1198,9 @@ function onBeforeNavigateHandler(details: chrome.webNavigation.WebNavigationPare
   const preserveForwardOffer =
     !!forward && !!rollbackReturn && swState.isRemembered(rollbackReturn.url, details.url);
   clearPendingTabState(details.tabId, { preserveForwardOffer });
+  // The page's own submit now waits for its server: no frame may take its place (#898).
+  const submit = lastSubmitByTab.get(details.tabId);
+  if (submit && !submit.child && Date.now() - submit.ts < TOP_SUBMIT_MS) submit.ts = Number.MAX_VALUE;
   if (!preserveForwardOffer) {
     rollbackReturnByTab.delete(details.tabId);
     // Clear any active rollback-suppress window on a genuine new navigation. The
@@ -1473,6 +1476,7 @@ function onErrorOccurredHandler(details: { tabId: number; frameId: number; url?:
   }
   allowStartedByTab.delete(details.tabId);
   typedOriginByTab.delete(details.tabId);
+  lastSubmitByTab.delete(details.tabId);
   swState.persistAll();
 }
 
@@ -1619,7 +1623,6 @@ function onRemovedHandler(tabId: number): void {
   // Centralize the remaining per-tab cleanup and its batch persist. The early
   // child deletion above preserves the original failure-path ordering. (#803)
   swState.deleteTab(tabId);
-  lastSubmitByTab.delete(tabId);
 }
 
 chrome.tabs.onUpdated.addListener(whenConsented((tabId, changeInfo, tab) => {

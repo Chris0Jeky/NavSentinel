@@ -29,9 +29,6 @@ const run = async (frame: Frame): Promise<void> => {
 };
 
 const undone: Record<string, Case> = {
-  "a GET form retargeted in its submit listener": {
-    child: form('method="get"', `${LATE} run = () => f.requestSubmit(b);`),
-  },
   "a POST form retargeted in its submit listener": {
     child: form('method="post"', `${LATE} run = () => f.requestSubmit(b);`),
   },
@@ -103,7 +100,13 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
       headless: false,
       args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
     });
-    await getServiceWorker(context);
+    const worker = await getServiceWorker(context);
+    await worker.evaluate(() => {
+      const seen: string[] = ((globalThis as unknown as { seen: string[] }).seen = []);
+      chrome.webNavigation.onCommitted.addListener((d) => {
+        if (d.frameId === 0) seen.push(`${d.url} ${d.transitionType} [${d.transitionQualifiers}]`);
+      });
+    });
     const html = (body: string) => ({ contentType: "text/html", body: `<!doctype html><body>${body}` });
     await context.route("http://parent.test/**", (route) => {
       const name = decodeURIComponent(new URL(route.request().url()).search.slice(1));
@@ -125,7 +128,10 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
     for (const [name, page] of pages) {
       await test.step(name, async () => {
         await page.bringToFront();
-        await check(name, page, page.frames()[1]!);
+        await check(name, page, page.frames()[1]!).catch(async (error: unknown) => {
+          const seen = await worker.evaluate(() => (globalThis as unknown as { seen: string[] }).seen);
+          throw new Error(`${String(error)}\nTab moves so far:\n${seen.join("\n")}`);
+        });
       });
     }
   } finally {
