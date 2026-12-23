@@ -291,26 +291,42 @@ export function scannableText(root: Element | null | undefined, max: number, pie
   return text.slice(0, max);
 }
 
+/** The node around a node, read past a form field named "parentNode"; a shadow root's is its host. */
+function nodeAround(node: Node): Node | null {
+  return node instanceof ShadowRoot ? node.host : Reflect.get(Node.prototype, "parentNode", node);
+}
+
 /** Whether characters `from` to `to` of a text node are drawn inside the window. */
 function isOnScreen(node: Node, from: number, to: number): boolean {
   const range = new Range();
   range.setStart(node, from);
   range.setEnd(node, to);
-  const { width, height, top, bottom, left, right } = range.getBoundingClientRect();
-  if (!(width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth)) return false;
-  let drawn = false; // checkVisibility done, on the nearest element with a box: it covers that one's ancestors
-  for (let el = node.parentElement ?? (node.getRootNode() as ShadowRoot).host; el;) {
-    const { display, visibility, overflow, position } = getComputedStyle(el);
-    if (display !== "contents") {
-      if (!drawn && !Element.prototype.checkVisibility.call(el, { checkOpacity: true, checkVisibilityCSS: true })) return false;
-      drawn = true;
-      // The page's own scrolling, and boxes taken out of the flow, escape a clip further out.
-      if (el.localName === "body" || el instanceof HTMLFormElement) break;
-      const box = el.getBoundingClientRect();
-      if (display !== "inline" && overflow !== "visible" && (box.width <= 1 || box.height <= 1)) return false;
-      if (position === "fixed" || position === "absolute") break;
-    } else if (!drawn && visibility !== "visible") return false;
-    el = el.parentElement ?? (el.getRootNode() as ShadowRoot).host;
+  let { top, bottom, left, right } = range.getBoundingClientRect();
+  if (!(right > left && bottom > top && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth)) return false;
+  let inner = node;
+  let styled = false;
+  let boxed = false;
+  for (let el = nodeAround(node); el; inner = el, el = nodeAround(el)) {
+    if (!(el instanceof Element)) continue;
+    const { display, visibility, overflowX, overflowY, position } = getComputedStyle(el);
+    // The text has the visibility of the element right around it, whatever that one sits in.
+    if (!styled && visibility !== "visible") return false;
+    styled = true;
+    if (display === "contents") continue; // no box of its own
+    // On the nearest box only: this looks at everything around it too.
+    if (!boxed && !Element.prototype.checkVisibility.call(el, { checkOpacity: true })) return false;
+    boxed = true;
+    // The body scrolls with the window, and a component may draw the page's own text anywhere.
+    if (el instanceof HTMLBodyElement || (!(inner instanceof ShadowRoot) && shadowRootOf(el))) break;
+    // "clip" can be told to show what lies outside, and these boxes do not clip at all.
+    if (!/^(?:inline$|table-(?!cell|caption))/.test(display)) {
+      const box = Element.prototype.getBoundingClientRect.call(el);
+      if (/hidden|auto|scroll/.test(overflowX)) [left, right] = [Math.max(left, box.left), Math.min(right, box.right)];
+      if (/hidden|auto|scroll/.test(overflowY)) [top, bottom] = [Math.max(top, box.top), Math.min(bottom, box.bottom)];
+      // One pixel is what screen-reader-only text is squeezed into.
+      if (right - left <= 1 || bottom - top <= 1) return false;
+    }
+    if (position === "fixed" || position === "absolute") break; // may escape a clip further out
   }
   return true;
 }
@@ -497,10 +513,14 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   let captchaOnScreen = false;
   let runDialogOnScreen = false;
   if (hadCommandWrite && !overlay && bodyText.length >= 5000) {
-    const pieces: TextPiece[] = [];
-    const text = scannableText(body, MAX_LURE_TEXT, pieces);
-    runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS);
-    captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS);
+    try {
+      const pieces: TextPiece[] = [];
+      const text = scannableText(body, MAX_LURE_TEXT, pieces);
+      runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS);
+      captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS);
+    } catch {
+      // The signals read above still count.
+    }
   }
 
   // Captcha-text is the only ClickFix signal a legitimate CAPTCHA legitimately

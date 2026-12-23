@@ -490,6 +490,10 @@ test.describe("ClickFix", () => {
     ["18 beside images named like parts of the document", "display:none", "named", true],
     ["19 control: same words in a closed section stay quiet", "display:none", "folded", false],
     ["20 control: same words far down one long text stay quiet", "", "long", false],
+    ["21 after a decoy form with fields named like built-ins", "display:none", "decoy", true],
+    ["22 shown inside a hidden box", "display:none", "shown", true],
+    ["23 control: same words in the cut-off part of a box stay quiet", "display:none", "cut", false],
+    ["24 drawn by a component outside its own flat box", "display:none", "slotted", true],
   ] as const) {
     test(`clickfix-${name} @phase2`, async () => {
       test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
@@ -503,7 +507,7 @@ test.describe("ClickFix", () => {
           const fox = "The quick brown fox jumps over the lazy dog. ".repeat(500);
           const { body } = document;
           if (shape === "closed") host.attachShadow({ mode: "closed" }).append(lure);
-          else if (shape === "blank") lure.prepend("\n".repeat(20_000));
+          else if (shape === "blank") lure.textContent = "\n".repeat(20_000) + lure.textContent;
           else if (shape === "form") {
             const form = document.createElement("form");
             form.style.cssText = "position:fixed;inset:0;z-index:999;background:#fff";
@@ -515,6 +519,26 @@ test.describe("ClickFix", () => {
             form.append(lure);
             body.append(form);
           } else if (shape === "long") lure.textContent = `${fox}${lure.textContent}`;
+          if (shape === "decoy") {
+            const decoy = document.createElement("div");
+            decoy.style.cssText = "position:absolute;top:0;left:0;opacity:0;pointer-events:none";
+            decoy.innerHTML = '<form style="display:contents"><input name="parentElement"><input name="parentElement"><input name="parentNode"><input name="getRootNode">Win + R</form>';
+            body.append(decoy.cloneNode(true));
+            host.append(decoy);
+          } else if (shape === "shown") {
+            const words = document.createElement("span");
+            words.style.cssText = "display:contents;visibility:visible";
+            words.textContent = lure.textContent;
+            lure.textContent = "";
+            lure.style.visibility = "hidden";
+            lure.append(words);
+          } else if (shape === "slotted") {
+            host.style.cssText = "height:0;overflow:hidden";
+            host.attachShadow({ mode: "closed" }).innerHTML = '<div style="position:fixed;top:0;left:0;background:#fff"><slot></slot></div>';
+          } else if (shape === "cut") {
+            lure.style.cssText = "max-height:100px;overflow:hidden;white-space:pre";
+            lure.textContent = "\n".repeat(10) + lure.textContent;
+          }
           if (shape === "folded") lure.style.cssText = "max-height:0;overflow:hidden";
           if (shape !== "closed" && shape !== "form") {
             const pad = document.createElement("div");
