@@ -376,31 +376,36 @@ export function consumeRedirect(
 }
 
 /**
- * #943: a declared new-tab link whose click the page cancels and replaces with
+ * #943: a link whose click the page cancels and replaces with
  * its own `window.open()`. YouTube's embedded player does this for "Watch on
  * YouTube", and so do many share and "open in new tab" widgets. The native
- * click would have opened the link's own href in a new tab; the page's
- * `window.open()` of that same destination adds no authority, so a trusted
+ * click would have gone to the link's own href. A plain link would have gone
+ * there in this tab, so the page gains a tab in place of the move, never both
+ * (canva.com opens its links this way). So a trusted
  * click on such a link arms a one-shot allowance bound to the link's origin and
- * path. A different destination, a target that could navigate an existing
+ * path, and for a plain link to its whole address (`/go?to=`). A different destination, a target that could navigate an existing
  * browsing context (`_top`, `_self`, `_parent`, or a name), or an open after
  * the short lifetime stays gated.
  */
 export interface AnchorOpenIntent {
   origin: string;
   pathname: string;
+  /** Set when the whole address must match: a plain link. */
+  href?: string | undefined;
   until: number;
 }
 
-export function anchorOpenIntentFor(href: string, now: number, ttlMs: number, natives?: MainWorldNatives): AnchorOpenIntent | null {
-  let parsed: Pick<URL, "protocol" | "origin" | "pathname">;
+export function anchorOpenIntentFor(
+  href: string, now: number, ttlMs: number, natives?: MainWorldNatives, exact = false
+): AnchorOpenIntent | null {
+  let parsed: Pick<URL, "protocol" | "origin" | "pathname" | "href">;
   try {
     parsed = natives ? natives.url(href) : new URL(href);
   } catch {
     return null;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-  return { origin: parsed.origin, pathname: parsed.pathname, until: now + ttlMs };
+  return { origin: parsed.origin, pathname: parsed.pathname, href: exact ? parsed.href : undefined, until: now + ttlMs };
 }
 
 export function matchesAnchorOpenIntent(
@@ -415,13 +420,14 @@ export function matchesAnchorOpenIntent(
   const normalizedTarget = natives ? natives.lower(natives.trim(target ?? "")) : (target ?? "").trim().toLowerCase();
   if (normalizedTarget !== "" && normalizedTarget !== "_blank") return false;
   if (url === undefined || (natives ? natives.trim(url) : url.trim()) === "") return false;
-  let parsed: Pick<URL, "origin" | "pathname">;
+  let parsed: Pick<URL, "origin" | "pathname" | "href">;
   try {
     parsed = natives?.url(url, baseHref) ?? new URL(url, baseHref);
   } catch {
     return false;
   }
-  return parsed.origin === intent.origin && parsed.pathname === intent.pathname;
+  return parsed.origin === intent.origin && parsed.pathname === intent.pathname &&
+    (intent.href === undefined || parsed.href === intent.href);
 }
 
 /**

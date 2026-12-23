@@ -28,6 +28,7 @@ const PAGES: Record<string, string> = {
   "script-soon": button(`window.open("${FILM}"); ${move(700)}`),
   "same-ad": button(`window.open("http://ad.test/"); location.href = "http://ad.test/";`),
   "ctrl": link("", move(300)),
+  "own-link": link("", `event.preventDefault(); window.open("${FILM}"); ${move(300)}`),
   "middle": link("", move(300), "auxclick"),
   "form": button(`window.open("${FILM}"); ${form("get")}`),
   "form-late": button(`window.open("${FILM}"); setTimeout(() => { ${form("post")} }, 1000);`),
@@ -75,7 +76,7 @@ test("a click that opened a tab cannot also send the old tab to an ad @regressio
       return opened;
     };
 
-    for (const name of ["link-now", "link-late", "script-now", "script-soon", "same-ad", "ctrl", "middle", "form", "form-late"]) {
+    for (const name of ["link-now", "link-late", "script-now", "script-soon", "same-ad", "ctrl", "middle", "own-link", "form", "form-late"]) {
       await test.step(`${name}: the old tab comes back`, async () => {
         const page = await open(name);
         const toAd = page.waitForURL(/^http:\/\/ad\.test\//, { waitUntil: "commit", timeout: 15_000 });
@@ -121,6 +122,10 @@ test("a click that opened a tab cannot also send the old tab to an ad @regressio
   } finally {
     await context?.close();
     server.close();
-    fs.rmSync(profile, { recursive: true, force: true });
+    try {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // On a busy PC Chrome can hold its profile after close; that is not a test result.
+    }
   }
 });

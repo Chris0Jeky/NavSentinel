@@ -1,5 +1,5 @@
 /**
- * #943: a declared new-tab link whose click the page cancels and replaces with
+ * #943: a link whose click the page cancels and replaces with
  * its own window.open() (YouTube's embedded "Watch on YouTube"). A trusted
  * click on such a link lets the page open that link's own origin and path once,
  * in the top frame and in a cross-site child frame. Everything else stays gated:
@@ -48,13 +48,17 @@ async function withExtension(run: (context: BrowserContext, baseUrl: string) => 
     }
   } finally {
     if (gym) await gym.close();
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // On a busy PC Chrome can hold its profile after close; that is not a test result.
+    }
   }
 }
 
-async function openFixture(context: BrowserContext, baseUrl: string): Promise<Page> {
+async function openFixture(context: BrowserContext, baseUrl: string, query = ""): Promise<Page> {
   const page = await context.newPage();
-  await page.goto(`${baseUrl}/${FIXTURE}`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+  await page.goto(`${baseUrl}/${FIXTURE}${query}`, { waitUntil: "domcontentloaded", timeout: 20_000 });
   await waitForNavSentinelBridge(page);
   return page;
 }
@@ -177,6 +181,49 @@ test("a page-opened declared new-tab link opens its own destination once; other 
         const urls = await tabsOpenedDuring(context, () => clickLink(page, page, mode));
         expect(urls, `only the link's own native tab: ${JSON.stringify(urls)}`).toHaveLength(1);
         expect(urls[0]).toContain(`anchor-open-landing.html?case=${mode}&where=top`);
+        await page.close();
+      });
+    }
+
+    await test.step("a new-tab link to a file still opens", async () => {
+      const page = await openFixture(context, baseUrl);
+      await expectOpened(context, () => clickLink(page, page, "download"), /anchor-open-landing\.html\?case=download&where=top$/);
+      await page.close();
+    });
+
+    await test.step("a plain link: the page may open its own destination in a new tab, and nothing else", async () => {
+      const page = await openFixture(context, baseUrl, "?plain=1");
+      const before = page.url();
+      await expectOpened(context, () => clickLink(page, page, "same"), /anchor-open-landing\.html\?case=same&where=top$/);
+      await expectNotOpened(context, () => clickLink(page, page, "other-path"));
+      expect(await handlerRan(page)).toBe("other-path:true");
+      await expectOpened(context, () => clickLink(page, page, "query"), /anchor-open-intent\.html\?page=2$/);
+      expect(await tabsOpenedDuring(context, () => clickLink(page, page, "twice")), "one tab, however often it asks").toHaveLength(1);
+      // The page never cancelled this one: the new tab takes the place of the link's own move.
+      expect(await tabsOpenedDuring(context, () => clickLink(page, page, "no-prevent-double"))).toHaveLength(1);
+      expect(page.url(), "one move per click").toBe(before);
+      const frame = await childFrame(page);
+      await expectOpened(context, () => clickLink(page, frame, "same"), /anchor-open-landing\.html\?case=same&where=child$/);
+      await page.close();
+    });
+
+    for (const mode of ["hash", "other-query", "download", "frame", "base-frame"]) {
+      await test.step(`a plain link: ${mode} does not open a tab`, async () => {
+        const page = await openFixture(context, baseUrl, mode === "base-frame" ? "?plain=1&base=1" : "?plain=1");
+        await expectNotOpened(context, () => clickLink(page, page, mode));
+        expect(await handlerRan(page)).toBe(`${mode}:true`);
+        await page.close();
+      });
+    }
+
+    for (const mode of ["async-no-prevent", "passive-no-prevent", "late-prevent"]) {
+      await test.step(`a plain link: ${mode} follows the link and adds no tab`, async () => {
+        const page = await openFixture(context, baseUrl, "?plain=1");
+        const said: string[] = [];
+        page.on("console", (message) => said.push(message.text()));
+        expect(await tabsOpenedDuring(context, () => clickLink(page, page, mode))).toEqual([]);
+        expect(page.url()).toContain(`anchor-open-landing.html?case=${mode}`);
+        if (mode === "late-prevent") expect(said, "the late attempt was made").toContain("late-prevent ran");
         await page.close();
       });
     }

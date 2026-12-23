@@ -20,6 +20,13 @@ describe("anchor open intent (#943)", () => {
     expect(matchesAnchorOpenIntent(intent, 10, "https://www.youtube.com/watch", " _BLANK ", BASE)).toBe(true);
   });
 
+  it("holds a plain link to its whole address", () => {
+    const intent = anchorOpenIntentFor("https://site.example/go?to=good", 0, 1000, undefined, true);
+    expect(matchesAnchorOpenIntent(intent, 10, "https://site.example/go?to=good", undefined, BASE)).toBe(true);
+    expect(matchesAnchorOpenIntent(intent, 10, "https://site.example/go?to=ad", undefined, BASE)).toBe(false);
+    expect(matchesAnchorOpenIntent(intent, 10, "https://site.example/go", undefined, BASE)).toBe(false);
+  });
+
   it("refuses another destination", () => {
     const intent = anchorOpenIntentFor(HREF, 0, 1000);
     expect(matchesAnchorOpenIntent(intent, 10, "https://www.youtube.com/elsewhere", undefined, BASE)).toBe(false);
