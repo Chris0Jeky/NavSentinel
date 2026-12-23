@@ -1,5 +1,5 @@
 import type { CredentialSettings } from "./storage";
-import { PSL_TRIE } from "./psl_trie";
+import { PSL_TRIE, PSL_WORDS } from "./psl_trie";
 
 type TrieNode = { [label: string]: TrieNode | 1 };
 
@@ -14,7 +14,6 @@ export function decodePslTrie(text: string): TrieNode {
   const stack: TrieNode[] = [root];
   let top = root;
   // Labels sit at even indexes, each followed by its delimiter (",", "{" or "}").
-  // Native split keeps the cold decode near JSON.parse speed (~8 ms for the full PSL).
   const parts = text.split(/([,{}])/);
   for (let k = 0; k < parts.length; k += 2) {
     let label = parts[k] as string;
@@ -39,7 +38,29 @@ export function decodePslTrie(text: string): TrieNode {
   return root;
 }
 
-let pslRoot: TrieNode | undefined;
+/** Expand one line written by packTrie (scripts/update-psl.mjs) to text decodePslTrie reads. */
+export function unpackPslLine(line: string, words: string): string {
+  // A word may use the symbols of earlier words, so the last one is expanded first.
+  for (const word of words.split(" ").reverse()) line = line.replaceAll(word[0] as string, word.slice(1));
+  return `${line}}`;
+}
+
+const NO_RULES: TrieNode = Object.create(null);
+let pslLines: Map<string, string> | undefined;
+const pslRoots = new Map<string, TrieNode>();
+
+/** The trie below one top-level label: a page needs a handful of them, never all 300. */
+function pslRootFor(topLabel: string): TrieNode {
+  let root = pslRoots.get(topLabel);
+  if (!root) {
+    pslLines ??= new Map(PSL_TRIE.split("\n").map((line) => [line.slice(line[0] === "+" ? 1 : 0, line.indexOf("{")), line]));
+    const line = pslLines.get(topLabel);
+    if (!line) return NO_RULES;
+    root = decodePslTrie(unpackPslLine(line, PSL_WORDS));
+    pslRoots.set(topLabel, root);
+  }
+  return root;
+}
 
 export function normalizeHost(host: string): string {
   if (!host) return "";
@@ -154,7 +175,7 @@ function splitLabels(host: string): string[] {
  *     4. Else stop — the trie has no deeper rule.
  */
 function pslSuffixLength(labels: string[]): number {
-  let node: TrieNode = (pslRoot ??= decodePslTrie(PSL_TRIE));
+  let node: TrieNode = pslRootFor(labels[labels.length - 1] as string);
   let depth = 0;
   let confirmedSuffix = 0;
 
