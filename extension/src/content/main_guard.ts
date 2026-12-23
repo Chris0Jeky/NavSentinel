@@ -624,6 +624,11 @@ const nativeParentNode = capturedGetter<Node | null>(nodePrototype, "parentNode"
 const nativeLocalName = capturedGetter<string>(Element.prototype, "localName", () => "");
 const nativeAssignedSlot = capturedGetter<Node | null>(Element.prototype, "assignedSlot", () => null);
 const nativeShadowHost = capturedGetter<Node | null>(ShadowRoot.prototype, "host", () => null);
+const nativeButtonType = capturedGetter<string>(HTMLButtonElement.prototype, "type", () => "");
+const nativeButtonForm = capturedGetter<HTMLFormElement | null>(HTMLButtonElement.prototype, "form", () => null);
+const nativeInputType = capturedGetter<string>(HTMLInputElement.prototype, "type", () => "");
+const nativeInputForm = capturedGetter<HTMLFormElement | null>(HTMLInputElement.prototype, "form", () => null);
+const nativeLabelControl = capturedGetter<Node | null>(HTMLLabelElement.prototype, "control", () => null);
 const nativeTextContent = capturedGetter<string | null>(nodePrototype, "textContent", () => "");
 const nativeFormRequestSubmit = formPrototype.requestSubmit as typeof formPrototype.requestSubmit | undefined;
 const NativeFormData = FormData;
@@ -1306,6 +1311,7 @@ function dispatchFormSubmit(
   form: HTMLFormElement,
   request: boolean,
   submitter?: HTMLElement | null,
+  click?: () => void,
 ): void {
   const kind = request ? "form_request_submit" : "form_submit";
   const actionUrl = resolveFormAction(form, submitter);
@@ -1314,7 +1320,8 @@ function dispatchFormSubmit(
   const enctype = submitAttribute(form, submitter, "enctype");
   const invokeNative = (): void => {
     // Preserve native receiver, argument count and exception behavior.
-    if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
+    if (click) click();
+    else if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
     else nativeApply(nativeFormSubmit, form, []);
   };
   const allow = (notifyTab = true): void => {
@@ -1388,13 +1395,15 @@ function patchOpen(): void {
   // nothing but a way for pages to recognise the extension.
 }
 
-/** The link a click on this node follows, also through slots and open shadow roots. */
-function linkAround(node: unknown): Element | null {
+/** The link or button a click on this node activates, also through slots, labels and open shadow roots. */
+function activatedBy(node: unknown): Element | null {
   for (let at = node; at;) {
     const type = nativeApply(nativeNodeType, at, []);
     if (type === 1) {
       const name = nativeApply(nativeLocalName, at, []);
-      if (name === "a" || name === "area") return at as Element;
+      if (name === "a" || name === "area" || name === "button" || name === "input") return at as Element;
+      const control = name === "label" && nativeApply(nativeLabelControl, at, []);
+      if (control) { at = control; continue; }
     }
     at = (type === 1 && nativeApply(nativeAssignedSlot, at, [])) || nativeApply(nativeParentNode, at, []) ||
       (type === 11 && nativeApply(nativeShadowHost, at, []));
@@ -1411,8 +1420,10 @@ function linkAround(node: unknown): Element | null {
 function holdScriptedLink(node: EventTarget, event?: Event): boolean {
   if (popupGuardOff()) return false;
   try {
-    const link = linkAround(node);
+    const link = activatedBy(node);
     if (!link) return false;
+    const name = nativeApply(nativeLocalName, link, []);
+    if (name === "button" || name === "input") return false;
     const read = (name: string) => readCapturedAttribute(link, name, nativeGetAttribute);
     const url = resolveAgainstBase(read("href") ?? read("xlink:href") ?? "");
     if (url === null || !natives.test(/^(?:https?|blob):/, url)) return false;
@@ -1453,9 +1464,33 @@ function holdScriptedLink(node: EventTarget, event?: Event): boolean {
   }
 }
 
-function patchScriptedLinks(): void {
+/**
+ * Judge a scripted click on a button whose form opens a window like requestSubmit().
+ * Returns false when it is no such button; otherwise it made the click, or holds it.
+ */
+function judgeScriptedSubmit(node: EventTarget, click: () => void): boolean {
+  if (popupGuardOff()) return false;
+  let form: HTMLFormElement | null;
+  let button: Element | null;
+  try {
+    button = activatedBy(node);
+    if (!button) return false;
+    const input = nativeApply(nativeLocalName, button, []) === "input";
+    const type = nativeApply(input ? nativeInputType : nativeButtonType, button, []);
+    if (type !== "submit" && type !== "image") return false;
+    form = nativeApply(input ? nativeInputForm : nativeButtonForm, button, []);
+    if (!form || !formOpensWindow(form, effectiveFormTarget(form, button as HTMLElement))) return false;
+  } catch {
+    return false;
+  }
+  dispatchFormSubmit(form, true, button as HTMLElement, click);
+  return true;
+}
+
+function patchScriptedClicks(): void {
   softPatchProto(HTMLElement.prototype, "click", function (this: HTMLElement): void {
-    if (!holdScriptedLink(this)) nativeApply(nativeClick, this, []);
+    const click = () => nativeApply(nativeClick, this, []);
+    if (!holdScriptedLink(this) && !judgeScriptedSubmit(this, click)) click();
   });
   softPatchProto(EventTarget.prototype, "dispatchEvent", function (this: EventTarget, event: Event): boolean {
     let isClick = false;
@@ -1467,7 +1502,10 @@ function patchScriptedLinks(): void {
     }
     if (isClick && holdScriptedLink(this, event)) return true;
     // eslint-disable-next-line prefer-rest-params -- Forward the supplied argument count untouched.
-    return nativeApply(nativeDispatchEvent, this, arguments as unknown as [Event]);
+    const args = arguments as unknown as [Event];
+    let result = true;
+    if (isClick && judgeScriptedSubmit(this, () => { result = nativeApply(nativeDispatchEvent, this, args); })) return result;
+    return nativeApply(nativeDispatchEvent, this, args);
   });
 }
 
@@ -2148,7 +2186,7 @@ patchOpenerLocation();
 patchOpen();
 // No patchLocation(): see LOCATION_INTERCEPTION_BOUNDARY (#458).
 patchForms();
-patchScriptedLinks();
+patchScriptedClicks();
 patchClipboard();
 patchHistory();
 postToIsolated("ns-main-guard-ready");

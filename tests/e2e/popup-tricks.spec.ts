@@ -12,6 +12,7 @@
  * - attached-*: the isolated world judges only plain clicks on `_blank` links.
  * - submitter-blank, fake-window-name: a form popup passed off as a frame or
  *   as this window.
+ * - button-*: a scripted click on a submit button skipped the form rule.
  * - play-other-site: a click on a visible Play button paid for any one popup;
  *   component-play is the same button inside a web component.
  *
@@ -79,6 +80,9 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["attached-late-ctrl", "#text", 0],
       ["attached-named", "#text", 0],
       ["submitter-blank", "#text", 0],
+      ["button-click", "#text", 0],
+      ["button-dispatch", "#text", 0],
+      ["button-label", "#text", 0],
       ["fake-window-name", "#text", 0],
       ["play-other-site", "#play", 0],
       ["component-play", "#component-play", 0],
@@ -87,6 +91,7 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["report-detached", "#report", 1],
       ["report-attached", "#report", 1],
       ["report-form", "#report", 1],
+      ["report-button", "#report", 1],
     ];
     for (const [mode, selector, popups] of cases) {
       await test.step(`${mode}: ${popups ? "opens" : "held"}`, async () => {
@@ -99,14 +104,16 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       });
     }
 
-    await test.step("a detached link in the same tab still navigates", async () => {
-      const page = await context.newPage();
-      await page.goto(`${baseUrl}/popup-tricks.html?mode=detached-same-tab`);
-      await waitForNavSentinelBridge(page);
-      await page.click("#text");
-      await page.waitForURL(/form-submit-landing\.html/, { timeout: 5_000 });
-      await page.close();
-    });
+    for (const mode of ["detached-same-tab", "button-same-tab"]) {
+      await test.step(`${mode}: still navigates`, async () => {
+        const page = await context.newPage();
+        await page.goto(`${baseUrl}/popup-tricks.html?mode=${mode}`);
+        await waitForNavSentinelBridge(page);
+        await page.click("#text");
+        await page.waitForURL(/form-submit-landing\.html/, { timeout: 5_000 });
+        await page.close();
+      });
+    }
 
     await test.step("a popup tried before the mode is known is held", async () => {
       const page = await context.newPage();

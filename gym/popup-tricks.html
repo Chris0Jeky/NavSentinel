@@ -43,6 +43,11 @@
         return anchor;
       };
       const inPage = (anchor) => { anchor.textContent = "x"; document.body.append(anchor); return anchor; };
+      const blankButton = (href = ad) => {
+        const form = document.getElementById("framed-form");
+        form.action = href;
+        return form.elements[0];
+      };
       const tricks = {
         "form-blank": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
         "detached-ctrl-click": () => { link(ad).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); },
@@ -68,6 +73,16 @@
           form.action = ad;
           form.requestSubmit(form.elements[0]);
         },
+        "button-click": () => { blankButton().click(); },
+        "button-dispatch": () => {
+          blankButton().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        },
+        "button-label": () => {
+          const label = document.createElement("label");
+          label.append(blankButton());
+          document.body.append(label);
+          label.click();
+        },
         "fake-window-name": () => {
           Object.defineProperty(window, "name", { value: "ad" });
           const form = document.getElementById("hidden-form");
@@ -82,6 +97,13 @@
         "report-other-site": () => { window.open(ad); },
         "report-detached": () => { link(ad, "_blank").click(); },
         "report-form": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
+        "report-button": () => { blankButton().click(); },
+        "button-same-tab": () => {
+          const button = blankButton(own);
+          button.removeAttribute("formtarget");
+          button.form.target = "";
+          button.click();
+        },
         "report-attached": () => { inPage(link(own, "report")).click(); },
         "detached-same-tab": () => { link(own).click(); },
       };
