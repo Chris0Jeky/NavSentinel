@@ -1473,12 +1473,17 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     swState.persistAll();
     return;
   }
+  // A site moving between its own pages is never undone, however late it moves after a
+  // click: it could show the same content in place. Nor is a move to a listed site of the
+  // same company, or on from there within that site. The hop off the site still is.
+  const own = isSameSiteNavigation(from, details.url) ||
+    (journey !== undefined && isSameSiteNavigation(started?.at, details.url));
   // Only a web page can be returned to, so only a web page starts a journey.
-  if (/^https?:/i.test(from)) moveStartByTab.set(details.tabId, { url: from, ts: now });
+  if (/^https?:/i.test(from)) {
+    moveStartByTab.set(details.tabId, { url: from, ts: now, ...(own ? { at: details.url } : {}) });
+  }
 
-  // A site moving between its own pages, or its company's, is never undone, however late it moves after a
-  // click: it could show the same content in place. The hop off the site still is.
-  if (isSameSiteNavigation(from, details.url)) {
+  if (own) {
     lastCommittedByTab.delete(details.tabId);
     swState.persistAll();
     return;

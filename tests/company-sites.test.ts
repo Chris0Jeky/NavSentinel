@@ -8,7 +8,12 @@ describe("main sites of one company", () => {
     ["www.bbc.com", "www.bbc.co.uk"],
     ["bbc.co.uk", "WWW.BBC.COM"],
     ["www.google.de", "accounts.google.com"],
-    ["outlook.live.com", "www.microsoft.com"],
+    ["login.live.com", "www.microsoft.com"],
+    ["www.apple.com", "account.apple.com"],
+    ["yandex.ru", "sso.ya.ru"],
+    ["www.adidas.de", "www.adidas.com"],
+    ["www.zalando.de", "www.zalando.at"],
+    ["www.airbnb.com", "www.airbnb.co.uk"],
     ["www.amazon.com", "www.amazon.co.uk"],
   ])("%s and %s belong together", (a, b) => expect(isSameCompany(a, b)).toBe(true));
 
@@ -19,6 +24,8 @@ describe("main sites of one company", () => {
     ["a name that only looks alike", "www.bbc.com", "www.bbc.co.uk.example"],
     ["where anyone can publish", "www.google.de", "sites.google.com"],
     ["where anyone can publish a form", "www.microsoft.com", "forms.office.com"],
+    ["where anyone can share a document", "www.apple.com", "www.icloud.com"],
+    ["where anyone can put a booking form", "www.microsoft.com", "outlook.office.com"],
     ["a subdomain nobody listed", "www.microsoft.com", "www.live.com.microsoft.com"],
     ["an empty name", "", ""],
   ])("does not join %s", (_label, a, b) => {
@@ -26,15 +33,13 @@ describe("main sites of one company", () => {
     expect(isSameCompany(b, a)).toBe(false);
   });
 
-  it("lists each address once, in plain form, under a real public ending", () => {
+  it("lists each address once, in plain form, and no shared ending", () => {
     const all = COMPANY_SITES.flat();
     expect(new Set(all).size).toBe(all.length);
     for (const host of all) {
       expect(host).toMatch(/^(?!www\.)[a-z0-9-]+(\.[a-z0-9-]+)+$/);
-      const site = getRegistrableDomain(host);
-      expect(host === site || host.endsWith(`.${site}`), host).toBe(true);
-      // The whole of a country's ending, such as co.uk, must never be an entry.
-      expect(host.split(".").length, host).toBeGreaterThanOrEqual(site.split(".").length);
+      // A shared ending, such as co.uk, would make every name under it its own site.
+      expect(getRegistrableDomain(`probe.${host}`), host).not.toBe(`probe.${host}`);
     }
     for (const sites of COMPANY_SITES) expect(sites.length).toBeGreaterThan(1);
   });

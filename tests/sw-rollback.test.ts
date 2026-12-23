@@ -542,6 +542,28 @@ describe("service worker rollback gating", () => {
     expect(off.entry).toMatchObject({ prevUrl: tab.url, url: "https://elsewhere.test/landing" });
   });
 
+  it.each([
+    ["on within a listed company site", "https://www.bbc.co.uk/a", "https://news.bbc.co.uk/b", false],
+    ["on within a stranger's site", "https://elsewhere.test/a", "https://www.elsewhere.test/b", true]
+  ])("judges a move %s", async (_label, first, second, undone) => {
+    const mock = createChromeMock();
+    vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+    await import("../extension/src/sw/sw");
+    const move = (at: string, url: string) => {
+      vi.setSystemTime(new Date(at));
+      mock.emitBeforeNavigate({ tabId: 12, frameId: 0, url });
+      mock.emitCommitted({ tabId: 12, frameId: 0, url, transitionType: "link", transitionQualifiers: ["client_redirect"] });
+      return mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 12 } });
+    };
+    mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 800 }, { tab: { id: 12, url: "https://www.bbc.com/" } });
+    expect(move("2026-03-17T12:00:10.000Z", first)).toMatchObject({ shouldRollback: undone });
+    expect(move("2026-03-17T12:00:17.000Z", second)).toMatchObject({ shouldRollback: undone });
+    // Leaving the company still counts from the page the person was on.
+    expect(move("2026-03-17T12:00:24.000Z", "https://third.test/")).toMatchObject({
+      shouldRollback: true, entry: { prevUrl: "https://www.bbc.com/" }
+    });
+  });
+
   describe("a pair of sites the person approved", () => {
     const SHOP = "https://shop.test/basket";
     const PAY = "https://pay.test/card";

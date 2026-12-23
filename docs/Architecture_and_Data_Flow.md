@@ -237,7 +237,9 @@ The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
 ##### The same-registrable-domain exclusion is deliberate
 
 Condition 7 is `if (isSameSiteNavigation(prevUrl, details.url)) return;`. It also covers
-the listed main sites of one company (D-2026-12-23-B), matched by exact address.
+the listed main sites of one company (D-2026-12-23-B), matched by exact address. The
+"same content in place" reasoning below does not hold for those: the site behind the move is
+trusted because the company owns both. A frame inside a listed site can use that too.
 Concretely, on `example.com`:
 
 ```js
