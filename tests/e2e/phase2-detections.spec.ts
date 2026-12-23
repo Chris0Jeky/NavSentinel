@@ -477,6 +477,48 @@ test.describe("ClickFix", () => {
     }
   });
 
+  // Filler ahead of the instructions must not keep them out of the scan (#1234).
+  for (const [name, filler, closed, warns] of [
+    ["10 behind hidden filler", "display:none", false, true],
+    ["11 behind see-through filler", "opacity:0;position:absolute;pointer-events:none", false, true],
+    ["12 behind filler off the screen", "position:absolute;left:-9999px;width:600px", false, true],
+    ["13 in a closed web component", "", true, true],
+    ["14 control: same words far below the window stay quiet", "height:5000px;overflow:hidden", false, false],
+  ] as const) {
+    test(`clickfix-${name} @phase2`, async () => {
+      test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
+      const { page, context, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");
+      try {
+        await context.grantPermissions(["clipboard-write", "clipboard-read"]);
+        await page.evaluate(([filler, closed]) => {
+          const lure = document.createElement("p");
+          lure.textContent = "Verify you are human: press Win + R, paste with Ctrl + V and press Enter.";
+          const host = document.createElement("div");
+          if (closed) host.attachShadow({ mode: "closed" }).append(lure);
+          else {
+            const pad = document.createElement("div");
+            pad.style.cssText = filler;
+            pad.textContent = "The quick brown fox jumps over the lazy dog. ".repeat(200);
+            host.append(pad, lure);
+          }
+          document.body.prepend(host);
+        }, [filler, closed] as const);
+        if (warns) await page.click("h1");
+        await page.evaluate(() => navigator.clipboard.writeText("NAVSENTINEL_SENTINEL_DO_NOT_RUN base64"));
+        if (warns) {
+          await waitForToastMatch(page, /Run-box steps|Do NOT paste/i, 8000);
+          await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 5000 })
+            .toBe(CLIPBOARD_WARNING_TEXT);
+        } else {
+          await assertNoToastFor(page, 3500);
+          expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("DO_NOT_RUN");
+        }
+      } finally {
+        await cleanup();
+      }
+    });
+  }
+
   test("clickfix-09 a second command write cannot make the late neutralization stale (#1234) @phase2", async () => {
     test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
     const { page, context, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");

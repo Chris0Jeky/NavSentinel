@@ -236,14 +236,46 @@ function matchesRunDialogPattern(text: string): boolean {
 
 const SKIPPED_TEXT_ELEMENTS = new Set(["script", "style", "noscript", "template"]);
 
+// A form's fields hide its own properties: <input name="id"> turns form.id into the input.
+// So nothing here may throw on, or trust, a property read from a form.
+
+/** A node's shadow root, closed ones too (#1234), but never Heedline's own notices. */
+function shadowRootOf(node: Node): ShadowRoot | null {
+  if (!(node instanceof HTMLElement) || node instanceof HTMLFormElement) return null;
+  if (node.shadowRoot || node.id.startsWith("__navsentinel_")) return node.shadowRoot;
+  try {
+    return globalThis.chrome?.dom?.openOrClosedShadowRoot(node) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Pieces of text whose place is looked up in one scan: about 0.2 s on a page that long. */
+const MAX_PLACED_TEXTS = 50_000;
+
+/** Whether a text node is drawn inside the window, whatever comes before it in the page. */
+function isOnScreen(node: Node, range: Range): boolean {
+  range.selectNodeContents(node);
+  const { width, height, top, bottom, left, right } = range.getBoundingClientRect();
+  const parent = node.parentElement;
+  return width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth &&
+    // display:contents has no box of its own, so checkVisibility would call it hidden.
+    (!parent || getComputedStyle(parent).display === "contents" ||
+      Element.prototype.checkVisibility.call(parent, { checkOpacity: true, checkVisibilityCSS: true }));
+}
+
 /**
  * Text of `root` up to `max` chars, skipping script/style/noscript/template
  * subtrees so non-rendered code cannot pad instruction text out of the scanned
- * window (#1167), and reading open shadow roots so a lure drawn inside a web
+ * window (#1167), and reading shadow roots so a lure drawn inside a web
  * component is not invisible (#1218). The walk stops once `max` chars are collected.
+ * With `onScreen` only text drawn inside the window counts, so hidden or
+ * scrolled-away text cannot pad the instructions out either (#1234).
  */
-export function scannableText(root: Element | null | undefined, max: number): string {
+export function scannableText(root: Element | null | undefined, max: number, onScreen = false): string {
   let text = "";
+  let toPlace = MAX_PLACED_TEXTS;
+  const range = new Range(); // one for all: a new one per node takes twice as long
   // A worklist, not recursion: a page nesting thousands of empty shadow roots must
   // not overflow the stack and make the scan throw (fail open).
   const roots: Node[] = root ? [root] : [];
@@ -255,8 +287,12 @@ export function scannableText(root: Element | null | undefined, max: number): st
     });
     for (let node: Node | null = walker.currentNode; node && text.length < max; node = walker.nextNode()) {
       // Space-join so adjacent blocks ("...Win + R" then "Hello") stay separate words.
-      if (node.nodeType === Node.TEXT_NODE) text += `${node.nodeValue} `;
-      else if ((node as Element).shadowRoot) roots.push((node as Element).shadowRoot!);
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!onScreen || (node.nodeValue!.trim() && toPlace-- > 0 && isOnScreen(node, range))) text += `${node.nodeValue} `;
+      } else {
+        const shadow = shadowRootOf(node);
+        if (shadow) roots.push(shadow);
+      }
     }
   }
   return text.slice(0, max);
@@ -411,7 +447,9 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // Signal 3: text pattern matching
   // Scan both overlay text and body text — instruction text may be outside the overlay
   const overlayText = scannableText(overlay, 2000);
-  const bodyText = scannableText(root.body, 5000);
+  const start = scannableText(root.body, 5000);
+  // After a command is copied, a longer page is also read where the person is looking.
+  const bodyText = start.length < 5000 || !hadCommandWrite ? start : `${start} ${scannableText(root.body, 10_000, true)}`;
 
   // Captcha-text is the only ClickFix signal a legitimate CAPTCHA legitimately
   // trips, so it is the one (and only) signal suppressed when a real provider
