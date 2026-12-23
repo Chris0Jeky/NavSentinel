@@ -4,6 +4,7 @@ import { assertCredentialSubmitHold, credentialLoaderTemplate } from "../scripts
 
 const loader = credentialLoaderTemplate("assets/guard.js");
 let settle: { load: () => void; fail: () => void };
+let messages: unknown[];
 let sent: [HTMLFormElement, HTMLElement | null | undefined][];
 
 function form(html: string): HTMLFormElement {
@@ -20,8 +21,14 @@ function submit(target: HTMLFormElement, trusted = true): boolean {
 
 beforeEach(() => {
   sent = [];
-  HTMLFormElement.prototype.requestSubmit = function (submitter) { sent.push([this, submitter]); };
-  vi.stubGlobal("chrome", { runtime: { getURL: (path: string) => path } });
+  // As the browser does: a button that is no longer the form's own is refused.
+  HTMLFormElement.prototype.requestSubmit = function (submitter) {
+    if (submitter && !this.contains(submitter)) throw new DOMException("not owned", "NotFoundError");
+    sent.push([this, submitter]);
+  };
+  messages = [];
+  Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true, writable: true });
+  vi.stubGlobal("chrome", { runtime: { getURL: (path: string) => path, sendMessage: (message: unknown) => { messages.push(message); } } });
   vi.stubGlobal("__import", () => new Promise((resolve, reject) => {
     settle = { load: () => resolve({}), fail: () => reject(new Error("gone")) };
   }));
@@ -42,6 +49,35 @@ describe("a password form sent before the credential guard has loaded", () => {
     await vi.waitFor(() => expect(sent).toEqual([[target, target.querySelector("button")]]));
     expect(submit(target), "nothing is held afterwards").toBe(true);
     vi.restoreAllMocks();
+  });
+
+  it("goes without a button the page removed, unless that button named the destination", async () => {
+    const target = form('<input type="password">');
+    submit(target);
+    target.querySelector("button")!.remove();
+    settle.load();
+    await vi.waitFor(() => expect(sent).toEqual([[target, undefined]]));
+  });
+
+  it("stays when the removed button named its own destination", async () => {
+    const target = form('<input type="password">');
+    target.querySelector("button")!.setAttribute("formaction", "/login");
+    submit(target);
+    target.querySelector("button")!.remove();
+    settle.load();
+    await vi.waitFor(() => expect(submit(target)).toBe(true));
+    expect(sent).toEqual([]);
+  });
+
+  it.each([true, false])("tells the worker whether a person sent it (%s)", async (person) => {
+    Object.assign(navigator, { userActivation: { isActive: person } });
+    const target = form('<input type="password">');
+    submit(target);
+    Object.assign(navigator, { userActivation: { isActive: false } });
+    expect(messages).toEqual([]);
+    settle.load();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(messages).toEqual(person ? [{ type: "ns-submit", own: true }] : []);
   });
 
   it("holds neither a form without a password nor a submit the page made up", () => {

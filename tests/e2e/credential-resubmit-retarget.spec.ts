@@ -209,7 +209,7 @@ async function installRetarget(page: Page | Frame, mode: Retarget): Promise<void
   );
 }
 
-/** Run with a copy of the build whose credential guard loads 2.5 s late, as on an overloaded PC. */
+/** Run with a copy of the build whose credential guard loads 5 s late, as on an overloaded PC. */
 async function withLateGuard(run: (page: Page, sinks: Sinks) => Promise<void>): Promise<void> {
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-late-guard-"));
   try {
@@ -217,8 +217,8 @@ async function withLateGuard(run: (page: Page, sinks: Sinks) => Promise<void>): 
     const scripts = JSON.parse(fs.readFileSync(path.join(copy, "page-scripts.json"), "utf8")) as { id: string; js: string[] }[];
     const loader = path.join(copy, scripts.find((script) => script.id.endsWith("credential_guard"))!.js[0]!);
     const late = fs.readFileSync(loader, "utf8").replace(/const (m|\{ onExecute \})\s*=\s*await import\(/, (found) =>
-      `await new Promise((done) => setTimeout(done, 2500));${found}`);
-    expect(late, "the copy must load its guard late").toContain("2500");
+      `await new Promise((done) => setTimeout(done, 5000));${found}`);
+    expect(late, "the copy must load its guard late").toContain("5000");
     fs.writeFileSync(loader, late);
     await withVictimPage(false, run, copy);
   } finally {
@@ -294,6 +294,8 @@ test("a sign-in sent before the guard has loaded waits for it, then arrives once
   await withLateGuard(async (page, sinks) => {
     await installRetarget(page, "none");
     await page.click("#go", { noWaitAfter: true });
+    await page.waitForTimeout(300);
+    expect(sinks.resumedSubmits, "held: the page has not seen it yet").toBe(0);
     await expect.poll(() => sinks.approved.length, { timeout: 15_000 }).toBe(1);
     expect(sinks.approved[0]).toContain(`password=${CANARY}`);
     expect(sinks.resumedSubmits, "the page sees one submit, not the held one").toBe(1);
@@ -307,6 +309,9 @@ test("a sign-in sent before the guard has loaded is still checked @regression", 
   await withLateGuard(async (page, sinks) => {
     await installRetarget(page, "submit-formaction-blank");
     await page.click("#go", { noWaitAfter: true });
+    await page.waitForTimeout(300);
+    expect(sinks.resumedSubmits, "held: the page has not seen it yet").toBe(0);
+    await expect.poll(() => sinks.resumedSubmits, { timeout: 15_000 }).toBe(1);
     await waitForCredentialModal(page);
     expect(sinks.resumedSubmits).toBe(1);
     expect(sinks.attacker.join(), "no form data reached the attacker").not.toContain("synthetic");
