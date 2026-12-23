@@ -19,12 +19,16 @@
  * runs, space-separated, each behind its symbol; a run may use the symbols listed before it.
  * domain.ts unpacks only the line of the top-level suffix it is asked about.
  *
- * Usage:  node scripts/update-psl.mjs
+ * Non-ASCII labels are stored in punycode, the form browsers report hosts in.
+ *
+ * Usage:  node scripts/update-psl.mjs [revision]
+ *   revision: a full commit hash of github.com/publicsuffix/list, to rebuild the table
+ *   from the list as it was then; the current list when left out.
  */
 
 import { writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { domainToASCII, fileURLToPath, pathToFileURL } from "node:url";
 
 const PSL_URL = "https://publicsuffix.org/list/public_suffix_list.dat";
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -51,12 +55,30 @@ export function assertEnoughRules(rules) {
   }
 }
 
-async function fetchPSL() {
-  const res = await fetch(PSL_URL);
+async function fetchPSL(revision) {
+  if (revision !== undefined && !/^[0-9a-f]{40}$/.test(revision)) {
+    throw new Error(`Not a full commit hash: ${revision}`);
+  }
+  const res = await fetch(
+    revision ? `https://raw.githubusercontent.com/publicsuffix/list/${revision}/public_suffix_list.dat` : PSL_URL,
+  );
   if (!res.ok) {
     throw new Error(`Failed to fetch PSL: ${res.status} ${res.statusText}`);
   }
   return res.text();
+}
+
+/**
+ * A label as browsers report it in a host: punycode when it is not ASCII. Throws when the
+ * URL parser rejects the label or folds it to anything but one xn-- label.
+ */
+function toBrowserLabel(label) {
+  if (/^[\x21-\x7e]+$/.test(label)) return label;
+  const ascii = domainToASCII(label);
+  if (!/^xn--[a-z0-9-]+$/.test(ascii)) {
+    throw new Error(`PSL label has no punycode form: ${JSON.stringify(label)}`);
+  }
+  return ascii;
 }
 
 export function parsePSL(text) {
@@ -71,10 +93,10 @@ export function parsePSL(text) {
     // on the line is an annotation. Truncating here is spec-correct AND turns a
     // stray-whitespace line like "a. .b" into "a." — an empty label the guard below
     // rejects. We deliberately do NOT charset-filter labels: the real PSL lists IDN
-    // rules in UNICODE form (e.g. 公司, امارات, みんな — see the ~1k non-ASCII labels in
-    // psl_trie.ts), so an ASCII-only [a-z0-9-] filter would reject thousands of valid
-    // rules and break update:psl. The reserved-key/empty-label guard below catches the
-    // labels that actually corrupt the trie. (#322 / #18)
+    // rules in UNICODE form (e.g. 公司, امارات, みんな), so an ASCII-only [a-z0-9-]
+    // filter would reject hundreds of valid rules and break update:psl. toBrowserLabel
+    // encodes them below. The reserved-key/empty-label guard catches the labels that
+    // actually corrupt the trie. (#322 / #18)
     const firstToken = line.split(/\s/)[0];
 
     let type = "exact";
@@ -107,7 +129,7 @@ export function parsePSL(text) {
       }
     }
 
-    rules.push({ type, labels });
+    rules.push({ type, labels: labels.map(toBrowserLabel) });
   }
 
   return rules;
@@ -253,7 +275,7 @@ export function encodeTrie(node) {
 
 async function main() {
   console.log("Fetching Public Suffix List...");
-  const text = await fetchPSL();
+  const text = await fetchPSL(process.argv[2]);
   console.log("Parsing rules...");
   const rules = parsePSL(text);
   console.log(`Parsed ${rules.length} rules.`);
