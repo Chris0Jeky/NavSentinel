@@ -20,13 +20,17 @@ When a decision changes, edit it in place and date the change.
 
 **Decisions (Chris):**
 
-- **Guard levels:** add two, so they become Off, Watch, Light, Smart (default) and
-  Strict.
+- **Guard levels, navigation only:** add two, so they become Off, Watch, Light, Smart
+  (default) and Strict. Watch only warns, with no exceptions. Passwords keep Off, Smart
+  and Strict.
 - **#898, a frame moves the whole page without a click:** Smart and Strict undo it and
   offer to continue. Light undoes it only when it looks risky. Watch only warns.
-- **Raising the guard by itself:** if built, only for that tab and until you leave the
-  site. Chris's concern is open: a false warning would raise the guard and so cause
-  more false blocks. Not to be built before that is answered.
+- **Sudden danger:** when several independent signs agree, a Watch or Light tab steps up
+  to Smart for that site, never to Strict, so a mistake costs no more than today's
+  normal behaviour. One small note in the page says why and offers the way back.
+- **False alarms come first:** Chris said the step-up solves this only "somewhat" and
+  that better false-alarm numbers would be "even better". Measure and lower them before
+  building the step-up.
 - **#176, full addresses kept until Chrome closes:** some trade-off is accepted,
   because they never leave the PC. Trim them where that is cheap, and do not weaken
   undo or the sign-in checks for it.
@@ -36,8 +40,9 @@ When a decision changes, edit it in place and date the change.
 - **Order:** after #898, the next version of the interactive gym and the known
   protection gaps. There is no rush to release the beta. The gym gains more fake sites
   and attacks, harmless lookalikes, scores over time and difficulty levels.
+  Scores show in the gym's own debrief page and stay in a local file on this PC.
 
-**Evidence:** Chris's answers to two rounds of questions on 2026-12-23. Nothing here is
+**Evidence:** Chris's answers to four rounds of questions on 2026-12-23. Nothing here is
 built yet.
 
 **To reverse:** Chris says so; record it as a new entry.
