@@ -360,7 +360,7 @@ export class SessionStateManager {
     this._restoreMap(this.allowTargetByTab, data[KEYS.allowTarget], isValidAllowTarget);
     this._restoreMap(this.suppressUntilByTab, data[KEYS.suppressUntil], isFiniteNumber);
     this._restoreMap(this.typedOriginByTab, data[KEYS.typedOrigin], isValidTypedOrigin);
-    // Same shape as a forward offer without its optional returnUrl.
+    // Same shape as a forward offer without its optional returnUrl; a bad `at` matches no site.
     this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], isValidPendingForward);
     this._restoreMap(this.lastSubmitByTab, data[KEYS.lastSubmit], (v) => isRecord(v) && isFiniteNumber(v.ts));
     this._restoreSet(this.readyTabs, data[KEYS.readyTabs]);

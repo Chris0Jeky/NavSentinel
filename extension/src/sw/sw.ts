@@ -685,8 +685,8 @@ function pruneExpiredGesture(tabId: number, now: number): void {
   }
 }
 
-/** Between a site's own pages, or between the listed main sites of one company. */
-function isSameSiteNavigation(prevUrl: string | undefined, nextUrl: string): boolean {
+/** Between a site's own pages, or (unless `ownOnly`) between the listed main sites of one company. */
+function isSameSiteNavigation(prevUrl: string | undefined, nextUrl: string, ownOnly = false): boolean {
   if (!prevUrl) return false;
   try {
     const prevUrlObj = new URL(prevUrl);
@@ -695,7 +695,7 @@ function isSameSiteNavigation(prevUrl: string | undefined, nextUrl: string): boo
     if (!isHttp(prevUrlObj.protocol) || !isHttp(curUrlObj.protocol)) return false;
     const prevReg = getRegistrableDomain(prevUrlObj.hostname.toLowerCase());
     const curReg = getRegistrableDomain(curUrlObj.hostname.toLowerCase());
-    return (!!prevReg && prevReg === curReg) || isSameCompany(prevUrlObj.hostname, curUrlObj.hostname);
+    return (!!prevReg && prevReg === curReg) || (!ownOnly && isSameCompany(prevUrlObj.hostname, curUrlObj.hostname));
   } catch (err) {
     console.warn("[NavSentinel] same-domain check failed", err);
     return false;
@@ -1477,7 +1477,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // click: it could show the same content in place. Nor is a move to a listed site of the
   // same company, or on from there within that site. The hop off the site still is.
   const own = isSameSiteNavigation(from, details.url) ||
-    (journey !== undefined && isSameSiteNavigation(started?.at, details.url));
+    (journey !== undefined && isSameSiteNavigation(started?.at, details.url, true));
   // Only a web page can be returned to, so only a web page starts a journey.
   if (/^https?:/i.test(from)) {
     moveStartByTab.set(details.tabId, { url: from, ts: now, ...(own ? { at: details.url } : {}) });

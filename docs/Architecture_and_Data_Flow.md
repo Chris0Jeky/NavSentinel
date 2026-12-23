@@ -202,7 +202,7 @@ using a plain `location.assign(...)`.
 6. **A previous top-frame URL is known** — `lastUrlByTab` has a `prevUrl` for
    the tab. Without one there is no rollback destination, so nothing is queued
    (this covers a tab's first commit and state lost before the commit).
-7. **Not a same-registrable-domain hop** — see the subsection below.
+7. **Not a same-registrable-domain hop, nor one between listed main sites of one company** — see the subsection below.
 8. **Not inside the rollback-suppress window** — `ROLLBACK_SUPPRESS_MS` (6 s)
    after the previous rollback queued for that tab.
 
@@ -273,8 +273,10 @@ which frame started a move.
 ##### Several moves in a row
 
 Moves a page makes within 10 s of each other (`MOVE_JOURNEY_MS`) are one journey,
-judged from the page the person was on before the first (`moveStartByTab`). That
-page is also where a rollback returns, so an interstitial that sends the tab
+judged from the page the person was on before the first (`moveStartByTab`). While every
+move so far stayed with that site or company, going on within the current site is left
+alone too: `bbc.com` to `bbc.co.uk` to `news.bbc.co.uk`. The page before the first move
+is also where a rollback returns, so an interstitial that sends the tab
 straight on is not where they end up. A click, an allowed, typed or form
 navigation, or Back/Forward starts afresh.
 
