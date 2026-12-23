@@ -503,7 +503,8 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   in DevTools and click the heading: Level 4 opens and stays. A failure gets a revert PR for the merge.
 
 - **AI-109 (#898, forms in frames):** use a site you know with an embedded form that opens its result in the whole tab,
-  such as a booking or search box or a payment frame, and submit it by click and by Enter: the result page opens and
+  such as a booking or search box or a payment frame, and submit it by click and by Enter, one that takes a few seconds
+  to answer if you can: the result page opens and
   stays. A failure ("rolled back" on something you did) gets a revert PR for the merge. The attack itself needs no hand
   check: `tests/e2e/form-submit-child-late-target.spec.ts` runs it.
 

@@ -174,8 +174,9 @@ using a plain `location.assign(...)`.
 2. **Redirect or link transition, or a frame's form** — `transitionQualifiers`
    contains `client_redirect` or `server_redirect`, or `transitionType` is `link`.
    A `form_submit` counts only when the last form submitted in the tab, within the
-   last minute, was submitted by a sub-frame without a person's Enter or approval
-   (#898). Each frame reports its submits with `ns-submit`, and the worker uses the
+   last minute, was submitted by a sub-frame without a person's Enter or approval,
+   or an allowed click in that same sub-frame less than 5 s before the submit
+   (#898; owner decision 2026-12-23). Each frame reports its submits with `ns-submit`, and the worker uses the
    frame id Chrome supplies. A page that posts its own form, as sign-in and payment
    pages do, keeps its place until that navigation commits or fails, or for 5 s if
    none starts, so a frame's submit meanwhile does not count. Chrome 159 commits a cross-site GET form as

@@ -28,7 +28,15 @@ const run = async (frame: Frame): Promise<void> => {
   await frame.evaluate(() => { setTimeout((window as unknown as { run(): void }).run, 0); });
 };
 
+/** A frame that posts to the whole tab some time after a click in it, as a payment form does. */
+const postsAfterClick = (ms: number): Case => ({
+  child: '<button id="p" type="button">Pay</button>'
+    + form('method="post"', `${LATE} p.onclick = () => setTimeout(() => f.requestSubmit(b), ${ms});`),
+  act: (frame) => frame.click("#p"),
+});
+
 const undone: Record<string, Case> = {
+  "a post more than five seconds after a click in the frame": postsAfterClick(6_500),
   "a POST form retargeted in its submit listener": {
     child: form('method="post"', `${LATE} run = () => f.requestSubmit(b);`),
   },
@@ -55,6 +63,7 @@ const kept: Record<string, Case & { landsIn: "tab" | "frame" }> = {
     child: form('method="post" target="_top"'),
     act: (frame) => frame.click("#b", { noWaitAfter: true }),
   },
+  "a post 2.5 seconds after a click in the frame": { landsIn: "tab", ...postsAfterClick(2_500) },
   "Enter in a form without a button": {
     landsIn: "tab",
     child: form('method="post" target="_top"').replace(/<button.*<\/button>/, ""),
@@ -142,9 +151,9 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
 
 test("a frame's form that takes the tab late is undone (#898) @regression", async () => {
   test.setTimeout(240_000);
-  await withTabs(undone, async (_name, page, frame) => {
+  await withTabs(undone, async (name, page, frame) => {
     const landed = page.waitForURL((url) => url.href.startsWith(LANDING), { waitUntil: "commit", timeout: 15_000 });
-    await run(frame);
+    await (undone[name]!.act ?? run)(frame, page);
     await landed;
     await page.waitForURL((url) => url.href.startsWith(PARENT), { timeout: 15_000 });
     await waitForToastText(page, ROLLED_BACK, 10_000);

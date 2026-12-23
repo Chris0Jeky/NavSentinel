@@ -25,6 +25,8 @@ When a decision changes, edit it in place and date the change.
   and Strict.
 - **#898, a frame moves the whole page without a click:** Smart and Strict undo it and
   offer to continue. Light undoes it only when it looks risky. Watch only warns.
+  Added later that day: a form sent from a frame within 5 seconds of a click in that same
+  frame is left alone, so slow payment forms work. A bad frame gets those 5 seconds too.
 - **Sudden danger:** when several independent signs agree, a Watch or Light tab steps up
   to Smart for that site, never to Strict, so a mistake costs no more than today's
   normal behaviour. One small note in the page says why and offers the way back.
