@@ -58,7 +58,7 @@ const OPEN_TTL_MS = 800;
 const REDIRECT_TTL_MS = 1500;
 const TARGET_NAV_TTL_MS = 10000;
 const MAX_OPENS_PER_GESTURE = 1;
-// #943: how long a trusted click on a declared new-tab link lets the page open
+// #943: how long a trusted click on a link lets the page open
 // that link's own destination with window.open().
 const ANCHOR_OPEN_INTENT_TTL_MS = 1000;
 const MAX_REDIRECTS_PER_GESTURE = 2;
@@ -603,7 +603,6 @@ function capturedGetter<T>(proto: object, prop: string, fallback?: (self: never)
 const anchorPrototype = HTMLAnchorElement.prototype;
 const nativeGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const nativeAnchorHref = capturedGetter<string>(anchorPrototype, "href", () => "");
-const nativeAnchorTarget = capturedGetter<string>(anchorPrototype, "target", () => "");
 const nativeEventPhase = capturedGetter<number>(eventPrototype, "eventPhase", () => 0);
 const NativeEvent = Event;
 const nativeEventTimestamp = capturedGetter<number>(eventPrototype, "timeStamp", () => Number.NaN);
@@ -1702,10 +1701,11 @@ onPage(
   }
 );
 
-// #943: a trusted click on a visible, named `<a target="_blank">` arms a
+// #943: a trusted click on a visible, named link arms a
 // one-shot window.open() allowance for that link's own destination, so a page
 // that cancels the click and opens the link itself (YouTube's embedded "Watch
-// on YouTube") is not blocked. Like the #864 listener this is on `document` in
+// on YouTube", or Canva's plain links) is not blocked. A link need not declare
+// a new tab: its own click would load the same page here. Like the #864 listener this is on `document` in
 // the capture phase, after every window-capture listener: a click the isolated
 // world stops (its new-tab prompt calls stopImmediatePropagation) never arms
 // it. It covers child frames too, because the allowance is bound to the
@@ -1719,7 +1719,8 @@ onPage(
     anchorOpenIntentEvent = null;
     if (!isSmart() || event.button !== 0) return;
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const anchor = findDeclaredNewTabAnchor(event);
+    // The nearest link owns the click.
+    const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement) as HTMLAnchorElement | undefined;
     if (!anchor || !isSafePopupIntentSource(anchor)) return;
     let href: string;
     try {
@@ -1731,20 +1732,6 @@ onPage(
     anchorOpenIntentEvent = anchorOpenIntent ? event : null;
   }
 );
-
-function findDeclaredNewTabAnchor(event: MouseEvent): HTMLAnchorElement | null {
-  for (const node of event.composedPath()) {
-    if (!(node instanceof HTMLAnchorElement)) continue;
-    // The nearest link owns the click; only a declared new-tab link qualifies.
-    // Read through the captured getter: an own-property spoof cannot fake it.
-    try {
-      return natives.lower(natives.trim(nativeApply(nativeAnchorTarget, node, []))) === "_blank" ? node : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
 
 /**
  * Hand the isolated world its end of a private channel (#186). Both worlds run

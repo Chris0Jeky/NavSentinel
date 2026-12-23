@@ -33,7 +33,8 @@
       a.className = "open";
       a.id = `link-${mode}`;
       a.href = `${other}/anchor-open-landing.html?case=${mode}&where=${where}`;
-      a.target = "_blank";
+      // ?plain=1: ordinary links, as on canva.com, which the page opens in a new tab itself.
+      if (params.get("plain") !== "1") a.target = "_blank";
       a.rel = "noopener";
       a.textContent = `Open ${mode}`;
       if (mode === "getter-spoof") {

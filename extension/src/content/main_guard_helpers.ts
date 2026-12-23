@@ -376,7 +376,7 @@ export function consumeRedirect(
 }
 
 /**
- * #943: a declared new-tab link whose click the page cancels and replaces with
+ * #943: a link whose click the page cancels and replaces with
  * its own `window.open()`. YouTube's embedded player does this for "Watch on
  * YouTube", and so do many share and "open in new tab" widgets. The native
  * click would have opened the link's own href in a new tab; the page's

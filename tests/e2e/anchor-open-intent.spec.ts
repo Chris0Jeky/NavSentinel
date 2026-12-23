@@ -52,9 +52,9 @@ async function withExtension(run: (context: BrowserContext, baseUrl: string) => 
   }
 }
 
-async function openFixture(context: BrowserContext, baseUrl: string): Promise<Page> {
+async function openFixture(context: BrowserContext, baseUrl: string, query = ""): Promise<Page> {
   const page = await context.newPage();
-  await page.goto(`${baseUrl}/${FIXTURE}`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+  await page.goto(`${baseUrl}/${FIXTURE}${query}`, { waitUntil: "domcontentloaded", timeout: 20_000 });
   await waitForNavSentinelBridge(page);
   return page;
 }
@@ -177,6 +177,27 @@ test("a page-opened declared new-tab link opens its own destination once; other 
         const urls = await tabsOpenedDuring(context, () => clickLink(page, page, mode));
         expect(urls, `only the link's own native tab: ${JSON.stringify(urls)}`).toHaveLength(1);
         expect(urls[0]).toContain(`anchor-open-landing.html?case=${mode}&where=top`);
+        await page.close();
+      });
+    }
+
+    await test.step("a plain link: the page may open its own destination in a new tab, and nothing else", async () => {
+      const page = await openFixture(context, baseUrl, "?plain=1");
+      const before = page.url();
+      await expectOpened(context, () => clickLink(page, page, "same"), /anchor-open-landing\.html\?case=same&where=top$/);
+      await expectNotOpened(context, () => clickLink(page, page, "other-path"));
+      expect(await handlerRan(page)).toBe("other-path:true");
+      // The page never cancelled this one: the new tab takes the place of the link's own move.
+      expect(await tabsOpenedDuring(context, () => clickLink(page, page, "no-prevent-double"))).toHaveLength(1);
+      expect(page.url(), "one move per click").toBe(before);
+      await page.close();
+    });
+
+    for (const mode of ["async-no-prevent", "passive-no-prevent", "redispatch"]) {
+      await test.step(`a plain link: ${mode} follows the link and adds no tab`, async () => {
+        const page = await openFixture(context, baseUrl, "?plain=1");
+        expect(await tabsOpenedDuring(context, () => clickLink(page, page, mode))).toEqual([]);
+        expect(page.url()).toContain(`anchor-open-landing.html?case=${mode}`);
         await page.close();
       });
     }
