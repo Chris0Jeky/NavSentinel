@@ -784,13 +784,16 @@ test.describe("Redirect Chains", () => {
       await expect(arriveThroughRedirects).toPass({ timeout: 45_000 });
       await page.locator("#honest").click();
       await page.waitForURL(away, { timeout: 10_000, waitUntil: "commit" });
-      // The allowed click is recorded, but not as a warning: four of those would block the link again.
+      // The allowed click must stay out of the site's record: a few high scores there would
+      // block the same link again. Arriving once more gives a late write time to land.
+      await expect(arriveThroughRedirects).toPass({ timeout: 30_000 });
       const sw = await getServiceWorker(context);
-      await expect.poll(() => sw.evaluate(async () => {
-        const stored = (await chrome.storage.local.get("sentinelsuite:domain_profiles_v1"))["sentinelsuite:domain_profiles_v1"];
-        const text = JSON.stringify(stored ?? null);
-        return { recorded: /"maxNRS":(7\d|8\d|9\d|1\d\d)/.test(text), triggers: [...text.matchAll(/"triggerCount":(\d+)/g)].map((m) => Number(m[1])) };
-      }), { timeout: 10_000 }).toEqual({ recorded: true, triggers: [0] });
+      const record = await sw.evaluate(async () =>
+        JSON.stringify((await chrome.storage.local.get("sentinelsuite:domain_profiles_v1"))["sentinelsuite:domain_profiles_v1"] ?? null));
+      expect(record, "the page's own probe clicks are recorded").toContain('"maxNRS"');
+      const numbers = (key: string): number[] => [...record.matchAll(new RegExp(`"${key}":([\\d.]+)`, "g"))].map((match) => Number(match[1]));
+      expect(Math.max(...numbers("triggerCount"))).toBe(0);
+      expect(Math.max(...numbers("maxNRS"))).toBeLessThan(70);
 
       const blocks = async (): Promise<number> => (await extractEventLog(context!)).filter((entry) =>
         entry.kind === "nav_click_block" && entry.reasons?.includes("nrs_redirect_via_known_redirector")).length;

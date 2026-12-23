@@ -2114,7 +2114,6 @@ addPersistentListener(
       isTrusted: e.isTrusted,
       isSameTabAnchor,
       anchor,
-      anchorNameLength: anchor ? elementNameLength(anchor) : 0,
       target: e.target,
       at: isKeyboardActivation ? null : { x: e.clientX, y: e.clientY },
       cdsReasons,
@@ -2349,13 +2348,13 @@ addPersistentListener(
     // Filter out the repeat-offender factor to prevent feedback loop:
     // recording it would bake +10 into totalNRS, inflating avgNRS and
     // making the domain a permanent repeat offender.
-    if (mode !== "off") {
+    // A link let through for its honest look is left out: its score would make the site a
+    // repeat offender, and the same link would be blocked after a few visits.
+    if (mode !== "off" && !honestLink) {
       const site = siteKeyFromLocation();
       const baseReasons = reasonCodes.filter(r => r !== "nrs_domain_repeat_offender");
       const baseNrs = Math.max(0, cachedDomainRepeatOffender ? nrs - 10 : nrs);
-      // A link let through for its honest look must not make the site a repeat offender,
-      // or the same link would be blocked after a few visits.
-      void recordNavigation(site, baseNrs, baseReasons, honestLink ? Infinity : blockThreshold)
+      void recordNavigation(site, baseNrs, baseReasons, blockThreshold)
         .then((risk) => { cachedDomainRepeatOffender = risk.isRepeatOffender; })
         .catch((err) => { console.warn("[NavSentinel] domain profile write failed:", err); });
     }

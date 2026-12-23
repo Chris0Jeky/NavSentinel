@@ -19,7 +19,6 @@ export function isHonestLinkClick(click: {
   isTrusted: boolean;
   isSameTabAnchor: boolean;
   anchor: Element | null;
-  anchorNameLength: number;
   target: EventTarget | null;
   /** Where the pointer was, or null for a key press. */
   at: { x: number; y: number } | null;
@@ -34,7 +33,7 @@ export function isHonestLinkClick(click: {
 
   // The person must have had something to see: text, or the picture they clicked.
   const picture = PICTURE_TAGS.has(target.tagName.toUpperCase()) || target.closest("svg") !== null;
-  if (click.anchorNameLength === 0 && !picture) return false;
+  if (!anchor.textContent?.trim() && !picture) return false;
 
   // Outside its own box the click hit a pseudo-element or an overflowing cover.
   const box = target.getBoundingClientRect();

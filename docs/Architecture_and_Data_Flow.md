@@ -566,7 +566,7 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
   how the person reached the page, not what the link does. The link must show text or a picture
   and cover at most a tenth of the window, and the click must show no sign of deception. Any
   other warning factor brings the block back, and so does Strict. A click let through this way
-  does not count towards "repeat offender".
+  is left out of the site's repeat-offender record.
 
 ## DOM mutation monitoring
 

@@ -21,7 +21,7 @@ beforeEach(() => {
   box(anchor, 10, 10, 100, 40);
   box(logo, 10, 10, 100, 40);
   honest = {
-    mode: "smart", isTopFrame: true, isTrusted: true, isSameTabAnchor: true, anchor, anchorNameLength: 0, target: logo,
+    mode: "smart", isTopFrame: true, isTrusted: true, isSameTabAnchor: true, anchor, target: logo,
     at: { x: 50, y: 30 }, cdsReasons: [], nrsFactors: ["nrs_cross_site", "nrs_redirect_chain_depth", "nrs_redirect_via_known_redirector"],
   };
 });
@@ -29,8 +29,9 @@ beforeEach(() => {
 describe("an honest link on a page reached through redirects", () => {
   it("is a picture link, a text link, or a link opened with a key", () => {
     expect(isHonestLinkClick(honest)).toBe(true);
-    expect(isHonestLinkClick({ ...honest, target: anchor, anchorNameLength: 5 })).toBe(true);
-    expect(isHonestLinkClick({ ...honest, target: anchor, anchorNameLength: 5, at: null, cdsReasons: ["keyboard_activation"] })).toBe(true);
+    anchor.textContent = "Home";
+    expect(isHonestLinkClick({ ...honest, target: anchor })).toBe(true);
+    expect(isHonestLinkClick({ ...honest, target: anchor, at: null, cdsReasons: ["keyboard_activation"] })).toBe(true);
   });
 
   it.each<[string, Partial<Click>]>([
@@ -49,13 +50,15 @@ describe("an honest link on a page reached through redirects", () => {
     anchor.append(empty);
     box(empty, 10, 10, 100, 40);
     expect(isHonestLinkClick({ ...honest, target: empty })).toBe(false);
+    anchor.setAttribute("aria-label", "Home");
+    expect(isHonestLinkClick({ ...honest, target: empty }), "a label nobody sees").toBe(false);
   });
 
   it("is not a link that covers the page, itself or through something inside it", () => {
     box(logo, 0, 0, 1000, 1000);
-    expect(isHonestLinkClick({ ...honest, anchorNameLength: 5 })).toBe(false);
+    expect(isHonestLinkClick(honest)).toBe(false);
     box(logo, 10, 10, 100, 40);
     box(anchor, 0, 0, 1000, 1000);
-    expect(isHonestLinkClick({ ...honest, anchorNameLength: 5 })).toBe(false);
+    expect(isHonestLinkClick(honest)).toBe(false);
   });
 });
