@@ -209,6 +209,7 @@ let mainGuard: "unknown" | "yes" | "no" = "unknown";
 let lastNav: { kind: string; url: string; status: "allowed" | "blocked"; target?: string } | null = null;
 let lastDebug: Omit<DebugInfo, "mainGuard" | "lastNav"> | null = null;
 let rollbackShownAt = 0;
+let undoStarted = false;
 let forwardCheckInFlight = false;
 let forwardCheckTimer = 0;
 let previousMode = "";
@@ -1352,7 +1353,9 @@ function currentCommittedHref(): string {
 function handleRollback(url: string, prevUrl?: string): void {
   if (settings.defaultMode === "off") return;
   if (!isTopFrame()) return;
-  if (!url) return;
+  // The push and the poll both ask for the same undo. Leaving twice aborts the first return
+  // when it has just committed, and the worker then drops the offer to continue.
+  if (!url || undoStarted) return;
   // Staleness guard (#774): a rollback queued for a previous page must not
   // execute after the tab moved on (stale in-flight delivery double-navigates
   // and strands the tab with its forward offer lost). Fragment-stripped, so a
@@ -1372,6 +1375,7 @@ function handleRollback(url: string, prevUrl?: string): void {
   const target = prevUrl && prevUrl !== url ? prevUrl : referrerTarget;
   if (target && /^https?:\/\//i.test(target)) {
     try {
+      undoStarted = true;
       chrome.runtime.sendMessage({ type: "ns-begin-rollback", returnUrl: target });
       chrome.runtime.sendMessage({ type: "ns-store-forward", url, returnUrl: target });
       notifyNavAllow();
