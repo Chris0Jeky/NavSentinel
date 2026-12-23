@@ -83,6 +83,17 @@
           document.body.append(label);
           label.click();
         },
+        "button-own-target": () => {
+          const button = blankButton();
+          button.removeAttribute("formtarget");
+          button.addEventListener("click", () => { button.form.target = "_blank"; });
+          button.click();
+        },
+        "button-component": () => {
+          player.innerHTML = '<form target="_blank"><input type="submit"></form>';
+          player.firstChild.action = ad;
+          player.querySelector("input").click();
+        },
         "fake-window-name": () => {
           Object.defineProperty(window, "name", { value: "ad" });
           const form = document.getElementById("hidden-form");
@@ -98,6 +109,21 @@
         "report-detached": () => { link(ad, "_blank").click(); },
         "report-form": () => { const form = document.getElementById("hidden-form"); form.action = ad; form.submit(); },
         "report-button": () => { blankButton().click(); },
+        // The button's own handler submits: one popup, judged once.
+        "report-button-handler": () => {
+          const button = blankButton();
+          button.type = "button";
+          button.addEventListener("click", () => { button.type = "submit"; button.form.requestSubmit(button); button.type = "button"; });
+          button.click();
+        },
+        // A label around a dropdown once sent the guard into an endless loop.
+        "report-label-select": () => {
+          const label = document.createElement("label");
+          label.append(document.createElement("select"));
+          document.body.append(label);
+          label.click();
+          window.open(own);
+        },
         "button-same-tab": () => {
           const button = blankButton(own);
           button.removeAttribute("formtarget");

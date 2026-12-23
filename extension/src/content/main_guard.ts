@@ -620,17 +620,16 @@ const nativeClickModifiers = [
   capturedGetter<unknown>(mousePrototype, "shiftKey", () => false),
   capturedGetter<unknown>(mousePrototype, "button", () => 0),
 ];
+const nativeEventTarget = capturedGetter<EventTarget | null>(eventPrototype, "target", () => null);
+const nativeStopImmediate = eventPrototype.stopImmediatePropagation;
+const nativeSubmitter = capturedGetter<HTMLElement | null>(SubmitEvent.prototype, "submitter", () => null);
+const nativeGetRootNode = nodePrototype.getRootNode;
 const nativeClick = HTMLElement.prototype.click;
 const nativeNodeType = capturedGetter<number>(nodePrototype, "nodeType", () => 0);
 const nativeParentNode = capturedGetter<Node | null>(nodePrototype, "parentNode", () => null);
 const nativeLocalName = capturedGetter<string>(Element.prototype, "localName", () => "");
 const nativeAssignedSlot = capturedGetter<Node | null>(Element.prototype, "assignedSlot", () => null);
 const nativeShadowHost = capturedGetter<Node | null>(ShadowRoot.prototype, "host", () => null);
-const nativeButtonType = capturedGetter<string>(HTMLButtonElement.prototype, "type", () => "");
-const nativeButtonForm = capturedGetter<HTMLFormElement | null>(HTMLButtonElement.prototype, "form", () => null);
-const nativeInputType = capturedGetter<string>(HTMLInputElement.prototype, "type", () => "");
-const nativeInputForm = capturedGetter<HTMLFormElement | null>(HTMLInputElement.prototype, "form", () => null);
-const nativeLabelControl = capturedGetter<Node | null>(HTMLLabelElement.prototype, "control", () => null);
 const nativeTextContent = capturedGetter<string | null>(nodePrototype, "textContent", () => "");
 const nativeFormRequestSubmit = formPrototype.requestSubmit as typeof formPrototype.requestSubmit | undefined;
 const NativeFormData = FormData;
@@ -1313,7 +1312,7 @@ function dispatchFormSubmit(
   form: HTMLFormElement,
   request: boolean,
   submitter?: HTMLElement | null,
-  click?: () => void,
+  proceed?: () => void,
 ): void {
   const kind = request ? "form_request_submit" : "form_submit";
   const actionUrl = resolveFormAction(form, submitter);
@@ -1321,15 +1320,21 @@ function dispatchFormSubmit(
   const method = submitAttribute(form, submitter, "method");
   const enctype = submitAttribute(form, submitter, "enctype");
   const invokeNative = (): void => {
-    // Preserve native receiver, argument count and exception behavior.
-    if (click) click();
-    else if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
-    else nativeApply(nativeFormSubmit, form, []);
+    // This submit is judged already, even inside a scripted click.
+    const outer = inScriptedClick;
+    inScriptedClick = false;
+    try {
+      // Preserve native receiver, argument count and exception behavior.
+      if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
+      else nativeApply(nativeFormSubmit, form, []);
+    } finally {
+      inScriptedClick = outer;
+    }
   };
   const allow = (notifyTab = true): void => {
     postAllowed(kind, actionUrl);
     if (notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
-    invokeNative();
+    (proceed ?? invokeNative)();
   };
   const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
   if (isOff() && !opensPopup) {
@@ -1397,15 +1402,13 @@ function patchOpen(): void {
   // nothing but a way for pages to recognise the extension.
 }
 
-/** The link or button a click on this node activates, also through slots, labels and open shadow roots. */
-function activatedBy(node: unknown): Element | null {
+/** The link a click on this node follows, also through slots and open shadow roots. */
+function linkAround(node: unknown): Element | null {
   for (let at = node; at;) {
     const type = nativeApply(nativeNodeType, at, []);
     if (type === 1) {
       const name = nativeApply(nativeLocalName, at, []);
-      if (name === "a" || name === "area" || name === "button" || name === "input") return at as Element;
-      const control = name === "label" && nativeApply(nativeLabelControl, at, []);
-      if (control) { at = control; continue; }
+      if (name === "a" || name === "area") return at as Element;
     }
     at = (type === 1 && nativeApply(nativeAssignedSlot, at, [])) || nativeApply(nativeParentNode, at, []) ||
       (type === 11 && nativeApply(nativeShadowHost, at, []));
@@ -1422,10 +1425,8 @@ function activatedBy(node: unknown): Element | null {
 function holdScriptedLink(node: EventTarget, event?: Event): boolean {
   if (popupGuardOff()) return false;
   try {
-    const link = activatedBy(node);
+    const link = linkAround(node);
     if (!link) return false;
-    const name = nativeApply(nativeLocalName, link, []);
-    if (name === "button" || name === "input") return false;
     const read = (name: string) => readCapturedAttribute(link, name, nativeGetAttribute);
     const url = resolveAgainstBase(read("href") ?? read("xlink:href") ?? "");
     if (url === null || !natives.test(/^(?:https?|blob):/, url)) return false;
@@ -1466,33 +1467,41 @@ function holdScriptedLink(node: EventTarget, event?: Event): boolean {
   }
 }
 
-/**
- * Judge a scripted click on a button whose form opens a window like requestSubmit().
- * Returns false when it is no such button; otherwise it made the click, or holds it.
- */
-function judgeScriptedSubmit(node: EventTarget, click: () => void): boolean {
-  if (popupGuardOff()) return false;
-  let form: HTMLFormElement | null;
-  let button: Element | null;
+let inScriptedClick = false;
+
+/** Judge a form that a scripted click submits into a new window like requestSubmit(). */
+function judgeScriptedSubmit(event: Event): void {
+  if (!inScriptedClick || !event.isTrusted || popupGuardOff() || nativeApply(nativeDefaultPrevented, event, [])) return;
+  const form = nativeApply(nativeEventTarget, event, []) as HTMLFormElement;
+  const submitter = nativeApply(nativeSubmitter, event, []);
+  if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) return;
+  let allowed = false;
+  dispatchFormSubmit(form, true, submitter, () => { allowed = true; });
+  if (allowed) return;
+  nativeApply(nativePreventDefault, event, []);
+  nativeApply(nativeStopImmediate, event, []);
+}
+
+/** The browser fires the submit event before the click returns, so this flag covers it. */
+function runScriptedClick<T>(node: EventTarget, run: () => T): T {
+  const outer = inScriptedClick;
+  inScriptedClick = true;
   try {
-    button = activatedBy(node);
-    if (!button) return false;
-    const input = nativeApply(nativeLocalName, button, []) === "input";
-    const type = nativeApply(input ? nativeInputType : nativeButtonType, button, []);
-    if (type !== "submit" && type !== "image") return false;
-    form = nativeApply(input ? nativeInputForm : nativeButtonForm, button, []);
-    if (!form || !formOpensWindow(form, effectiveFormTarget(form, button as HTMLElement))) return false;
-  } catch {
-    return false;
+    try {
+      // A submit event stays inside its shadow root; the window never sees it.
+      const root = nativeApply(nativeGetRootNode, node as Node, []);
+      if (nativeApply(nativeNodeType, root, []) === 11) natives.on(root as Document, "submit", judgeScriptedSubmit, true);
+    } catch { /* The window, not a node. */ }
+    return run();
+  } finally {
+    inScriptedClick = outer;
   }
-  dispatchFormSubmit(form, true, button as HTMLElement, click);
-  return true;
 }
 
 function patchScriptedClicks(): void {
+  onPage(window, "submit", judgeScriptedSubmit);
   softPatchProto(HTMLElement.prototype, "click", function (this: HTMLElement): void {
-    const click = () => nativeApply(nativeClick, this, []);
-    if (!holdScriptedLink(this) && !judgeScriptedSubmit(this, click)) click();
+    if (!holdScriptedLink(this)) runScriptedClick(this, () => nativeApply(nativeClick, this, []));
   });
   softPatchProto(EventTarget.prototype, "dispatchEvent", function (this: EventTarget, event: Event): boolean {
     let isClick = false;
@@ -1505,9 +1514,8 @@ function patchScriptedClicks(): void {
     if (isClick && holdScriptedLink(this, event)) return true;
     // eslint-disable-next-line prefer-rest-params -- Forward the supplied argument count untouched.
     const args = arguments as unknown as [Event];
-    let result = true;
-    if (isClick && judgeScriptedSubmit(this, () => { result = nativeApply(nativeDispatchEvent, this, args); })) return result;
-    return nativeApply(nativeDispatchEvent, this, args);
+    const run = () => nativeApply(nativeDispatchEvent, this, args);
+    return isClick ? runScriptedClick(this, run) : run();
   });
 }
 

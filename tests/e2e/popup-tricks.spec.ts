@@ -23,7 +23,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getGymBaseUrl, waitForNavSentinelBridge } from "./extension_test_utils";
+import { clickToastButton, getGymBaseUrl, waitForNavSentinelBridge } from "./extension_test_utils";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extensionPath = process.env.EXTENSION_PATH
@@ -83,6 +83,8 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["button-click", "#text", 0],
       ["button-dispatch", "#text", 0],
       ["button-label", "#text", 0],
+      ["button-own-target", "#text", 0],
+      ["button-component", "#text", 0],
       ["fake-window-name", "#text", 0],
       ["play-other-site", "#play", 0],
       ["component-play", "#component-play", 0],
@@ -92,6 +94,8 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["report-attached", "#report", 1],
       ["report-form", "#report", 1],
       ["report-button", "#report", 1],
+      ["report-button-handler", "#report", 1],
+      ["report-label-select", "#report", 1],
     ];
     for (const [mode, selector, popups] of cases) {
       await test.step(`${mode}: ${popups ? "opens" : "held"}`, async () => {
@@ -114,6 +118,23 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
         await page.close();
       });
     }
+
+    await test.step("a held button click opens its tab once after approval", async () => {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=button-dispatch`);
+      await waitForNavSentinelBridge(page);
+      expect(await popupsAfter(context, page, () => page.click("#text")), "held").toBe(0);
+      expect(await popupsAfter(context, page, () => clickToastButton(page, "Allow once")), "approved").toBe(1);
+      expect(await page.evaluate(() => {
+        const button = document.createElement("button");
+        document.body.append(button);
+        const send = () => button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        const before = send();
+        button.addEventListener("click", (event) => event.preventDefault());
+        return [before, send()];
+      }), "dispatchEvent still says whether a handler cancelled").toEqual([true, false]);
+      await page.close();
+    });
 
     await test.step("a popup tried before the mode is known is held", async () => {
       const page = await context.newPage();
