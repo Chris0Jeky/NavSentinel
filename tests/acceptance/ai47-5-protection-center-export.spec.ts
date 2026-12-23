@@ -176,7 +176,7 @@ test("AI-47.5: Protection Center (#640) and evidence export preview (#641) in br
       await session.gotoReady(page, session.url(`/level10-redirects-and-forms.html?lvl10=${markers.lvl10Query}`));
       const before = (await session.eventLog()).length;
       await trustedClick(page, "#delayed");
-      await expect.poll(async () => (await session.eventLog()).length, { timeout: 8000 }).toBeGreaterThan(before);
+      await expect.poll(async () => (await session.eventLog()).length, { timeout: 15_000 }).toBeGreaterThan(before);
       await page.waitForTimeout(800);
       const toast = await toastState(page).catch(() => ({ text: null, buttons: [] as string[] }));
       session.note(`level10 after delayed redirect: url path ${new URL(page.url()).pathname}; toast ${toast.text} | ${toast.buttons.join(", ")}`);

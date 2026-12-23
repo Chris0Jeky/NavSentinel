@@ -85,7 +85,7 @@ It captures blocked or replayable navigation attempts, clipboard write metadata,
   approved prompt replays only while action, target, method and encoding are
   unchanged.
 - **A redirect allowance.** The isolated world grants it after it allows a
-  trusted click (`ns-allow`, 1.5 s, two submissions per click; a child frame may
+  trusted click (`ns-allow`, 5 s or 1.5 s in Strict, two submissions per click; a child frame may
   only spend it on the action its clicked submit control declares). That grant
   crosses the MessagePort a task late, so in the top frame the MAIN world also
   arms the same allowance for the click's own task (#864). It does so from a `document`
@@ -99,7 +99,7 @@ It captures blocked or replayable navigation attempts, clipboard write metadata,
 
   The in-task arm is unrestricted, like the top-frame grant, and shares the
   grant's per-click budget. It is cleared by the next timer tick (`setTimeout(0)`). A delayed
-  timer can keep it alive longer, but never past the 1.5 s grant lifetime. The
+  timer can keep it alive longer, but never past 1.5 s. The
   grant carries the click's `event.timeStamp` so the MAIN world can recognise
   its own follow-up. `change` and `submit` events arm nothing because page
   script can make them trusted. A keyboard-only selection that auto-submits
@@ -175,7 +175,7 @@ using a plain `location.assign(...)`.
    contains `client_redirect` or `server_redirect`, or `transitionType` is `link`.
    A `form_submit` counts only when the last form submitted in the tab, within the
    last minute, was submitted by a sub-frame without a person's Enter or approval,
-   or an allowed click in that same sub-frame less than 5 s before the submit
+   or an allowed click in that same sub-frame less than 5 s (1.5 s in Strict) before the submit
    (#898; owner decision 2026-12-23). Each frame reports its submits with `ns-submit`, and the worker uses the
    frame id Chrome supplies. A page that posts its own form, as sign-in and payment
    pages do, keeps its place until that navigation commits or fails, or for 5 s if
@@ -189,8 +189,8 @@ using a plain `location.assign(...)`.
    within the last `TYPED_ORIGIN_TTL_MS` (5 s) that is also still inside its
    `TYPED_ORIGIN_MAX_MS` (15 s) deadline.
 5. **No allowance covers the commit** — the tab's `ns-allow-nav` window has
-   expired, `onBeforeNavigate` did not record this exact URL as started under an
-   allowance, no matching `ns-allow-target-nav` target allowance applies, and the
+   expired, `onBeforeNavigate` did not record this move as started under an
+   allowance (the same URL, or any URL the server redirected it to), no matching `ns-allow-target-nav` target allowance applies, and the
    navigation allowlist does not hold this pair of hosts in either direction. The
    journey's starting page counts as the source. "Proceed" on an undone move adds
    the pair, so a slow shop-to-payment hop and its return are interrupted once.
@@ -206,13 +206,18 @@ running on the destination page (otherwise the entry stays queued in
 `pendingRollbackByTab` and is retried on the next `onUpdated` / `ns-ready`), and
 `defaultMode` must not be `off`.
 
+An allowed click gives the tab 5 s, and 1.5 s in Strict (owner decision 2026-12-23), so
+slow sites are not interrupted. A page that moves the tab within those 5 s is not undone.
+A click Heedline blocks ends the time an earlier click gave. "Proceed" and the return
+after an undo still give 1.5 s.
+
 The accurate summary is therefore: **a top-frame script redirect is rolled back
 after it commits when it crosses to a different registrable domain, no allowance
 covers it and none of the suppression windows above is open.** A redirect that
 stays on the same registrable domain is never rolled back.
 
 The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
-1.5 s gesture allowance expires, and at 2 s the page moves the tab from
+5 s click allowance expires, and at 6 s the page moves the tab from
 `127.0.0.1` to `localhost` (or the reverse), which is rolled back.
 
 ##### The same-registrable-domain exclusion is deliberate

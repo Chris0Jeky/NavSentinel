@@ -1387,7 +1387,9 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
 
   const allowUntil = allowUntilByTab.get(details.tabId) ?? 0;
   const startedUrl = allowStartedByTab.get(details.tabId);
-  const startedAllowed = swState.isRemembered(startedUrl, details.url);
+  // A move that began in time may end elsewhere: a slow server can answer with a redirect.
+  const startedAllowed = swState.isRemembered(startedUrl, details.url) ||
+    (startedUrl !== undefined && qualifiers.includes("server_redirect"));
   const from = journey ?? prevUrl;
   const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed ||
     (from !== undefined && isApprovedPair(from, details.url));

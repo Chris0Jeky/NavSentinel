@@ -264,6 +264,26 @@ describe("service worker rollback gating", () => {
     expect(mock.sentMessages).toEqual([]);
   });
 
+  it.each([
+    ["leaves a move that began in time and that a slow server redirects", 200, ["server_redirect"], false],
+    ["undoes a move that began too late, server redirect or not", 6_000, ["server_redirect"], true],
+    ["undoes a commit to another address without a server redirect", 200, [], true],
+  ])("%s", async (_name, begins, transitionQualifiers, undone) => {
+    const mock = createChromeMock();
+    vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+    await import("../extension/src/sw/sw");
+    const start = Date.now();
+    const tab = { id: 7, url: "https://shop.test/" };
+    mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 1500 }, { tab });
+    mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 5_000 }, { tab });
+    vi.setSystemTime(start + begins);
+    mock.emitBeforeNavigate({ tabId: 7, frameId: 0, url: "https://shop.test/pay" });
+    vi.setSystemTime(start + begins + 9_000);
+    mock.emitCommitted({ tabId: 7, frameId: 0, url: "https://bank.test/", transitionType: "link", transitionQualifiers });
+    expect(mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 7 } }))
+      .toMatchObject({ shouldRollback: undone });
+  });
+
   it("keeps rolling back a delayed same-tab navigation that starts after the gesture window", async () => {
     const mock = createChromeMock();
     vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
