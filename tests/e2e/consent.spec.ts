@@ -3,13 +3,16 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { chromium, expect, test, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
+import { CONSENT_KEY } from "../../extension/src/shared/consent";
 import { KEEP_CONSENT_UNANSWERED } from "../../scripts/accept-consent.mjs";
 import { getExtensionId, getServiceWorker, waitForNavSentinelBridge } from "./extension_test_utils";
 
 /** #455: a real browser, the real button, and a page that looks for any trace of Heedline. */
 const extensionPath = process.env.EXTENSION_PATH ?? path.resolve(process.cwd(), "extension", "dist");
 test.skip(!fs.existsSync(path.join(extensionPath, "manifest.json")), "Built extension missing");
+// On a busy PC installed Chrome took 10 to 30 s only to exit, and the usual 30 s covers the test and its cleanup.
+test.describe.configure({ timeout: 120_000 });
 
 // Runs first in the page. A patched window.open is Heedline's earliest visible trace.
 const PAGE = `<!doctype html><script>
@@ -22,10 +25,24 @@ let url: string;
 let context: BrowserContext;
 let profile: string;
 
-const launch = (...extra: string[]) => chromium.launchPersistentContext(profile, {
-  headless: false,
-  args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`, ...extra],
-});
+// What a failure leaves behind: the last step reached and what the browser said, by time since the test began.
+let log: string[] = [];
+let startedAt = 0;
+const note = (line: string) => { log.push(`${Date.now() - startedAt} ms ${line}`); };
+
+const launch = async (...extra: string[]) => {
+  note("launching the browser");
+  const launched = await chromium.launchPersistentContext(profile, {
+    headless: false,
+    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`, ...extra],
+  });
+  note("browser launched");
+  launched.on("close", () => note("browser closed"));
+  launched.on("serviceworker", (worker) => note(`worker started: ${worker.url()}`));
+  launched.on("console", (message) => note(`console ${message.type()}: ${message.text()}`));
+  launched.on("weberror", (error) => note(`page error: ${error.error().message}`));
+  return launched;
+};
 const marks = (page: Page) => page.evaluate(() => ({
   early: (window as unknown as { earlyPatched: boolean }).earlyPatched,
   attributes: document.documentElement.getAttributeNames().filter((name) => name.startsWith("data-navsentinel")),
@@ -36,17 +53,63 @@ const stored = async () => (await getServiceWorker(context)).evaluate(async () =
   badge: await chrome.action.getBadgeText({}),
 }));
 
+/** Never throws and never waits long: the test's own error is the one that has to surface. */
+const attempt = async <T>(read: () => Promise<T>): Promise<T | string> => {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<string>((resolve) => { timer = setTimeout(() => resolve("no answer in 3 s"), 3000); });
+  try {
+    return await Promise.race([read(), limit]);
+  } catch (error) {
+    return `failed: ${String(error)}`;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/** Kept outside test-results, which Playwright empties when the next run starts. */
+async function saveEvidence(testInfo: TestInfo): Promise<void> {
+  const folder = path.resolve("artifacts", "consent-failures", `${new Date().toISOString().replace(/[:.]/g, "-")}-${testInfo.workerIndex}`);
+  fs.mkdirSync(folder, { recursive: true });
+  const save = (rest: object) => fs.writeFileSync(path.join(folder, "evidence.json"), JSON.stringify({
+    test: testInfo.title, status: testInfo.status, errors: testInfo.errors.map((error) => error.stack ?? error.message), log, ...rest,
+  }, null, 2));
+  save({}); // first, so a browser that hangs below cannot cost the error itself
+  const worker = await attempt(async () => (await getServiceWorker(context)).evaluate(async (key) => ({
+    browser: navigator.userAgent,
+    scripts: await chrome.scripting.getRegisteredContentScripts(),
+    badge: await chrome.action.getBadgeText({}),
+    consent: (await chrome.storage.local.get(key))[key] ?? null,
+    localKeys: Object.keys(await chrome.storage.local.get()),
+    sessionKeys: Object.keys(await chrome.storage.session.get()),
+  }), CONSENT_KEY));
+  const pages = await Promise.all((context?.pages() ?? []).map(async (page, index) => ({
+    url: page.url(),
+    marks: await attempt(() => marks(page)),
+    readyState: await attempt(() => page.evaluate(() => document.readyState)),
+    screenshot: await attempt(async () => { await page.screenshot({ path: path.join(folder, `page-${index}.png`), timeout: 3000 }); return `page-${index}.png`; }),
+  })));
+  save({ worker, pages });
+  for (const name of fs.readdirSync(folder)) await testInfo.attach(name, { path: path.join(folder, name) }); // for CI's report
+  console.log(`Consent evidence saved in ${folder}`);
+}
+
 test.beforeEach(async () => {
+  log = [];
+  startedAt = Date.now();
   server = http.createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end(PAGE); });
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/visited-page`;
   profile = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-consent-"));
   context = await launch(KEEP_CONSENT_UNANSWERED);
 });
-test.afterEach(async () => {
-  await context.close();
-  await new Promise((resolve) => server.close(resolve));
-  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+test.afterEach(async ({}, testInfo) => {
+  try {
+    if (testInfo.status !== testInfo.expectedStatus) await saveEvidence(testInfo).catch((error) => console.log("Consent evidence incomplete:", error));
+    await context?.close();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
 });
 
 test("@smoke nothing runs before the yes, everything does after it, and a no takes it off again", async () => {
@@ -136,11 +199,13 @@ test("@regression the popup asks while protection is off, and a yes there surviv
   await popup.waitForURL(/popup\.html/);
   await expect(popup.locator("#protectionStatus")).toBeVisible();
 
+  note("step: answered yes");
   // An installed extension keeps these across a browser restart.
   const persists = await (await getServiceWorker(context)).evaluate(async () =>
     (await chrome.scripting.getRegisteredContentScripts()).map((script) => script.persistAcrossSessions));
   expect(persists).toEqual([true, true, true]);
 
+  note("step: scripts registered; restarting");
   await context.close();
   context = await launch(KEEP_CONSENT_UNANSWERED);
   // This launch installs the build again, as an update does, and that drops the scripts.
@@ -148,9 +213,11 @@ test("@regression the popup asks while protection is off, and a yes there surviv
   // loads before then stays uncovered until it is reloaded (PRIVACY.md).
   await expect.poll(async () => (await getServiceWorker(context)).evaluate(async () =>
     (await chrome.scripting.getRegisteredContentScripts()).length)).toBe(3);
+  note("step: scripts restored");
   expect((await stored()).badge).toBe("");
   const page = await context.newPage();
   await page.goto(url);
   expect((await marks(page)).early).toBe(true);
+  note("step: page covered; waiting for the bridge");
   await waitForNavSentinelBridge(page);
 });
