@@ -528,7 +528,9 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
 
 ### Risky credential submit
 
-1. `credential_guard.ts` intercepts the form submit before it completes.
+1. `credential_guard.ts` intercepts the form submit before it completes. Its module loads a moment after the page
+   starts, so its `document_start` loader holds a password form sent before then and sends it again once the module
+   listens (`CREDENTIAL_SUBMIT_HOLD` in `scripts/content-loader-contract.mjs`). If the module cannot load, the form goes out.
 2. `domain.ts` computes score and reason codes.
 3. `credential_modal.ts` displays a blocking modal with the page domain, destination domain, score, and reasons.
 4. The user can cancel, proceed once, or trust a relevant domain.
