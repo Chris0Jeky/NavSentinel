@@ -92,6 +92,13 @@ const TYPED_ORIGIN_TTL_MS = 5_000;
 const TYPED_ORIGIN_MAX_MS = 15_000;
 /** Script moves closer together than this are one journey, judged from where it began. */
 const MOVE_JOURNEY_MS = 10_000;
+// #898: a form inside a frame can take the whole tab after the page guard judged it.
+// Which frame submitted last tells that apart from a page posting its own form, as
+// sign-in and payment pages do. A frame's submit that the person made (Enter, or an
+// approved prompt) counts as the page's own.
+const FRAME_SUBMIT_MS = 60_000;
+const TOP_SUBMIT_MS = 5_000;
+const lastSubmitByTab = swState.lastSubmitByTab;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
 const TABNAB_MAX_AGE_MS = 30 * 60_000;
@@ -843,6 +850,20 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
     });
   }
 
+  if (message.type === "ns-submit") {
+    return runWhenHydrated(() => {
+      const tabId = sender.tab?.id;
+      if (typeof tabId !== "number") return;
+      const child = !!sender.frameId && message.own !== true;
+      const last = lastSubmitByTab.get(tabId);
+      const ts = Date.now();
+      // The page's own submit may still be waiting for its server when a frame submits too.
+      if (child && last && !last.child && ts - last.ts < TOP_SUBMIT_MS) return;
+      lastSubmitByTab.set(tabId, { child, ts });
+      swState.persistMap(lastSubmitByTab, "lastSubmit");
+    }, false);
+  }
+
   if (message.type === "ns-nav-gesture") {
     return runWhenHydrated(() => {
       const tabId = sender.tab?.id;
@@ -1177,6 +1198,9 @@ function onBeforeNavigateHandler(details: chrome.webNavigation.WebNavigationPare
   const preserveForwardOffer =
     !!forward && !!rollbackReturn && swState.isRemembered(rollbackReturn.url, details.url);
   clearPendingTabState(details.tabId, { preserveForwardOffer });
+  // The page's own submit now waits for its server: no frame may take its place (#898).
+  const submit = lastSubmitByTab.get(details.tabId);
+  if (submit && !submit.child && Date.now() - submit.ts < TOP_SUBMIT_MS) submit.ts = Number.MAX_VALUE;
   if (!preserveForwardOffer) {
     rollbackReturnByTab.delete(details.tabId);
     // Clear any active rollback-suppress window on a genuine new navigation. The
@@ -1253,7 +1277,10 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     details.transitionType === "typed" ||
     details.transitionType === "auto_bookmark" ||
     qualifiers.includes("from_address_bar");
-  const isLinkish = details.transitionType === "link";
+  const submit = lastSubmitByTab.get(details.tabId);
+  lastSubmitByTab.delete(details.tabId);
+  const isLinkish = details.transitionType === "link" ||
+    (details.transitionType === "form_submit" && !!submit?.child && now - submit.ts < FRAME_SUBMIT_MS);
   noteDeviceCode(details.tabId, details.url, prevUrl, isUserTyped || isHistoryTraversal);
 
   // These are explicit user-navigation boundaries. Clear the previous chain
@@ -1449,6 +1476,7 @@ function onErrorOccurredHandler(details: { tabId: number; frameId: number; url?:
   }
   allowStartedByTab.delete(details.tabId);
   typedOriginByTab.delete(details.tabId);
+  lastSubmitByTab.delete(details.tabId);
   swState.persistAll();
 }
 

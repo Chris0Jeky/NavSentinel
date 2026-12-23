@@ -132,7 +132,8 @@ for (const kind of ["about:blank", "srcdoc", "blob", "sandboxed-srcdoc", "same-o
       expect.soft(guardContext, "credential_guard module ran in the child extension world").toBeDefined();
       expect.soft(liveGuards, "one live credential guard world after child navigation").toHaveLength(1);
       expect.soft(guardContexts.get(guardContext!), "one module instance in the live child world").toBe(1);
-      expect.soft(submitListeners, "exactly one credential submit listener in the child").toBe(1);
+      // The credential guard's, and the one that tells the worker which frame submitted (#898).
+      expect.soft(submitListeners, "exactly one of each submit listener in the child").toBe(2);
       expect.soft(pageErrors, "no uncaught frame error").toBe(0);
       expect.soft(modalVisible, "cross-site credential prompt appeared inside the child").toBe(true);
       await expect(modal, "exactly one modal on submit").toHaveCount(1);
