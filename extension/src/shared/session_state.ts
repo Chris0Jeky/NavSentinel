@@ -354,11 +354,9 @@ export class SessionStateManager {
     this._restoreMap(this.allowTargetByTab, data[KEYS.allowTarget], isValidAllowTarget);
     this._restoreMap(this.suppressUntilByTab, data[KEYS.suppressUntil], isFiniteNumber);
     this._restoreMap(this.typedOriginByTab, data[KEYS.typedOrigin], isValidTypedOrigin);
-    this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], (v): v is { url: string; ts: number } => {
-      const start = v as { url?: unknown; ts?: unknown } | null;
-      return typeof start?.url === "string" && isFiniteNumber(start.ts);
-    });
-    this._restoreMap(this.lastSubmitByTab, data[KEYS.lastSubmit], (v) => isFiniteNumber((v as { ts?: unknown } | null)?.ts));
+    // Same shape as a forward offer without its optional returnUrl.
+    this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], isValidPendingForward);
+    this._restoreMap(this.lastSubmitByTab, data[KEYS.lastSubmit], (v) => isRecord(v) && isFiniteNumber(v.ts));
     this._restoreSet(this.readyTabs, data[KEYS.readyTabs]);
     this._restoreMap(this.pendingRollbackByTab, data[KEYS.pendingRollback], isValidPendingRollback);
     this._restoreMap(this.pendingForwardByTab, data[KEYS.pendingForward], isValidPendingForward);
