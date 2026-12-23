@@ -179,7 +179,8 @@ using a plain `location.assign(...)`.
    (#898; owner decision 2026-12-23). Each frame reports its submits with `ns-submit`, and the worker uses the
    frame id Chrome supplies. A page that posts its own form, as sign-in and payment
    pages do, keeps its place until that navigation commits or fails, or for 5 s if
-   none starts, so a frame's submit meanwhile does not count. Chrome 159 commits a cross-site GET form as
+   none starts, so a frame's submit meanwhile does not count. A frame's own submit is not
+   held like that: a later submit from another frame replaces it. Chrome 159 commits a cross-site GET form as
    `link` and a POST form as `form_submit`. Anything else returns early.
    Chromium tags a script-driven `location` navigation `client_redirect`.
 3. **Not user address entry** — `transitionType` is neither `typed` nor

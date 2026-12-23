@@ -736,14 +736,12 @@ let frameClickAt = -Infinity;
 /** Tell the worker which frame submits, so a form that then takes the tab can be undone (#898). */
 function notifySubmit(own = false): void {
   const now = performance.now();
-  if (!own && now - submitNotifiedAt < 250) return;
-  submitNotifiedAt = now;
   const sinceClick = now - frameClickAt;
+  const byPerson = own || (sinceClick < FRAME_CLICK_MS && Math.max(1, sinceClick));
+  if (!byPerson && now - submitNotifiedAt < 250) return;
+  submitNotifiedAt = now;
   try {
-    chrome.runtime.sendMessage({
-      type: "ns-submit",
-      own: own || (sinceClick < FRAME_CLICK_MS && Math.max(1, sinceClick))
-    });
+    chrome.runtime.sendMessage({ type: "ns-submit", own: byPerson });
   } catch {
     // ignore
   }
@@ -2197,7 +2195,12 @@ addPersistentListener(
       sendIconUpdate("yellow");
     }
 
-    if (e.isTrusted && !topFrame) frameClickAt = decision === "allow" ? performance.now() : -Infinity;
+    // A click on Heedline's own sign-in prompt, Cancel included, gives the frame nothing.
+    if (e.isTrusted && !topFrame) {
+      frameClickAt = decision === "allow" && (e.target as Element).id !== "__sentinelsuite_cred_modal_host__"
+        ? performance.now()
+        : -Infinity;
+    }
     if (decision === "allow") {
       const silentNavEvent = e.isTrusted
         ? buildSilentNavEvent({

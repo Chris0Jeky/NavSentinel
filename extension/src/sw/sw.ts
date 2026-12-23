@@ -1221,10 +1221,8 @@ function onBeforeNavigateHandler(details: chrome.webNavigation.WebNavigationPare
   clearPendingTabState(details.tabId, { preserveForwardOffer });
   // The page's own submit now waits for its server: no frame may take its place (#898).
   const submit = lastSubmitByTab.get(details.tabId);
-  if (submit && submit.by <= 0 && Date.now() - submit.ts < TOP_SUBMIT_MS) {
-    submit.by = 0;
-    submit.ts = 9e15; // later than any clock
-  }
+  // What the person did in a frame is not held open like that: a click there gives 5 s.
+  if (submit?.by === 0 && Date.now() - submit.ts < TOP_SUBMIT_MS) submit.ts = 9e15; // later than any clock
   if (!preserveForwardOffer) {
     rollbackReturnByTab.delete(details.tabId);
     // Clear any active rollback-suppress window on a genuine new navigation. The
