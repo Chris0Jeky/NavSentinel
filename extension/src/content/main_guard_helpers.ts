@@ -379,8 +379,9 @@ export function consumeRedirect(
  * #943: a link whose click the page cancels and replaces with
  * its own `window.open()`. YouTube's embedded player does this for "Watch on
  * YouTube", and so do many share and "open in new tab" widgets. The native
- * click would have opened the link's own href in a new tab; the page's
- * `window.open()` of that same destination adds no authority, so a trusted
+ * click would have gone to the link's own href. A plain link would have gone
+ * there in this tab, so the page gains a tab in place of the move, never both
+ * (canva.com opens its links this way). So a trusted
  * click on such a link arms a one-shot allowance bound to the link's origin and
  * path. A different destination, a target that could navigate an existing
  * browsing context (`_top`, `_self`, `_parent`, or a name), or an open after

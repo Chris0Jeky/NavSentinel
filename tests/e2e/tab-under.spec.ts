@@ -122,6 +122,10 @@ test("a click that opened a tab cannot also send the old tab to an ad @regressio
   } finally {
     await context?.close();
     server.close();
-    fs.rmSync(profile, { recursive: true, force: true });
+    try {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // On a busy PC Chrome can hold its profile after close; that is not a test result.
+    }
   }
 });

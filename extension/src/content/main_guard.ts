@@ -175,6 +175,7 @@ let popupIntentClearTimer = 0;
 let clickedControl: "none" | "in-page" | "control" = "none";
 let anchorOpenIntent: AnchorOpenIntent | null = null;
 let anchorOpenIntentEvent: MouseEvent | null = null;
+let anchorOpenIntentPlain = false;
 
 // --- DoubleClickjacking detection state ---
 // Tracks the timestamp of the last window.open call from this page.
@@ -457,6 +458,8 @@ function consumeAnchorOpenIntent(url: string | undefined, target: string | undef
     // the original click.
     if (!event.isTrusted) return false;
     if (nativeApply(nativeEventPhase, event, []) !== 0) nativeApply(nativePreventDefault, event, []);
+    // After the click a page can still mark it cancelled, with the link's own move under way.
+    else if (anchorOpenIntentPlain) return false;
     // Whatever the phase, allow the open only once the link's own navigation is
     // really cancelled. A passive listener silently ignores preventDefault().
     if (!nativeApply(nativeDefaultPrevented, event, [])) return false;
@@ -602,6 +605,7 @@ function capturedGetter<T>(proto: object, prop: string, fallback?: (self: never)
 }
 const anchorPrototype = HTMLAnchorElement.prototype;
 const nativeGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+const nativeAnchorTarget = capturedGetter<string>(anchorPrototype, "target", () => "");
 const nativeAnchorHref = capturedGetter<string>(anchorPrototype, "href", () => "");
 const nativeEventPhase = capturedGetter<number>(eventPrototype, "eventPhase", () => 0);
 const NativeEvent = Event;
@@ -1722,13 +1726,19 @@ onPage(
     // The nearest link owns the click.
     const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement) as HTMLAnchorElement | undefined;
     if (!anchor || !isSafePopupIntentSource(anchor)) return;
-    let href: string;
     try {
-      href = nativeApply(nativeAnchorHref, anchor, []);
+      const target = natives.lower(natives.trim(nativeApply(nativeAnchorTarget, anchor, [])));
+      anchorOpenIntentPlain = target !== "_blank";
+      // A link into a named frame, or to a file, is not asking for a tab.
+      if ((anchorOpenIntentPlain && target !== "" && target !== "_self") ||
+          readCapturedAttribute(anchor, "download", nativeGetAttribute) !== null) return;
+      anchorOpenIntent = anchorOpenIntentFor(nativeApply(nativeAnchorHref, anchor, []), nowMs(), ANCHOR_OPEN_INTENT_TTL_MS, natives);
     } catch {
       return;
     }
-    anchorOpenIntent = anchorOpenIntentFor(href, nowMs(), ANCHOR_OPEN_INTENT_TTL_MS, natives);
+    // Nor is `href="#"` on a plain link: that click would have stayed on this page.
+    if (anchorOpenIntentPlain && anchorOpenIntent?.origin === location.origin &&
+        anchorOpenIntent.pathname === location.pathname) anchorOpenIntent = null;
     anchorOpenIntentEvent = anchorOpenIntent ? event : null;
   }
 );
