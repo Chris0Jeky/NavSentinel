@@ -4,6 +4,19 @@ import { PSL_TRIE } from "./psl_trie";
 type TrieNode = { [label: string]: TrieNode | 1 };
 
 /**
+ * Undo packText (scripts/update-psl.mjs): "Apiece Bpiece ... text", where each capital
+ * or sign stands for its piece and a piece may use the ones defined before it.
+ */
+export function unpackPslText(packed: string): string {
+  const pieces = packed.split(" ");
+  const text = pieces.pop() as string;
+  const full: Record<string, string> = {};
+  const expand = (value: string) => value.replace(/[A-Z#%&()/:;<=>?@[\]^_|~]/g, (sign) => full[sign] as string);
+  for (const piece of pieces) full[piece[0] as string] = expand(piece.slice(1));
+  return expand(text);
+}
+
+/**
  * Decode the text trie written by scripts/update-psl.mjs (encodeTrie): entries are
  * comma-separated, a leaf is its bare label, a node is label{children}, prefixed
  * with "+" when the node itself is a public suffix. Nodes have no prototype, so
@@ -154,7 +167,7 @@ function splitLabels(host: string): string[] {
  *     4. Else stop — the trie has no deeper rule.
  */
 function pslSuffixLength(labels: string[]): number {
-  let node: TrieNode = (pslRoot ??= decodePslTrie(PSL_TRIE));
+  let node: TrieNode = (pslRoot ??= decodePslTrie(unpackPslText(PSL_TRIE)));
   let depth = 0;
   let confirmedSuffix = 0;
 
