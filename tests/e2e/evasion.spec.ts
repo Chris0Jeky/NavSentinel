@@ -228,15 +228,35 @@ test("Evasion 02: click-time cleanup hides a high-severity overlay on the prompt
     await page.reload({ waitUntil: "domcontentloaded", timeout: 20_000 });
     await waitForNavSentinelBridge(page);
 
-    // Keep the element above the cleanup classifier's 25%/z=100 boundary while
-    // removing enough NRS factors to exercise Smart's intercepted prompt path.
+    // Reshape the element to remove enough NRS factors to exercise Smart's
+    // intercepted prompt path. It waits one layer below the cleanup classifier's
+    // z=100 boundary, so no scan hides it however long the setting takes to
+    // arrive, and rises to z=100 as the press is released, before its click. A
+    // stylesheet edit makes no mutation record, so only the click can find it.
     const trap = page.locator("#trap");
     await trap.evaluate((element) => {
       element.setAttribute("href", "index.html");
       element.setAttribute("aria-label", "Open Gym index");
     });
-    await page.addStyleTag({ content: ".overlay{width:51vw;height:51vh;z-index:100}" });
+    const style = await page.addStyleTag({ content: ".overlay{width:51vw;height:51vh;z-index:99}" });
+    await style.evaluate((element) => {
+      const rule = (element as HTMLStyleElement).sheet!.cssRules[0] as CSSStyleRule;
+      window.addEventListener("mouseup", () => { rule.style.zIndex = "100"; }, { capture: true, once: true });
+    });
+
+    // The cleanup code loads lazily once the setting is on, and a click that
+    // lands first is blocked without hiding anything. A second overlay that the
+    // initial scan does hide shows that the code is ready.
+    await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.id = "cleanup-ready-probe";
+      probe.style.cssText =
+        "position:fixed;right:0;bottom:0;width:51vw;height:51vh;z-index:100;pointer-events:none";
+      document.body.append(probe);
+    });
     await updateNavigationSettings(context, { autoDismissOverlays: true });
+    await expect(page.locator("#cleanup-ready-probe")).toBeHidden({ timeout: 10_000 });
+    await expect(trap, "Only the click may hide the trap").toBeVisible();
     const box = await trap.boundingBox();
     expect(box, "#trap prompt-path overlay should be visible before the click").toBeTruthy();
 
