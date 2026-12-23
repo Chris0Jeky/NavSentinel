@@ -31,6 +31,7 @@ describe("an honest link on a page reached through redirects", () => {
   it("is a picture link, a text link, or a link opened with a key", () => {
     expect(isHonestLinkClick(honest)).toBe(true);
     anchor.textContent = "Home";
+    document.elementsFromPoint = () => [anchor, document.body];
     expect(isHonestLinkClick({ ...honest, target: anchor })).toBe(true);
     expect(isHonestLinkClick({ ...honest, target: anchor, at: null, cdsReasons: ["keyboard_activation"] })).toBe(true);
   });
