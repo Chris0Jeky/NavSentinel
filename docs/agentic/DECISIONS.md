@@ -58,7 +58,9 @@ When a decision changes, edit it in place and date the change.
   count shows how often it happens, and a short built-in list ships with well-known
   companies as well as proven cases. An entry covers all of a company's main sites.
   Whether an address where anyone can publish may be on it is not decided yet, so none
-  goes on until it is.
+  goes on until it is. (Agent's reading, not Chris's decision: such an address may still send
+  people to the company's listed main sites, as outlook.live.com does to microsoft.com. Only
+  the page they land on has to be on the list.)
 - **Next count:** 500 sites. Sign-ins and payments are covered by Chris's own browsing.
 - **Service worker size:** trim first, then raise the limit up to 25 KB. Code moves out later.
 - **Hand checks:** automate what we can first. Looks and wording stay with Chris, live in Chrome.

@@ -475,15 +475,9 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
     // Wait a moment for the extension to initialize on the page
     await page.waitForTimeout(2000);
 
-    // Capture events from the initial page.goto() redirect chain.
-    // page.goto() uses CDP Page.navigate which may not produce Chrome's
-    // "typed" transitionType consistently.  When the site performs
-    // cross-domain redirects (e.g. live.com → outlook.live.com →
-    // microsoft.com), the rollback guard can fire because it sees an
-    // un-gestured cross-domain navigation.  A real user typing the URL
-    // always gets the "typed" transition and is never affected.
-    // We record these as "initial_load" rather than counting them toward
-    // the FP rate, and clear the log before measuring interactions.
+    // Events from the page load. Chrome commits page.goto() as "typed", like the
+    // address bar, but a later move by the page itself is not: typing outlook.com
+    // was undone for real people too (2026-12-23), so these count as false alarms.
     const initialLoadEvents = await extractEventLog(context);
     await clearEventLog(context);
     await surveyLoginForms();
@@ -528,8 +522,7 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
     // Extract events from user-like interactions (clicks, scrolling)
     const interactionEvents = await extractEventLog(context);
 
-    // Combine both sets: initial_load events are tagged separately
-    // so the caller can report them without counting toward FP rate.
+    // The phase only labels the row, so a page-load alarm is easy to find.
     const events = [
       ...initialLoadEvents.map((e) => ({ ...e, _phase: "initial_load" })),
       ...interactionEvents.map((e) => ({ ...e, _phase: "interaction" })),
@@ -840,14 +833,6 @@ async function main() {
         console.log("OK (no events)");
       } else {
         // NavSentinel fired events — check if any are false positives.
-        // Events tagged _phase:"initial_load" came from the page.goto()
-        // redirect chain.  page.goto() uses CDP Page.navigate which may
-        // not consistently produce Chrome's "typed" transitionType, so
-        // cross-domain redirects during initial load can trigger rollback
-        // even though a real user (who types the URL or clicks a link)
-        // would never see this.  We report them as "initial_load_fp" but
-        // do NOT count them toward the FP rate.
-        //
         // FP rate is computed per-site (not per-event): a site counts as
         // one FP regardless of how many events it fires.
         let siteHasFP = false;
@@ -855,7 +840,7 @@ async function main() {
           const isFP = FP_EVENT_KINDS.has(event.kind);
           const isInitialLoad = event._phase === "initial_load";
 
-          if (isFP && !isInitialLoad) {
+          if (isFP) {
             fpEventCount++;
             siteHasFP = true;
           }
@@ -875,23 +860,16 @@ async function main() {
               event.site ?? "",
               event.score ?? "",
               event.reasons ? event.reasons.join("; ") : "",
-              isFP && !isInitialLoad ? "yes" : "no",
+              isFP ? "yes" : "no",
               ""
             ) + "\n"
           );
         }
         if (siteHasFP) fpSiteCount++;
 
-        const fpEvents = result.events.filter(
-          (e) => FP_EVENT_KINDS.has(e.kind) && e._phase !== "initial_load"
-        );
-        const initialFpEvents = result.events.filter(
-          (e) => FP_EVENT_KINDS.has(e.kind) && e._phase === "initial_load"
-        );
+        const fpEvents = result.events.filter((e) => FP_EVENT_KINDS.has(e.kind));
         if (fpEvents.length > 0) {
           console.log(`FALSE POSITIVE: ${fpEvents.map((e) => e.kind).join(", ")}`);
-        } else if (initialFpEvents.length > 0) {
-          console.log(`OK (${initialFpEvents.length} initial-load artifact${initialFpEvents.length > 1 ? "s" : ""} excluded)`);
         } else {
           console.log(`OK (${result.events.length} expected events)`);
         }
@@ -912,7 +890,7 @@ async function main() {
     if (tested > 0 && tested % 50 === 0) {
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(0);
       const rate = (tested / ((Date.now() - startTime) / 1000)).toFixed(1);
-      const initNote = initialLoadFpCount > 0 ? `, ${initialLoadFpCount} initial-load artifacts` : "";
+      const initNote = initialLoadFpCount > 0 ? `, ${initialLoadFpCount} during page load` : "";
       console.log(`\n--- Progress: ${tested} tested, ${errored} errors, ${fpSiteCount} FP sites (${fpEventCount} events)${initNote}, ${elapsed}s elapsed, ${rate} sites/s ---\n`);
     }
   }
@@ -928,13 +906,13 @@ async function main() {
   fs.rmSync(userDataDir, { recursive: true, force: true });
 
   // Final report — FP rate is per-site (unique domains with at least one
-  // interaction-phase FP event), not per-event.
+  // FP event), not per-event.
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
   const testedSuccessfully = tested - errored;
   const fpRate = testedSuccessfully > 0 ? ((fpSiteCount / testedSuccessfully) * 100).toFixed(3) : "N/A";
 
   const initLoadNote = initialLoadFpCount > 0
-    ? `\n  Initial-load artifacts: ${initialLoadFpCount} (not counted — see methodology)`
+    ? `\n  During page load:  ${initialLoadFpCount} events`
     : "";
   const eventDetail = fpEventCount !== fpSiteCount ? ` (${fpEventCount} events)` : "";
 
@@ -973,18 +951,6 @@ async function main() {
     }
     if (fpLines.length > 20) {
       console.log(`  ... and ${fpLines.length - 20} more`);
-    }
-  }
-
-  if (initialLoadFpCount > 0) {
-    console.log(`\nInitial-load artifacts (${initialLoadFpCount}) — NOT counted as false positives:`);
-    console.log("  These events occurred during the page.goto() redirect chain, which uses");
-    console.log("  CDP Page.navigate instead of a real address-bar typed navigation.");
-    console.log("  Real users typing URLs are protected by the typed-origin exemption.");
-    const csvContent = fs.readFileSync(opts.out, "utf-8");
-    const initLines = csvContent.split("\n").filter((line) => line.includes("initial_load_fp"));
-    for (const line of initLines.slice(0, 10)) {
-      console.log(`  ${line}`);
     }
   }
 
