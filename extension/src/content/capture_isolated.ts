@@ -705,17 +705,17 @@ function appendOutcomeSafely(
   });
 }
 
-function notifyNavAllow(ttlMs = NAV_ALLOW_TTL_MS): void {
+function notifyNavAllow(ttlMs = NAV_ALLOW_TTL_MS, ts = Date.now()): void {
   try {
-    chrome.runtime.sendMessage({ type: "ns-allow-nav", ttlMs, ts: Date.now() });
+    chrome.runtime.sendMessage({ type: "ns-allow-nav", ttlMs, ts });
   } catch {
     // ignore
   }
 }
 
-function notifyNavGesture(ttlMs = NAV_GESTURE_TTL_MS): void {
+function notifyNavGesture(ts: number, ttlMs = NAV_GESTURE_TTL_MS): void {
   try {
-    chrome.runtime.sendMessage({ type: "ns-nav-gesture", ttlMs, ts: Date.now(), url: location.href });
+    chrome.runtime.sendMessage({ type: "ns-nav-gesture", ttlMs, ts, url: location.href });
   } catch {
     // ignore
   }
@@ -1844,6 +1844,18 @@ addPersistentListener(window, "submit", (e) => {
   notifySubmit(byEnter);
 });
 
+// A middle click or the menu may open a tab: that spends no earlier click (see sw.ts).
+for (const type of ["auxclick", "contextmenu"]) {
+  addPersistentListener(window, type, (e) => {
+    if (!e.isTrusted) return;
+    try {
+      chrome.runtime.sendMessage({ type: "ns-own-tab", ts: Date.now() });
+    } catch {
+      // ignore
+    }
+  });
+}
+
 addPersistentListener(
   window,
   "pointerdown",
@@ -1894,6 +1906,8 @@ addPersistentListener(
       !isKeyboardActivation && lastDown && performance.now() - lastDown.ts < 1500
         ? lastDown
         : null;
+    // A page can open its tab on the press and move on the click: that is one click.
+    const pressedAt = Date.now() - (downForClick ? performance.now() - downForClick.ts : 0);
 
     const ctx = (() => {
       if (isKeyboardActivation) {
@@ -2215,7 +2229,7 @@ addPersistentListener(
     // A held click ends what an earlier click allowed: five seconds is long enough to click
     // twice. So does answering our own prompt: Cancel is a no, and an approval grants its own.
     if (e.isTrusted && (ownPrompt || decision !== "allow")) {
-      notifyNavAllow(0);
+      notifyNavAllow(0, pressedAt);
       postToMain("ns-allow", {});
     }
     if (decision === "allow") {
@@ -2262,8 +2276,8 @@ addPersistentListener(
           isDocumentNavigationHref(parsed?.href, destHost, location.href) ||
           declaredFormAction !== null
       })) {
-        notifyNavGesture();
-        notifyNavAllow(ownPrompt ? NAV_ALLOW_TTL_MS : clickMs());
+        notifyNavGesture(pressedAt);
+        notifyNavAllow(ownPrompt ? NAV_ALLOW_TTL_MS : clickMs(), pressedAt);
       }
       if (e.isTrusted || mode === "off") {
         postToMain("ns-allow", {

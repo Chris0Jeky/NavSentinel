@@ -18,7 +18,8 @@ const move = (after: number) => `setTimeout(() => { location.href = "http://ad.t
 const button = (script: string) => `<button id="go">Watch now</button><script>go.onclick = () => { ${script} }</script>`;
 const link = (attributes: string, script: string, event = "click") =>
   `<a id="go" href="${FILM}" ${attributes}>Watch film</a><script>go.addEventListener("${event}", () => { ${script} })</script>`;
-const form = `const f = document.createElement("form"); f.action = "http://ad.test/"; document.body.append(f); f.submit();`;
+const form = (method: string, to = "http://ad.test/") =>
+  `const f = document.createElement("form"); f.method = "${method}"; f.action = "${to}"; document.body.append(f); f.submit();`;
 
 const PAGES: Record<string, string> = {
   "link-now": link('target="_blank"', move(0)),
@@ -28,10 +29,14 @@ const PAGES: Record<string, string> = {
   "same-ad": button(`window.open("http://ad.test/"); location.href = "http://ad.test/";`),
   "ctrl": link("", move(300)),
   "middle": link("", move(300), "auxclick"),
-  "form": button(`window.open("${FILM}"); ${form}`),
+  "form": button(`window.open("${FILM}"); ${form("get")}`),
+  "form-late": button(`window.open("${FILM}"); setTimeout(() => { ${form("post")} }, 1000);`),
   // Ordinary pages that must keep working.
   "plain": button(move(0)),
   "second-click": button(`if (window.opened) location.href = "http://ad.test/"; else { window.opened = 1; window.open("${FILM}"); }`),
+  "own-form": button(`window.open("${FILM}"); ${form("post", "http://shop.test/thanks")}`),
+  "named-form": button(`window.open("", "pay"); const f = document.createElement("form"); f.target = "pay";
+    f.method = "post"; f.action = "http://bank.test/"; document.body.append(f); f.submit();`),
   "own-site": button(`window.open("${FILM}"); location.href = "http://shop.test/thanks";`),
 };
 
@@ -69,10 +74,10 @@ test("a click that opened a tab cannot also send the old tab to an ad @regressio
       return opened;
     };
 
-    for (const name of ["link-now", "link-late", "script-now", "script-soon", "same-ad", "ctrl", "middle"]) {
+    for (const name of ["link-now", "link-late", "script-now", "script-soon", "same-ad", "ctrl", "middle", "form", "form-late"]) {
       await test.step(`${name}: the old tab comes back`, async () => {
         const page = await open(name);
-        const toAd = page.waitForURL("http://ad.test/", { waitUntil: "commit", timeout: 15_000 });
+        const toAd = page.waitForURL(/^http:\/\/ad\.test\//, { waitUntil: "commit", timeout: 15_000 });
         toAd.catch(() => {});
         const tab = await click(page, name === "ctrl" ? { modifiers: ["Control"] } : name === "middle" ? { button: "middle" } : {});
         await toAd;
@@ -85,16 +90,6 @@ test("a click that opened a tab cannot also send the old tab to an ad @regressio
       });
     }
 
-    await test.step("form: held before it leaves", async () => {
-      const page = await open("form");
-      const tab = await click(page);
-      await page.bringToFront();
-      await waitForToastText(page, "Blocked form submit", 10_000);
-      expect(page.url()).toBe("http://shop.test/?page=form");
-      await tab.close();
-      await page.close();
-    });
-
     await test.step("a plain move, a second click and the site's own pages still work", async () => {
       const pages = [await open("plain"), await open("second-click"), await open("own-site")] as const;
       await pages[0].waitForTimeout(SETTLE_MS);
@@ -106,11 +101,16 @@ test("a click that opened a tab cannot also send the old tab to an ad @regressio
       await pages[1].click("#go");
       await pages[2].bringToFront();
       await click(pages[2]);
+      const ownForm = await open("own-form");
+      await click(ownForm);
+      const bank = await click(await open("named-form"));
       // An undo starts within a second or two; a busy PC needs more.
       await pages[2].waitForTimeout(8_000);
       expect.soft(pages[0].url(), "plain").toBe("http://ad.test/");
       expect.soft(pages[1].url(), "second click").toBe("http://ad.test/");
       expect.soft(pages[2].url(), "own site").toBe("http://shop.test/thanks");
+      expect.soft(ownForm.url(), "own form").toBe("http://shop.test/thanks");
+      expect.soft(bank.url(), "form into the new window").toBe("http://bank.test/");
     });
   } finally {
     await context?.close();
