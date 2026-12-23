@@ -321,6 +321,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-109 | #898 a form in a frame that takes the tab late is undone; ordinary embedded forms still work | branch `fix/898-child-form-rollback` | OPEN — not run |
 | AI-110 | "Proceed" on an undone move is remembered for that pair of sites, both ways | branch `feat/remember-proceed` | OPEN — not run |
 | AI-111 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
+| AI-112 | public suffix list of 2026-12-23: two owners under `co.fo` count as two sites, `sinaapp.com` counts as one | branch `chore/psl-refresh-2026-12-23` | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -518,6 +519,13 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   `http://owner-b.xn--55qx5d.cn:8080/`: the popup names the site `owner-a.xn--55qx5d.cn` and then
   `owner-b.xn--55qx5d.cn`, not `xn--55qx5d.cn` for both. Relaunch Chrome normally afterwards. A failure gets a revert PR
   for the merge.
+
+- **AI-112 (refreshed public suffix list):** run `py -m http.server 8080 --directory gym`, quit Chrome fully and relaunch
+  the profile that has the unpacked build with
+  `--host-resolver-rules="MAP *.co.fo 127.0.0.1, MAP *.sinaapp.com 127.0.0.1"`. Open `http://owner-a.co.fo:8080/` and
+  then `http://owner-b.co.fo:8080/`: the popup names the site `owner-a.co.fo` and then `owner-b.co.fo`, not `co.fo` for
+  both. Open `http://owner-a.sinaapp.com:8080/`: the popup names `sinaapp.com`, because the hosting service that gave
+  each customer a name there has closed. Relaunch Chrome normally afterwards. A failure gets a revert PR for the merge.
 
 - **WAIVED, nothing to do. AI-97 (#1245):** with the Gym served (`npm run gym:serve`), on `http://localhost:5173/rw-fullscreen-benign.html`
   run the AI-83 DevTools line (a delayed inert command copy, then the shadow-root lure a second later) and click the

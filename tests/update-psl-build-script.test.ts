@@ -150,7 +150,7 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(moduleText).toBe(renderTrieModule({ words: PSL_WORDS, lines: PSL_TRIE }));
     expect(Object.keys(trie).length).toBeGreaterThan(300);
     expect(encodeTrie(trie).split(/[,{]/).length).toBeGreaterThan(8000);
-    expect(createHash("sha256").update(encodeTrie(trie)).digest("hex")).toBe("f5a4415d8a4e0b8bf5bf17900ad97642995010fb32b58f24521d70f589dfa229"); // change it with a list update only; list revision 990747f4550efcc31520cb020c4e6b316ff00546
+    expect(createHash("sha256").update(encodeTrie(trie)).digest("hex")).toBe("9ac0e619e5ad5e6c05b13f2f0278eec6e785a8476acde9a83b3e00b3f345acb6"); // change it with a list update only; list revision 05b6f1614e187f8a54ad40181c790a28bcad0b71
     // Browsers report hosts in punycode, so a label outside ASCII would never match.
     expect(encodeTrie(trie)).toMatch(/^[\x21-\x7e]+$/);
     // Every label left after unpacking is one the text form can carry: no pack symbol survives.
