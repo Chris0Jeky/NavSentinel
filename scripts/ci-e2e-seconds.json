@@ -61,7 +61,7 @@
   "overlay-cleanup-nesting.spec.ts": 71,
   "password-field-css-engine.spec.ts": 3,
   "pastejacking-copy-listener.spec.ts": 3,
-  "phase2-detections.spec.ts": 155,
+  "phase2-detections.spec.ts": 207,
   "pointerdown-fixture-contract.spec.ts": 1,
   "proceed-destination-contract.spec.ts": 0,
   "prompt-history-import.spec.ts": 1,

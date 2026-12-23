@@ -298,7 +298,9 @@ proxy is observational; it does not block.
 - overlay/modal presence (fixed/absolute element covering >= 25% viewport)
 - CAPTCHA/instruction text patterns ("verify you are human", "press Win+R", etc.)
 
-Detection triggers when at least 2 of 3 signals fire and the combined score reaches 25. Known legitimate CAPTCHA providers (reCAPTCHA, hCaptcha, Turnstile, Arkose Labs) suppress the scan.
+Detection triggers when at least 2 of 3 signals fire and the combined score reaches 25. A visible frame of a known CAPTCHA provider (reCAPTCHA, hCaptcha, Turnstile, Arkose Labs) only turns off the "verify you are human" signal.
+
+The text read is the overlay's first 2,000 characters and the page's first 5,000. When a command-like copy happens on a longer page without an overlay, up to 1,000,000 characters are searched for fake-verification and Run-box wording, and a match counts only if those words are drawn inside the window. So filler does not hide the instructions, and the same words elsewhere on a long page stay quiet (#1234). Open and closed web components are read; frames are not.
 
 ### Credential guard
 

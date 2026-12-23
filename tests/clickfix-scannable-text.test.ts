@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { scannableText } from "../extension/src/content/clickfix_detector";
+import { registerExtensionOwnedOverlayElement } from "../extension/src/content/extension_owned_overlay";
 
 // #1167 / #1218: what the ClickFix scan reads from the page.
 describe("scannableText", () => {
@@ -10,6 +11,38 @@ describe("scannableText", () => {
     const root = document.createElement("main");
     root.append("Verify you are human.", host);
     expect(scannableText(root, 5000)).toContain("Press Win + R and paste");
+  });
+
+  describe("closed shadow roots (#1234)", () => {
+    const closed = (id = "", ours = false) => {
+      const host = document.createElement("div");
+      host.id = id;
+      if (ours) registerExtensionOwnedOverlayElement(host);
+      const root = host.attachShadow({ mode: "closed" });
+      root.innerHTML = "<p>Press Win + R and paste</p>";
+      vi.stubGlobal("chrome", { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+      const main = document.createElement("main");
+      main.append(host);
+      return main;
+    };
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it("reads the page's", () => expect(scannableText(closed(), 5000)).toContain("Press Win + R and paste"));
+    it("leaves out Heedline's own notice", () => {
+      expect(scannableText(closed("", true), 5000)).not.toContain("Win + R");
+    });
+    it("reads one that only borrows the notice's id", () => {
+      expect(scannableText(closed("__navsentinel_toast_host"), 5000)).toContain("Win + R");
+    });
+  });
+
+  it("is not stopped by a form field named like a property it reads", () => {
+    const root = document.createElement("main");
+    root.innerHTML = '<form><input name="id"><input name="shadowRoot">Press Win + R</form><p>and paste</p>';
+    const form = root.querySelector("form")!;
+    Object.defineProperty(form, "id", { value: form.firstChild });
+    Object.defineProperty(form, "shadowRoot", { value: form.firstChild });
+    expect(scannableText(root, 5000)).toMatch(/Press Win \+ R\s+and paste/);
   });
 
   it("still skips script and style text, inside shadow roots too", () => {
