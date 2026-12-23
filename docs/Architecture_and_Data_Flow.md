@@ -188,7 +188,10 @@ using a plain `location.assign(...)`.
    `TYPED_ORIGIN_MAX_MS` (15 s) deadline.
 5. **No allowance covers the commit** — the tab's `ns-allow-nav` window has
    expired, `onBeforeNavigate` did not record this exact URL as started under an
-   allowance, and no matching `ns-allow-target-nav` target allowance applies.
+   allowance, no matching `ns-allow-target-nav` target allowance applies, and the
+   navigation allowlist does not hold this pair of hosts in either direction. The
+   journey's starting page counts as the source. "Proceed" on an undone move adds
+   the pair, so a slow shop-to-payment hop and its return are interrupted once.
 6. **A previous top-frame URL is known** — `lastUrlByTab` has a `prevUrl` for
    the tab. Without one there is no rollback destination, so nothing is queued
    (this covers a tab's first commit and state lost before the commit).
@@ -510,7 +513,7 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
 1. `sw.ts` sees a redirect-like top-frame commit without a valid allowance.
 2. It stores rollback metadata for that tab and suppresses repeated loops briefly.
 3. `capture_isolated.ts` receives or polls the rollback state.
-4. The tab is returned to the previous page when possible and the user gets a proceed option for the original destination.
+4. The tab is returned to the previous page when possible and the user gets a proceed option for the original destination. "Proceed" also adds the pair of hosts to the navigation allowlist, which Options shows and can clear.
 
 ## OAuth consent flow monitoring
 

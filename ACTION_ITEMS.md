@@ -319,6 +319,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-107 | #455 nothing runs on a page until you accept; one-button screen, badge, withdrawal | merged #1298 | OPEN — not run |
 | AI-108 | a site's own late move after a click is left alone; the hop off the site is still undone | branch `fix/same-site-late-move` | OPEN — not run |
 | AI-109 | #898 a form in a frame that takes the tab late is undone; ordinary embedded forms still work | branch `fix/898-child-form-rollback` | OPEN — not run |
+| AI-110 | "Proceed" on an undone move is remembered for that pair of sites, both ways | branch `feat/remember-proceed` | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -504,6 +505,11 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   such as a booking or search box or a payment frame, and submit it by click and by Enter: the result page opens and
   stays. A failure ("rolled back" on something you did) gets a revert PR for the merge. The attack itself needs no hand
   check: `tests/e2e/form-submit-child-late-target.spec.ts` runs it.
+
+- **AI-110 (Proceed is remembered):** with the Gym served, open `http://localhost:5173/level10-redirects-and-forms.html`
+  and click **Delayed redirect**. Heedline brings the tab back. Read the message: is it clear that "Proceed" is
+  remembered? Press **Proceed**, go back, wait ten seconds and click **Delayed redirect** again: this time the tab stays
+  on `127.0.0.1`. Options, Allowlist shows the pair; remove it there and the move is undone again.
 
 - **WAIVED, nothing to do. AI-97 (#1245):** with the Gym served (`npm run gym:serve`), on `http://localhost:5173/rw-fullscreen-benign.html`
   run the AI-83 DevTools line (a delayed inert command copy, then the shadow-root lure a second later) and click the
