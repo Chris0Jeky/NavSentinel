@@ -28,7 +28,7 @@
   "credential-modal-iframe.spec.ts": 3,
   "credential-modal-visibility.spec.ts": 34,
   "credential-named-property.spec.ts": 2,
-  "credential-resubmit-retarget.spec.ts": 48,
+  "credential-resubmit-retarget.spec.ts": 58,
   "demo-showcase.core.spec.ts": 0,
   "demo-showcase.operator.spec.ts": 0,
   "demo-showcase.recovery.spec.ts": 0,

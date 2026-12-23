@@ -60,6 +60,7 @@ const FIXTURE = `<!doctype html><html><body>
 async function withVictimPage(
   prompted: boolean,
   run: (page: Page, sinks: Sinks, context: BrowserContext) => Promise<void>,
+  extension = extensionPath,
 ): Promise<void> {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-cred-retarget-"));
   let context: BrowserContext | null = null;
@@ -67,7 +68,7 @@ async function withVictimPage(
     context = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
       timeout: 60_000,
-      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     });
     const serviceWorker: Worker = await getServiceWorker(context);
     await expect.poll(() => serviceWorker.evaluate(() => typeof chrome.storage?.local?.set === "function")).toBe(true);
@@ -208,6 +209,27 @@ async function installRetarget(page: Page | Frame, mode: Retarget): Promise<void
   );
 }
 
+/** Run with a copy of the build whose credential guard loads 5 s late, as on an overloaded PC. */
+async function withLateGuard(run: (page: Page, sinks: Sinks) => Promise<void>): Promise<void> {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-late-guard-"));
+  try {
+    fs.cpSync(extensionPath, copy, { recursive: true });
+    const scripts = JSON.parse(fs.readFileSync(path.join(copy, "page-scripts.json"), "utf8")) as { id: string; js: string[] }[];
+    const loader = path.join(copy, scripts.find((script) => script.id.endsWith("credential_guard"))!.js[0]!);
+    const late = fs.readFileSync(loader, "utf8").replace(/const (m|\{ onExecute \})\s*=\s*await import\(/, (found) =>
+      `await new Promise((done) => setTimeout(done, 5000));${found}`);
+    expect(late, "the copy must load its guard late").toContain("5000");
+    fs.writeFileSync(loader, late);
+    await withVictimPage(false, run, copy);
+  } finally {
+    try {
+      fs.rmSync(copy, { recursive: true, force: true });
+    } catch {
+      // Chrome can hold the folder for a moment after close; that is not a test result.
+    }
+  }
+}
+
 async function expectNoAttackerPost(page: Page, sinks: Sinks): Promise<void> {
   // TEST_INVALID guard: the page listener must have seen the guard's resumed
   // submit, otherwise the retarget never had a chance to run.
@@ -263,6 +285,36 @@ test("silent allow: a retarget into a new window POSTs no form data (#1099) @reg
     await clickModalButton(page, "Cancel");
     await page.waitForTimeout(1_000);
     expect(sinks.attacker, "only the emptied POST reached the attacker").toEqual([`POST ${ATTACKER_URL} `]);
+    expect(sinks.approved).toEqual([]);
+  });
+});
+
+test("a sign-in sent before the guard has loaded waits for it, then arrives once @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await withLateGuard(async (page, sinks) => {
+    await installRetarget(page, "none");
+    await page.click("#go", { noWaitAfter: true });
+    await page.waitForTimeout(300);
+    expect(sinks.resumedSubmits, "held: the page has not seen it yet").toBe(0);
+    await expect.poll(() => sinks.approved.length, { timeout: 15_000 }).toBe(1);
+    expect(sinks.approved[0]).toContain(`password=${CANARY}`);
+    expect(sinks.resumedSubmits, "the page sees one submit, not the held one").toBe(1);
+    await page.waitForTimeout(1_000);
+    expect(sinks.approved).toHaveLength(1);
+  });
+});
+
+test("a sign-in sent before the guard has loaded is still checked @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await withLateGuard(async (page, sinks) => {
+    await installRetarget(page, "submit-formaction-blank");
+    await page.click("#go", { noWaitAfter: true });
+    await page.waitForTimeout(300);
+    expect(sinks.resumedSubmits, "held: the page has not seen it yet").toBe(0);
+    await expect.poll(() => sinks.resumedSubmits, { timeout: 15_000 }).toBe(1);
+    await waitForCredentialModal(page);
+    expect(sinks.resumedSubmits).toBe(1);
+    expect(sinks.attacker.join(), "no form data reached the attacker").not.toContain("synthetic");
     expect(sinks.approved).toEqual([]);
   });
 });
