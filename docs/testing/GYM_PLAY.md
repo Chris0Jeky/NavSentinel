@@ -30,7 +30,7 @@ refuses to start if Heedline is not running on the gym page.
   - `easy`: three tricks, and the list page says so.
   - `normal`: all six tricks, without saying how many.
   - `hard`: two to six tricks that hide better. The invisible layer covers only the link, the
-    fake play button also plays the video, and the redirect waits five seconds.
+    fake play button on an episode also plays it, and the redirect waits five seconds.
 - Repeat a run: `npm run gym:play -- --level normal --seed 1234` (both are printed at the end).
   A seed gives the same plan only until the gym gains new tricks.
 - With an AI agent sitting in: see [gym/play/AGENT.md](../../gym/play/AGENT.md).

@@ -27,7 +27,7 @@ export const ATTACKS = Object.freeze({
     slots: ["episodes", "review", "slip"],
     hidesBehind: "an ordinary link you were about to click",
     expected: "block the new tab and say the click was not what it looked like",
-    why: "A see-through layer lies over the whole page, so your click lands on a link you cannot see.",
+    why: "A see-through layer lies over what you meant to click, so your click lands on a link you cannot see.",
   },
   "fake-play": {
     name: "Fake play button",

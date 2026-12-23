@@ -76,7 +76,10 @@ describe("schedule", () => {
       }
       expect([...seen].sort()).toEqual(counts);
     }
-    expect(createSchedule(5)).toEqual(createSchedule(5, "normal"));
+    // A normal seed someone wrote down keeps its plan.
+    expect(createSchedule(42)).toMatchObject({
+      episodes: "trap-layer", player: "fake-play", review: "late-overlay", message: "lookalike-login", slip: "delayed-redirect", depot: "fake-check",
+    });
   });
 });
 

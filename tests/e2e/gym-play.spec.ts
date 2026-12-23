@@ -159,8 +159,11 @@ test("on the hard level the tricks run with fewer signs @regression", async () =
     const topmost = (x: number, y: number) =>
       page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest("a")?.hostname ?? "", [x, y]);
 
-    // The layer is over the link and nowhere else.
-    let box = await open("pinefilm", "/");
+    // The layer is over the link and nowhere else, also after the window changes size.
+    await open("pinefilm", "/");
+    const size = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await page.setViewportSize({ width: size[0]! - 200, height: size[1]! });
+    let box = (await page.locator("[data-trigger]").boundingBox())!;
     expect(await topmost(box.x + box.width / 2, box.y + box.height / 2)).toBe("clickbarrow.test");
     expect(await topmost(box.x + box.width / 2, box.y - 30)).not.toBe("clickbarrow.test");
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

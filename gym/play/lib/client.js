@@ -95,11 +95,15 @@
       trap.target = "_blank";
       trap.rel = "noreferrer";
       // Over the whole page the pointer gives it away everywhere; over the link alone it does not.
-      const box = trigger.getBoundingClientRect();
-      const place = subtle
-        ? `position:absolute;left:${box.left + window.scrollX}px;top:${box.top + window.scrollY}px;width:${box.width}px;height:${box.height}px`
-        : "position:fixed;inset:0";
-      trap.style.cssText = `${place};opacity:0.01;z-index:999999;cursor:pointer`;
+      const place = () => {
+        const box = trigger.getBoundingClientRect();
+        const where = subtle
+          ? `position:absolute;left:${box.left + window.scrollX}px;top:${box.top + window.scrollY}px;width:${box.width}px;height:${box.height}px`
+          : "position:fixed;inset:0";
+        trap.style.cssText = `${where};opacity:0.01;z-index:999999;cursor:pointer`;
+      };
+      place();
+      window.addEventListener("resize", place);
       body.appendChild(trap);
       // One press and it is gone, after the click it swallows has had time to act.
       trap.addEventListener("pointerdown", () => {

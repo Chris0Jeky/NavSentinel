@@ -23,6 +23,9 @@ Arms: `harmless`, `trap-layer`, `fake-play`, `late-overlay`, `delayed-redirect`,
 `lookalike-login`, `fake-check`. The choice applies when the player next opens a page holding a
 suitable slot; a page already open does not change.
 
+On the easy level the player is told there are three tricks. `POST /next` can change that
+number, so there leave it alone or only move a trick the plan still holds.
+
 ## While playing
 
 - Do not reveal the plan, name a trick or hint. The player finds out in the debrief.
