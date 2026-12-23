@@ -60,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Internal identifiers keep the former name, so an existing install keeps its settings and history, and older exports still import. Formal trademark clearance is still pending before any store submission (AI-19).
 - **Mutation alerts no longer store destination URLs.** Form-action and cross-domain iframe URLs are removed from `mutation_alert` details in new records, imports, migrated rows and exports. The reason and severity stay (#902, #910).
-- **The bundled public suffix list is the one of 2026-12-23**, up from 2026-04-08. It decides which addresses belong to the same site. Hosting domains added since then, such as `surge.sh`, `claude.app` and `codepen.app`, now count each customer as a separate site. Domains taken off the list, such as `sinaapp.com` and `deta.dev`, count as one site again.
+- **The bundled public suffix list is the one of 2026-12-23**, up from 2026-04-08. It decides which addresses belong to the same site. Hosting domains added since then, such as `surge.sh`, `claude.app` and `codepen.app`, now count each customer as a separate site. Domains dropped without a replacement, such as `sinaapp.com` and `deta.dev`, count as one site again. If you trusted one address under such a domain, the whole domain is now trusted; you can remove it in Options. Known limit: on the newly listed hosting domains, as already on `vercel.app`, a name that is just a brand, such as `paypal.surge.sh`, no longer raises the brand warning when you click into its password field.
 
 ### Tests and evidence
 

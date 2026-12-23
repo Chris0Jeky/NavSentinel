@@ -142,7 +142,8 @@ describe("PSL-based getRegistrableDomain", () => {
     it("replit.dev and aivencloud.com moved to a wildcard, so owners stay separate", () => {
       expect(getRegistrableDomain("owner-a.replit.dev")).toBe("owner-a.replit.dev");
       expect(getRegistrableDomain("app.owner-a.picard.replit.dev")).toBe("owner-a.picard.replit.dev");
-      expect(getRegistrableDomain("owner-a.aivencloud.com")).toBe("owner-a.aivencloud.com");
+      expect(getRegistrableDomain("app.owner-a.replit.dev")).toBe("app.owner-a.replit.dev");
+      expect(getRegistrableDomain("app.owner-a.aivencloud.com")).toBe("app.owner-a.aivencloud.com");
     });
 
     it("a hosting domain the list added separates its owners", () => {
