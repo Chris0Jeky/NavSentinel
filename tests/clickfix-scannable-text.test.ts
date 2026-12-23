@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { scannableText } from "../extension/src/content/clickfix_detector";
+import { registerExtensionOwnedOverlayElement } from "../extension/src/content/extension_owned_overlay";
 
 // #1167 / #1218: what the ClickFix scan reads from the page.
 describe("scannableText", () => {
@@ -13,9 +14,10 @@ describe("scannableText", () => {
   });
 
   describe("closed shadow roots (#1234)", () => {
-    const closed = (id = "") => {
+    const closed = (id = "", ours = false) => {
       const host = document.createElement("div");
       host.id = id;
+      if (ours) registerExtensionOwnedOverlayElement(host);
       const root = host.attachShadow({ mode: "closed" });
       root.innerHTML = "<p>Press Win + R and paste</p>";
       vi.stubGlobal("chrome", { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
@@ -27,7 +29,10 @@ describe("scannableText", () => {
 
     it("reads the page's", () => expect(scannableText(closed(), 5000)).toContain("Press Win + R and paste"));
     it("leaves out Heedline's own notice", () => {
-      expect(scannableText(closed("__navsentinel_toast_host"), 5000)).not.toContain("Win + R");
+      expect(scannableText(closed("", true), 5000)).not.toContain("Win + R");
+    });
+    it("reads one that only borrows the notice's id", () => {
+      expect(scannableText(closed("__navsentinel_toast_host"), 5000)).toContain("Win + R");
     });
   });
 

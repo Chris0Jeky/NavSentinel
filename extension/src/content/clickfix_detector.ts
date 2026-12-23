@@ -14,6 +14,7 @@
  * content looks command-like) is tracked.
  */
 
+import { isExtensionOwnedOverlayElement } from "./extension_owned_overlay";
 import { matchProviderHostSrc, type ProviderHostEntry } from "../shared/iframe_provider";
 
 // --- Clipboard event tracking ---
@@ -230,19 +231,24 @@ export function matchesInstructionPattern(text: string): boolean {
   return false;
 }
 
+/** The document's own part, not a page element that happens to be named "body" or "head". */
+function documentPart<K extends "body" | "head" | "documentElement">(doc: Document, key: K): Document[K] {
+  return Reflect.get(Document.prototype, key, doc);
+}
+
 function matchesRunDialogPattern(text: string): boolean {
   return RUN_DIALOG_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 const SKIPPED_TEXT_ELEMENTS = new Set(["script", "style", "noscript", "template"]);
 
-// A form's fields hide its own properties: <input name="id"> turns form.id into the input.
-// So nothing here may throw on, or trust, a property read from a form.
+// A form's fields hide its own properties: <input name="id"> turns form.id into the input,
+// and named elements do the same to `document`. So nothing here may throw on such a value.
 
-/** A node's shadow root, closed ones too (#1234), but never Heedline's own notices. */
+/** A node's shadow root, closed ones too (#1234), but never one of Heedline's own notices. */
 function shadowRootOf(node: Node): ShadowRoot | null {
-  if (!(node instanceof HTMLElement) || node instanceof HTMLFormElement) return null;
-  if (node.shadowRoot || node.id.startsWith("__navsentinel_")) return node.shadowRoot;
+  if (!(node instanceof HTMLElement) || node instanceof HTMLFormElement || isExtensionOwnedOverlayElement(node)) return null;
+  if (node.shadowRoot) return node.shadowRoot;
   try {
     return globalThis.chrome?.dom?.openOrClosedShadowRoot(node) ?? null;
   } catch {
@@ -250,45 +256,32 @@ function shadowRootOf(node: Node): ShadowRoot | null {
   }
 }
 
-/** Pieces of text whose place is looked up in one scan: about 0.2 s on a page that long. */
-const MAX_PLACED_TEXTS = 50_000;
-
-/** Whether a text node is drawn inside the window, whatever comes before it in the page. */
-function isOnScreen(node: Node, range: Range): boolean {
-  range.selectNodeContents(node);
-  const { width, height, top, bottom, left, right } = range.getBoundingClientRect();
-  const parent = node.parentElement;
-  return width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth &&
-    // display:contents has no box of its own, so checkVisibility would call it hidden.
-    (!parent || getComputedStyle(parent).display === "contents" ||
-      Element.prototype.checkVisibility.call(parent, { checkOpacity: true, checkVisibilityCSS: true }));
-}
+/** A text node and where its text starts in the text that was read. */
+type TextPiece = { node: Node; start: number };
 
 /**
  * Text of `root` up to `max` chars, skipping script/style/noscript/template
  * subtrees so non-rendered code cannot pad instruction text out of the scanned
  * window (#1167), and reading shadow roots so a lure drawn inside a web
  * component is not invisible (#1218). The walk stops once `max` chars are collected.
- * With `onScreen` only text drawn inside the window counts, so hidden or
- * scrolled-away text cannot pad the instructions out either (#1234).
+ * `pieces` receives the text nodes read, in order.
  */
-export function scannableText(root: Element | null | undefined, max: number, onScreen = false): string {
+export function scannableText(root: Element | null | undefined, max: number, pieces?: TextPiece[]): string {
   let text = "";
-  let toPlace = MAX_PLACED_TEXTS;
-  const range = new Range(); // one for all: a new one per node takes twice as long
   // A worklist, not recursion: a page nesting thousands of empty shadow roots must
   // not overflow the stack and make the scan throw (fail open).
   const roots: Node[] = root ? [root] : [];
   for (let i = 0; i < roots.length && text.length < max; i++) {
     // Lazy TreeWalker: siblings are visited only while the budget remains.
-    const walker = (roots[i]!.ownerDocument ?? document).createTreeWalker(roots[i]!, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    const walker = Document.prototype.createTreeWalker.call(document, roots[i]!, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode: (node) =>
         SKIPPED_TEXT_ELEMENTS.has((node as Element).localName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
     });
     for (let node: Node | null = walker.currentNode; node && text.length < max; node = walker.nextNode()) {
       // Space-join so adjacent blocks ("...Win + R" then "Hello") stay separate words.
       if (node.nodeType === Node.TEXT_NODE) {
-        if (!onScreen || (node.nodeValue!.trim() && toPlace-- > 0 && isOnScreen(node, range))) text += `${node.nodeValue} `;
+        pieces?.push({ node, start: text.length });
+        text += `${node.nodeValue} `;
       } else {
         const shadow = shadowRootOf(node);
         if (shadow) roots.push(shadow);
@@ -296,6 +289,54 @@ export function scannableText(root: Element | null | undefined, max: number, onS
     }
   }
   return text.slice(0, max);
+}
+
+/** Whether characters `from` to `to` of a text node are drawn inside the window. */
+function isOnScreen(node: Node, from: number, to: number): boolean {
+  const range = new Range();
+  range.setStart(node, from);
+  range.setEnd(node, to);
+  const { width, height, top, bottom, left, right } = range.getBoundingClientRect();
+  if (!(width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth)) return false;
+  let drawn = false; // checkVisibility done, on the nearest element with a box: it covers that one's ancestors
+  for (let el = node.parentElement ?? (node.getRootNode() as ShadowRoot).host; el;) {
+    const { display, visibility, overflow, position } = getComputedStyle(el);
+    if (display !== "contents") {
+      if (!drawn && !Element.prototype.checkVisibility.call(el, { checkOpacity: true, checkVisibilityCSS: true })) return false;
+      drawn = true;
+      // The page's own scrolling, and boxes taken out of the flow, escape a clip further out.
+      if (el.localName === "body" || el instanceof HTMLFormElement) break;
+      const box = el.getBoundingClientRect();
+      if (display !== "inline" && overflow !== "visible" && (box.width <= 1 || box.height <= 1)) return false;
+      if (position === "fixed" || position === "absolute") break;
+    } else if (!drawn && visibility !== "visible") return false;
+    el = el.parentElement ?? (el.getRootNode() as ShadowRoot).host;
+  }
+  return true;
+}
+
+/** How far a long page is read, and how many places with lure wording are looked up. */
+const MAX_LURE_TEXT = 1_000_000;
+const MAX_LURE_PLACES = 5_000;
+
+/**
+ * Whether wording that matches `patterns` is drawn inside the window. The words are found
+ * first and placed second, so no amount of filler before them, hidden or not, uses up the
+ * scan (#1234), and the same words elsewhere on a long page stay quiet.
+ */
+function isLureOnScreen(text: string, pieces: TextPiece[], patterns: RegExp[]): boolean {
+  let places = MAX_LURE_PLACES;
+  for (const pattern of patterns) {
+    let i = 0;
+    for (const match of text.matchAll(new RegExp(pattern, "gi"))) {
+      if (places-- <= 0) return false;
+      while (i + 1 < pieces.length && pieces[i + 1]!.start <= match.index) i++;
+      const { node, start } = pieces[i]!;
+      const from = match.index - start;
+      if (isOnScreen(node, from, Math.min(from + match[0].length, node.nodeValue!.length))) return true;
+    }
+  }
+  return false;
 }
 
 // --- Overlay detection ---
@@ -323,7 +364,7 @@ export function findClickFixOverlay(
     const dialogs = root.querySelectorAll("dialog[open]");
     for (let i = 0; i < dialogs.length; i++) {
       const dialog = dialogs[i]!;
-      const rect = (dialog as HTMLElement).getBoundingClientRect();
+      const rect = dialog.getBoundingClientRect();
       if (rect && rect.width > 0 && rect.height > 0) {
         const coverage = (rect.width * rect.height) / viewportArea;
         if (coverage >= minCoverage && (!accept || accept(dialog))) return dialog;
@@ -347,16 +388,16 @@ export function findClickFixOverlay(
     candidates.push(candidate);
   };
 
-  const documentElement = root.documentElement;
+  const documentElement = documentPart(root, "documentElement");
+  const body = documentPart(root, "body");
   if (documentElement) {
     for (let i = documentElement.children.length - 1; i >= 0; i--) {
       const child = documentElement.children[i]!;
-      if (child === root.head || child === root.body) continue;
+      if (child === documentPart(root, "head") || child === body) continue;
       addCandidate(child);
     }
   }
 
-  const body = root.body;
   if (body) {
     for (let i = body.children.length - 1; i >= 0 && candidates.length < maxCandidates; i--) {
       const child = body.children[i]!;
@@ -377,7 +418,8 @@ export function findClickFixOverlay(
     const z = cs.zIndex === "auto" ? 0 : Number.parseInt(cs.zIndex, 10);
     if (!Number.isFinite(z) || z < minZIndex) continue;
 
-    const rect = (el as HTMLElement).getBoundingClientRect();
+    // A form field named "getBoundingClientRect" would stand in the way of the form's own.
+    const rect = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : Element.prototype.getBoundingClientRect.call(el);
     if (!rect || rect.width <= 0 || rect.height <= 0) continue;
     const coverage = (rect.width * rect.height) / viewportArea;
     if (coverage < minCoverage) continue;
@@ -447,16 +489,26 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // Signal 3: text pattern matching
   // Scan both overlay text and body text — instruction text may be outside the overlay
   const overlayText = scannableText(overlay, 2000);
-  const start = scannableText(root.body, 5000);
-  // After a command is copied, a longer page is also read where the person is looking.
-  const bodyText = start.length < 5000 || !hadCommandWrite ? start : `${start} ${scannableText(root.body, 10_000, true)}`;
+  const body = documentPart(root, "body");
+  const bodyText = scannableText(body, 5000);
+
+  // Without an overlay a copied command needs lure wording beside it, so a longer page is
+  // also searched for wording drawn where the person is looking.
+  let captchaOnScreen = false;
+  let runDialogOnScreen = false;
+  if (hadCommandWrite && !overlay && bodyText.length >= 5000) {
+    const pieces: TextPiece[] = [];
+    const text = scannableText(body, MAX_LURE_TEXT, pieces);
+    runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS);
+    captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS);
+  }
 
   // Captcha-text is the only ClickFix signal a legitimate CAPTCHA legitimately
   // trips, so it is the one (and only) signal suppressed when a real provider
   // CAPTCHA is present (#206 R2).
   const hasCaptchaText =
-    !legitCaptcha && (matchesCaptchaPattern(overlayText) || matchesCaptchaPattern(bodyText));
-  const hasInstructionText = matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
+    !legitCaptcha && (captchaOnScreen || matchesCaptchaPattern(overlayText) || matchesCaptchaPattern(bodyText));
+  const hasInstructionText = runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
 
   // Build score from combination of signals.
   //
@@ -473,7 +525,7 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
     reasons.push("clipboard_write_with_overlay");
   } else if (
     hadCommandWrite &&
-    (hasCaptchaText || matchesRunDialogPattern(overlayText) || matchesRunDialogPattern(bodyText))
+    (hasCaptchaText || runDialogOnScreen || matchesRunDialogPattern(overlayText) || matchesRunDialogPattern(bodyText))
   ) {
     // Full-page lures need no overlay: a command write plus fake-verification or
     // Run-dialog/FileFix text reaches the threshold on its own. Generic terminal

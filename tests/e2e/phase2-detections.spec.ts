@@ -478,32 +478,60 @@ test.describe("ClickFix", () => {
   });
 
   // Filler ahead of the instructions must not keep them out of the scan (#1234).
-  for (const [name, filler, closed, warns] of [
-    ["10 behind hidden filler", "display:none", false, true],
-    ["11 behind see-through filler", "opacity:0;position:absolute;pointer-events:none", false, true],
-    ["12 behind filler off the screen", "position:absolute;left:-9999px;width:600px", false, true],
-    ["13 in a closed web component", "", true, true],
-    ["14 control: same words far below the window stay quiet", "height:5000px;overflow:hidden", false, false],
+  for (const [name, filler, shape, warns] of [
+    ["10 behind hidden filler", "display:none", "", true],
+    ["11 behind see-through filler", "opacity:0;position:absolute;pointer-events:none", "", true],
+    ["12 behind filler off the screen", "position:absolute;left:-9999px;width:600px", "", true],
+    ["13 in a closed web component", "", "closed", true],
+    ["14 control: same words far below the window stay quiet", "height:5000px;overflow:hidden", "", false],
+    ["15 behind filler squeezed into a box without height", "height:0;overflow:hidden", "", true],
+    ["16 behind blank lines in the same text", "", "blank", true],
+    ["17 in a form with a field named like a built-in, over the page", "", "form", true],
+    ["18 beside images named like parts of the document", "display:none", "named", true],
+    ["19 control: same words in a closed section stay quiet", "display:none", "folded", false],
+    ["20 control: same words far down one long text stay quiet", "", "long", false],
   ] as const) {
     test(`clickfix-${name} @phase2`, async () => {
       test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
       const { page, context, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");
       try {
         await context.grantPermissions(["clipboard-write", "clipboard-read"]);
-        await page.evaluate(([filler, closed]) => {
+        await page.evaluate(([filler, shape]) => {
           const lure = document.createElement("p");
           lure.textContent = "Verify you are human: press Win + R, paste with Ctrl + V and press Enter.";
           const host = document.createElement("div");
-          if (closed) host.attachShadow({ mode: "closed" }).append(lure);
-          else {
+          const fox = "The quick brown fox jumps over the lazy dog. ".repeat(500);
+          const { body } = document;
+          if (shape === "closed") host.attachShadow({ mode: "closed" }).append(lure);
+          else if (shape === "blank") lure.prepend("\n".repeat(20_000));
+          else if (shape === "form") {
+            const form = document.createElement("form");
+            form.style.cssText = "position:fixed;inset:0;z-index:999;background:#fff";
+            for (const name of ["ownerDocument", "getBoundingClientRect", "nodeType", "id"]) {
+              const field = document.createElement("input");
+              field.name = name;
+              form.append(field);
+            }
+            form.append(lure);
+            body.append(form);
+          } else if (shape === "long") lure.textContent = `${fox}${lure.textContent}`;
+          if (shape === "folded") lure.style.cssText = "max-height:0;overflow:hidden";
+          if (shape !== "closed" && shape !== "form") {
             const pad = document.createElement("div");
             pad.style.cssText = filler;
-            pad.textContent = "The quick brown fox jumps over the lazy dog. ".repeat(200);
+            pad.textContent = filler ? fox : "";
             host.append(pad, lure);
           }
-          document.body.prepend(host);
-        }, [filler, closed] as const);
-        if (warns) await page.click("h1");
+          body.prepend(host);
+          if (shape === "named") {
+            for (const name of ["body", "head", "documentElement", "createTreeWalker"]) {
+              const image = document.createElement("img");
+              image.name = name;
+              host.append(image);
+            }
+          }
+        }, [filler, shape] as const);
+        if (warns) await page.mouse.click(200, 200);
         await page.evaluate(() => navigator.clipboard.writeText("NAVSENTINEL_SENTINEL_DO_NOT_RUN base64"));
         if (warns) {
           await waitForToastMatch(page, /Run-box steps|Do NOT paste/i, 8000);
