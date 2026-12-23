@@ -96,11 +96,12 @@ const MOVE_JOURNEY_MS = 10_000;
 // #898: a form inside a frame can take the whole tab after the page guard judged it.
 // Which frame submitted last tells that apart from a page posting its own form, as
 // sign-in and payment pages do. A frame's submit that the person made (Enter, an approved
-// prompt, or a click in that frame, sent as its age in ms) counts as the page's own.
+// prompt, or a click in that frame) counts as the page's own. After Enter or an approval
+// the frame's script may submit again for 5 s, as a page that fetches a token first does.
+// After a click every submit is judged by the content script, so that one is recorded as
+// 5 s old (`own` is then a number) and covers nothing after it.
 const FRAME_SUBMIT_MS = 60_000;
 const TOP_SUBMIT_MS = 5_000;
-// Enter and an approved prompt report the same submit twice, the second time as the script's.
-const SUBMIT_ECHO_MS = 1_000;
 const lastSubmitByTab = swState.lastSubmitByTab;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
@@ -881,9 +882,8 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       const ts = Date.now() - (message.own | 0);
       // The page's own submit may still be waiting for its server when a frame submits too.
       // What the person did in one frame speaks for no other frame.
-      if (frame && last && (last.by
-        ? last.by === -by && by > 0 && ts - last.ts < SUBMIT_ECHO_MS
-        : ts - last.ts < TOP_SUBMIT_MS)) return;
+      if (frame && last && (!last.by || (by > 0 && last.by === -by)) &&
+        ts - last.ts < TOP_SUBMIT_MS) return;
       lastSubmitByTab.set(tabId, { by, ts });
       swState.persistMap(lastSubmitByTab, "lastSubmit");
     }, false);

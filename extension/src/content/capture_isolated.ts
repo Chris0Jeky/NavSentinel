@@ -736,8 +736,7 @@ let frameClickAt = -Infinity;
 /** Tell the worker which frame submits, so a form that then takes the tab can be undone (#898). */
 function notifySubmit(own = false): void {
   const now = performance.now();
-  const sinceClick = now - frameClickAt;
-  const byPerson = own || (sinceClick < FRAME_CLICK_MS && Math.max(1, sinceClick));
+  const byPerson = own || (now - frameClickAt < FRAME_CLICK_MS && FRAME_CLICK_MS);
   // One submit can arrive twice. The worker itself drops the echo of a person's submit.
   if (!byPerson) {
     if (now - submitNotifiedAt < 250) return;
