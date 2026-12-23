@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Popups are held from the first moment. The guard used to stay off until the settings arrived, which took more than ten seconds on a busy PC.
   - A copy made by a page before the settings arrive is reported too, so an early fake CAPTCHA is no longer missed.
   - A form that opens a new window needs a click on a visible, named control. Since #864 any click on the page was enough.
+  - A click that a page sends to a submit button follows the same rule as the form when it would open a window.
   - Clicks that a page sends to a link follow the popup rules when they would open a window: links outside the document, middle and Ctrl clicks, and named windows.
   - A form cannot pass a new window off as one of the page's own frames, or as the page itself.
   - A page that rewrites its own document with `document.open()` stays covered, and its ordinary buttons keep working.

@@ -76,6 +76,11 @@ It captures blocked or replayable navigation attempts, clipboard write metadata,
 
 #### Form-submit gate
 
+A click the page itself sends (`button.click()` or a dispatched click) can also
+submit a form. When that submit would open a window, the guard judges it at the
+form's submit event by the `requestSubmit()` rule, after the click handlers ran.
+Same-tab forms submitted this way are left to the worker.
+
 `form.submit()` and `form.requestSubmit()` pass without a prompt in two cases:
 
 - **Off mode, or a subframe submitting to itself.** "Itself" is judged on the

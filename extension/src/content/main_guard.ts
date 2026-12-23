@@ -620,6 +620,10 @@ const nativeClickModifiers = [
   capturedGetter<unknown>(mousePrototype, "shiftKey", () => false),
   capturedGetter<unknown>(mousePrototype, "button", () => 0),
 ];
+const nativeEventTarget = capturedGetter<EventTarget | null>(eventPrototype, "target", () => null);
+const nativeStopImmediate = eventPrototype.stopImmediatePropagation;
+const nativeSubmitter = capturedGetter<HTMLElement | null>(SubmitEvent.prototype, "submitter", () => null);
+const nativeGetRootNode = nodePrototype.getRootNode;
 const nativeClick = HTMLElement.prototype.click;
 const nativeNodeType = capturedGetter<number>(nodePrototype, "nodeType", () => 0);
 const nativeParentNode = capturedGetter<Node | null>(nodePrototype, "parentNode", () => null);
@@ -1315,6 +1319,7 @@ function dispatchFormSubmit(
   form: HTMLFormElement,
   request: boolean,
   submitter?: HTMLElement | null,
+  proceed?: () => void,
 ): void {
   const kind = request ? "form_request_submit" : "form_submit";
   const actionUrl = resolveFormAction(form, submitter);
@@ -1322,15 +1327,22 @@ function dispatchFormSubmit(
   const method = submitAttribute(form, submitter, "method");
   const enctype = submitAttribute(form, submitter, "enctype");
   const invokeNative = (): void => {
-    // Preserve native receiver, argument count and exception behavior.
-    if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
-    else nativeApply(nativeFormSubmit, form, []);
+    // This submit is judged already, even inside a scripted click.
+    const outer = inScriptedClick;
+    inScriptedClick = false;
+    try {
+      // Preserve native receiver, argument count and exception behavior.
+      if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
+      else nativeApply(nativeFormSubmit, form, []);
+    } finally {
+      inScriptedClick = outer;
+    }
   };
   const allow = (notifyTab = true): void => {
     postAllowed(kind, actionUrl);
     if (opensPopup) retireRedirects();
     if (notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
-    invokeNative();
+    (proceed ?? invokeNative)();
   };
   const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
   if (isOff() && !opensPopup) {
@@ -1463,9 +1475,43 @@ function holdScriptedLink(node: EventTarget, event?: Event): boolean {
   }
 }
 
-function patchScriptedLinks(): void {
+let inScriptedClick = false;
+
+/** Judge a form that a scripted click submits into a new window like requestSubmit(). */
+function judgeScriptedSubmit(event: Event): void {
+  if (!inScriptedClick || !event.isTrusted || popupGuardOff() || nativeApply(nativeDefaultPrevented, event, [])) return;
+  const form = nativeApply(nativeEventTarget, event, []) as HTMLFormElement;
+  const submitter = nativeApply(nativeSubmitter, event, []);
+  if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) return;
+  // Such a form only closes its dialog, whatever its target.
+  if (natives.lower(submitAttribute(form, submitter, "method") ?? "") === "dialog") return;
+  let allowed = false;
+  dispatchFormSubmit(form, true, submitter, () => { allowed = true; });
+  if (allowed) return;
+  nativeApply(nativePreventDefault, event, []);
+  nativeApply(nativeStopImmediate, event, []);
+}
+
+/** The browser fires the submit event before the click returns, so this flag covers it. */
+function runScriptedClick<T>(node: EventTarget, run: () => T): T {
+  const outer = inScriptedClick;
+  inScriptedClick = true;
+  try {
+    try {
+      // A submit event stays inside its shadow root; the window never sees it.
+      const root = nativeApply(nativeGetRootNode, node as Node, []);
+      if (nativeApply(nativeNodeType, root, []) === 11) natives.on(root as Document, "submit", judgeScriptedSubmit, true);
+    } catch { /* The window, not a node. */ }
+    return run();
+  } finally {
+    inScriptedClick = outer;
+  }
+}
+
+function patchScriptedClicks(): void {
+  onPage(window, "submit", judgeScriptedSubmit);
   softPatchProto(HTMLElement.prototype, "click", function (this: HTMLElement): void {
-    if (!holdScriptedLink(this)) nativeApply(nativeClick, this, []);
+    if (!holdScriptedLink(this)) runScriptedClick(this, () => nativeApply(nativeClick, this, []));
   });
   softPatchProto(EventTarget.prototype, "dispatchEvent", function (this: EventTarget, event: Event): boolean {
     let isClick = false;
@@ -1477,7 +1523,9 @@ function patchScriptedLinks(): void {
     }
     if (isClick && holdScriptedLink(this, event)) return true;
     // eslint-disable-next-line prefer-rest-params -- Forward the supplied argument count untouched.
-    return nativeApply(nativeDispatchEvent, this, arguments as unknown as [Event]);
+    const args = arguments as unknown as [Event];
+    const run = () => nativeApply(nativeDispatchEvent, this, args);
+    return isClick ? runScriptedClick(this, run) : run();
   });
 }
 
@@ -2158,7 +2206,7 @@ patchOpenerLocation();
 patchOpen();
 // No patchLocation(): see LOCATION_INTERCEPTION_BOUNDARY (#458).
 patchForms();
-patchScriptedLinks();
+patchScriptedClicks();
 patchClipboard();
 patchHistory();
 postToIsolated("ns-main-guard-ready");
