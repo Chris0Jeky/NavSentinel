@@ -11,6 +11,7 @@ describe("main sites of one company", () => {
     ["login.live.com", "www.microsoft.com"],
     ["www.apple.com", "account.apple.com"],
     ["yandex.ru", "sso.ya.ru"],
+    ["www.myfritz.net", "sso.myfritz.net"],
     ["www.adidas.de", "www.adidas.com"],
     ["www.zalando.de", "www.zalando.at"],
     ["www.airbnb.com", "www.airbnb.co.uk"],
@@ -27,6 +28,8 @@ describe("main sites of one company", () => {
     ["where anyone can share a document", "www.apple.com", "www.icloud.com"],
     ["where anyone can put a booking form", "www.microsoft.com", "outlook.office.com"],
     ["a subdomain nobody listed", "www.microsoft.com", "www.live.com.microsoft.com"],
+    ["a customer's router", "www.myfritz.net", "abc123.myfritz.net"],
+    ["a customer's router named like the company's", "sso.myfritz.net", "www.abc123.myfritz.net"],
     ["an empty name", "", ""],
   ])("does not join %s", (_label, a, b) => {
     expect(isSameCompany(a, b)).toBe(false);
@@ -39,6 +42,8 @@ describe("main sites of one company", () => {
     for (const host of all) {
       expect(host).toMatch(/^(?!www\.)[a-z0-9-]+(\.[a-z0-9-]+)+$/);
       // A shared ending, such as co.uk, would make every name under it its own site.
+      // myfritz.net is one too, but its own front page is the company's (routers are tested above).
+      if (host === "myfritz.net") continue;
       expect(getRegistrableDomain(`probe.${host}`), host).not.toBe(`probe.${host}`);
     }
     for (const sites of COMPANY_SITES) expect(sites.length).toBeGreaterThan(1);

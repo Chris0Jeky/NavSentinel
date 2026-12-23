@@ -18,6 +18,7 @@ import {
 } from "../shared/allowlist";
 import { getRegistrableDomain } from "../shared/domain";
 import { areSameOrganization } from "../shared/domain_groups";
+import { isHonestLinkClick } from "./honest_link";
 import { computeNRS, getTierAdjustedBlockThreshold, NRS_BLOCK_THRESHOLD, NRS_STRICT_BLOCK_THRESHOLD } from "../shared/nrs";
 import type { NavigationContext } from "../shared/nrs";
 import { resolveFrameNavigationTrustTier } from "../shared/top_sites";
@@ -2107,11 +2108,23 @@ addPersistentListener(
       trustTier,
     });
 
+    const honestLink = nrs >= blockThreshold && isHonestLinkClick({
+      mode,
+      isTopFrame: topFrame,
+      isTrusted: e.isTrusted,
+      isSameTabAnchor,
+      anchor,
+      target: e.target,
+      at: isKeyboardActivation ? null : { x: e.clientX, y: e.clientY },
+      cdsReasons,
+      nrsFactors,
+    });
+
     if (mode !== "off") {
       const hasClickfix = cfScore > 0;
       const interceptBlank = isBlankAnchor && !isAllowed && !explicitNewTab &&
         !smartAllowsBlank && !smartSuppressesBlankPrompt;
-      const blockSameTab = !isBlankAnchor && nrs >= blockThreshold;
+      const blockSameTab = !isBlankAnchor && nrs >= blockThreshold && !honestLink;
       if (interceptBlank || blockSameTab) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2335,7 +2348,9 @@ addPersistentListener(
     // Filter out the repeat-offender factor to prevent feedback loop:
     // recording it would bake +10 into totalNRS, inflating avgNRS and
     // making the domain a permanent repeat offender.
-    if (mode !== "off") {
+    // A link let through for its honest look is left out: its score would make the site a
+    // repeat offender, and the same link would be blocked after a few visits.
+    if (mode !== "off" && !honestLink) {
       const site = siteKeyFromLocation();
       const baseReasons = reasonCodes.filter(r => r !== "nrs_domain_repeat_offender");
       const baseNrs = Math.max(0, cachedDomainRepeatOffender ? nrs - 10 : nrs);

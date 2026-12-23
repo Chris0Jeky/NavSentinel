@@ -737,6 +737,98 @@ test.describe("Redirect Chains", () => {
     }
   });
 
+  test("chain-06 redirects before a page do not block its honest link, but still count against an unnamed one @phase2", async () => {
+    test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
+
+    const redirectServer = await startRedirectChainServer();
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-chain-honest-"));
+    let context: import("@playwright/test").BrowserContext | null = null;
+    try {
+      context = await chromium.launchPersistentContext(userDataDir, {
+        headless: false,
+        timeout: 60_000,
+        args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      });
+      await updateNavigationSettings(context, { debug: true });
+      const away = `${redirectServer.baseUrl.replace("127.0.0.1", "localhost")}/start`;
+      const page = await context.newPage();
+      // Six hops, so the score passes the limit even when a slow click earns no "fast" points.
+      const arriveThroughRedirects = async (): Promise<void> => {
+        await page.goto(`${redirectServer.baseUrl}/start`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+        for (const step of [1, 2, 3, 1, 2, 3]) {
+          await Promise.all([
+            page.waitForURL(`${redirectServer.baseUrl}/redirect/landing-${step}`, { timeout: 10_000 }),
+            page.evaluate((next) => location.assign(`/go/${next}`), step),
+          ]);
+        }
+        await waitForNavSentinelBridge(page);
+        await page.evaluate((href) => {
+          for (const [id, text] of [["unnamed", ""], ["honest", "Go to our other site"]] as const) {
+            const link = Object.assign(document.createElement("a"), { id, href, textContent: text });
+            link.style.cssText = "display:block;width:200px;height:30px;margin:20px";
+            document.body.appendChild(link);
+          }
+          // An empty full-page link: the click lands on the plain box inside it.
+          (window as unknown as { cover: (kind: string) => void }).cover = (kind) => {
+            const link = Object.assign(document.createElement("a"), { id: "cover", href });
+            if (kind === "glass") {
+              // A see-through picture, small enough for a link, over a box the person can see.
+              const play = document.body.appendChild(document.createElement("div"));
+              play.style.cssText = "position:fixed;left:300px;top:200px;width:200px;height:100px;background:red";
+              link.style.cssText = "position:fixed;left:300px;top:200px;z-index:99999";
+              link.appendChild(Object.assign(document.createElement("img"), {
+                src: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+              })).style.cssText = "display:block;width:200px;height:100px";
+              document.body.appendChild(link);
+              return;
+            }
+            link.style.cssText = "position:fixed;inset:0;z-index:99999";
+            link.appendChild(document.createElement("div")).style.cssText = "width:100%;height:100%";
+            document.body.appendChild(link);
+          };
+        }, away);
+        // The page learns of the redirects from the worker a moment after it loads.
+        await expect.poll(() => clickRedirectChainDebugProbe(page), { timeout: 5_000 }).toContain("nrs_redirect_chain_depth");
+      };
+
+      // The redirects count for 15 s only, so a slow PC may need a second journey.
+      await expect(arriveThroughRedirects).toPass({ timeout: 45_000 });
+      await page.locator("#honest").click();
+      await page.waitForURL(away, { timeout: 10_000, waitUntil: "commit" });
+      // The allowed click must stay out of the site's record: a few high scores there would
+      // block the same link again. Arriving once more gives a late write time to land.
+      await expect(arriveThroughRedirects).toPass({ timeout: 30_000 });
+      const sw = await getServiceWorker(context);
+      const record = await sw.evaluate(async () =>
+        JSON.stringify((await chrome.storage.local.get("sentinelsuite:domain_profiles_v1"))["sentinelsuite:domain_profiles_v1"] ?? null));
+      expect(record, "the page's own probe clicks are recorded").toContain('"maxNRS"');
+      const numbers = (key: string): number[] => [...record.matchAll(new RegExp(`"${key}":([\\d.]+)`, "g"))].map((match) => Number(match[1]));
+      expect(Math.max(...numbers("triggerCount"))).toBe(0);
+      expect(Math.max(...numbers("maxNRS"))).toBeLessThan(70);
+
+      const blocks = async (): Promise<number> => (await extractEventLog(context!)).filter((entry) =>
+        entry.kind === "nav_click_block" && entry.reasons?.includes("nrs_redirect_via_known_redirector")).length;
+      for (const kind of ["cover", "glass", "unnamed"]) {
+        await expect(async () => {
+          await arriveThroughRedirects();
+          const before = await blocks();
+          if (kind !== "unnamed") await page.evaluate((k) => (window as unknown as { cover: (kind: string) => void }).cover(k), kind);
+          await page.locator(kind === "unnamed" ? "#unnamed" : "#cover > *").click({ noWaitAfter: true });
+          await expect.poll(blocks, { timeout: 4_000 }).toBe(before + 1);
+          expect(page.url(), kind).toContain("/redirect/landing-3");
+        }).toPass({ timeout: 30_000 });
+      }
+    } finally {
+      if (context) await context.close();
+      await redirectServer.close();
+      try {
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        // On a busy PC Chrome can hold its profile after close; that is not a test result.
+      }
+    }
+  });
+
   test("chain-05 Back and Forward clear stale redirect factors @phase2", async () => {
     test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
 
