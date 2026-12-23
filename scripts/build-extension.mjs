@@ -9,6 +9,7 @@ import { build } from "vite";
 import {
   composeMainGuardScript,
   contentAddressedLoaderPath,
+  credentialLoaderTemplate,
   finalizeUiGuardLoader,
   uiGuardLoaderTemplate,
 } from "./content-loader-contract.mjs";
@@ -111,6 +112,25 @@ function installEarlyUiFence() {
   return revision;
 }
 
+/** Replace CRXJS's credential-guard loader with one that holds early password forms. */
+function installCredentialSubmitHold() {
+  const dist = path.join(root, "extension", "dist");
+  const manifestPath = path.join(dist, "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const entry = manifest.content_scripts?.find((candidate) => /credential_guard/.test(candidate.js?.[0] ?? ""));
+  if (!entry) throw new Error("Credential-guard content-script loader is missing");
+  const generatedPath = path.join(dist, entry.js[0]);
+  const chunkPath = fs.readFileSync(generatedPath, "utf8")
+    .match(/chrome\.runtime\.getURL\(\s*["']([^"']+)["']\s*\)/)?.[1];
+  if (!chunkPath) throw new Error("Credential-guard chunk import is missing from its loader");
+  const loader = credentialLoaderTemplate(chunkPath);
+  const finalScript = contentAddressedLoaderPath(entry.js[0], loader);
+  fs.rmSync(generatedPath, { force: true });
+  fs.writeFileSync(path.join(dist, finalScript), loader, "utf8");
+  entry.js[0] = finalScript;
+  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest)}\n`, "utf8");
+}
+
 /**
  * Replace CRXJS's async MAIN-world loader with one synchronous script (#1219)
  * and drop the guard chunk from web_accessible_resources, where pages could
@@ -168,6 +188,7 @@ const env = { [RELEASE_PROFILE_ENV]: profile.id };
 runNode(viteBin, ["build", "--config", path.join(root, "vite.config.ts")], env);
 const uiGuardRevision = installEarlyUiFence();
 await installSynchronousMainGuard();
+installCredentialSubmitHold();
 // Last manifest edit: from here on Chrome injects nothing until the worker registers it (#455).
 deferPageScripts(path.join(root, "extension", "dist"));
 runNode(path.join(root, "scripts", "check-content-loader-identity.mjs"));

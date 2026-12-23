@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   assertContentAddressedLoader,
+  assertCredentialSubmitHold,
   assertEarlyMainPrelude,
   assertUiFocusFence,
   assertUiGuardRevision,
@@ -38,6 +39,11 @@ if (!fs.existsSync(mainPath)) throw new Error(`MAIN-world guard loader does not 
 const mainLoader = fs.readFileSync(mainPath, "utf8");
 assertContentAddressedLoader(mainScript, mainLoader);
 assertEarlyMainPrelude(mainLoader);
+
+const credentialScript = pageScriptFile(dist, "credential_guard");
+const credentialLoader = fs.readFileSync(path.join(dist, credentialScript), "utf8");
+assertContentAddressedLoader(credentialScript, credentialLoader);
+assertCredentialSubmitHold(credentialLoader);
 
 console.log(
   `[content-loader] final isolated capture loader identity OK; revision=` +

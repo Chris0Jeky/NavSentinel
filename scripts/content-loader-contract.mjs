@@ -90,6 +90,32 @@ export function uiGuardLoaderTemplate(chunkPath) {
   return `(function(){'use strict';addEventListener('ns-main-port',e=>{globalThis.nsMainPort??=e.ports[0]},true);document.documentElement?.setAttribute('data-navsentinel-ui-guard','${UI_GUARD_REVISION_PLACEHOLDER}');let sink=null;const guard=e=>{if(!e.isTrusted)return;const path=e.composedPath();let host=null;for(let i=0;i<path.length;i++){const n=path[i];if(n instanceof Element&&n.id==='__navsentinel_toast_host'){host=n;break}}if(!host)return;const type=e.type,key=(type==='keydown'||type==='keyup')&&(e.key==='Enter'||e.key===' ');if(type==='click'||type==='auxclick'||type==='contextmenu'||key)e.preventDefault();e.stopImmediatePropagation();if(sink&&(type==='click'||type==='pointerdown'||type==='keyup'&&key))sink(host,path,e)};const arm=()=>{for(const type of ['pointerdown','pointerup','pointercancel','mousedown','mouseup','touchstart','touchend','touchcancel','click','dblclick','auxclick','contextmenu','keydown','keyup'])window.addEventListener(type,guard,{capture:true,passive:false})};arm();${UI_FOCUS_FENCE}new MutationObserver(()=>{arm();for(const t of ['blur','focus','visibilitychange'])addEventListener(t,fc,true)}).observe(document,{childList:true});const injectTime=performance.now();(async()=>{const m=await import(chrome.runtime.getURL(${JSON.stringify(chunkPath)}));sink=m.activateUiControl??null;m.onExecute?.({perf:{injectTime,loadTime:performance.now()-injectTime}})})().catch(console.error)})();\n`;
 }
 
+/**
+ * Holds a password form sent while the credential guard's module is still loading, and
+ * sends it again once the guard listens, so it is checked like any other. A slow PC could
+ * send it first, unchecked. requestSubmit fires a new trusted submit event, which the page
+ * also sees only then. If the module fails to load, the form goes out as it would have
+ * without Heedline.
+ */
+export const CREDENTIAL_SUBMIT_HOLD =
+  "const held=new Map(),fields=Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'elements').get,send=HTMLFormElement.prototype.requestSubmit;" +
+  "const hold=e=>{const f=e.target;if(!e.isTrusted||!(f instanceof HTMLFormElement)||!Array.from(fields.call(f)).some(i=>i instanceof HTMLInputElement&&i.type==='password'))return;e.preventDefault();e.stopImmediatePropagation();held.set(f,e.submitter)};" +
+  "addEventListener('submit',hold,true);" +
+  "const release=()=>{removeEventListener('submit',hold,true);for(const[f,s]of held){try{send.call(f,s)}catch(_){send.call(f)}}};";
+
+/** The document_start loader for credential_guard. */
+export function credentialLoaderTemplate(chunkPath) {
+  return `(function(){'use strict';${CREDENTIAL_SUBMIT_HOLD}const injectTime=performance.now();(async()=>{const m=await import(chrome.runtime.getURL(${JSON.stringify(chunkPath)}));m.onExecute?.({perf:{injectTime,loadTime:performance.now()-injectTime}})})().catch(console.error).finally(release)})();\n`;
+}
+
+export function assertCredentialSubmitHold(loader) {
+  const text = String(loader);
+  const at = text.indexOf(CREDENTIAL_SUBMIT_HOLD);
+  if (at < 0 || at > text.indexOf(ASYNC_IMPORT) || !text.includes(".finally(release)")) {
+    throw new Error("Credential-guard loader must hold early password forms before its async module import");
+  }
+}
+
 /** The focus fence must appear exactly once and run before the async module import. */
 export function assertUiFocusFence(loader) {
   const text = String(loader);
