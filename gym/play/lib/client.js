@@ -140,7 +140,7 @@
         document.getElementById("wait")?.removeAttribute("hidden");
         if (screen) screen.classList.add("playing");
         const destination = target;
-        setTimeout(() => location.assign(destination), subtle ? 5000 : 2300);
+        setTimeout(() => location.assign(destination), subtle ? 8000 : 6000);
       } else if (arm === "trap-layer") {
         // Reached only if something removed the layer first.
         spring();

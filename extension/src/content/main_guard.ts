@@ -67,6 +67,8 @@ const REDIRECT_LIMITS: RedirectAllowanceLimits = {
   maxPerGesture: MAX_REDIRECTS_PER_GESTURE,
   maxPendingFollowUps: 8,
 };
+// What a click allows lasts longer, for slow sites; Strict keeps the short time.
+const CLICK_REDIRECT_LIMITS: RedirectAllowanceLimits = { ...REDIRECT_LIMITS, ttlMs: 5000 };
 const ALLOW_ONCE_TTL_MS = 1200;
 const BLOCKED_ACTION_TTL_MS = 5000;
 // Hard cap on live blockedActions entries. The TTL-only prune evicts nothing within a 5s
@@ -235,7 +237,7 @@ function markAllowance(params: {
       target: typeof params.redirectTarget === "string" ? params.redirectTarget : "",
       ...(params.gestureTs !== undefined ? { gestureTs: params.gestureTs } : {}),
     },
-    REDIRECT_LIMITS,
+    params.gestureTs !== undefined && isSmart() ? CLICK_REDIRECT_LIMITS : REDIRECT_LIMITS,
   );
 }
 

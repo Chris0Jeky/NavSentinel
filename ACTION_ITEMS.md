@@ -501,7 +501,7 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   off and withdraw**: the "!" returns. Check the look and wording in both the tab and the popup.
 - **AI-108 (late same-site move):** with the Gym served, open `http://localhost:5173/level10-redirects-and-forms.html`
   and click **Delayed redirect**: the tab moves to `127.0.0.1` and Heedline brings it back with "rolled back". Reload,
-  run `document.querySelector("h1").onclick = () => setTimeout(() => location.assign("level4-visual-mimicry.html"), 2500)`
+  run `document.querySelector("h1").onclick = () => setTimeout(() => location.assign("level4-visual-mimicry.html"), 6500)`
   in DevTools and click the heading: Level 4 opens and stays. A failure gets a revert PR for the merge.
 
 - **AI-109 (#898, forms in frames):** use a site you know with an embedded form that opens its result in the whole tab,

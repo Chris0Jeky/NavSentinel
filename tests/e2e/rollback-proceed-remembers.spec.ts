@@ -14,11 +14,11 @@ const OTHER = "http://elsewhere.test/";
 // Outlasts the typed-address window (5 s), and the pause after an undo and the allowance
 // "Proceed" itself gives (6 s and less), so only the remembered pair can let a move through.
 const SETTLE_MS = 7_000;
-// Longer than the 1.5 s in which a click explains a move.
-const SLOW_SERVER_MS = 2_500;
+// Longer than the 5 s in which a click explains a move.
+const SLOW_SERVER_MS = 6_000;
 
 test("Proceed on an undone move is remembered for that pair of sites @regression", async () => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   expect(fs.existsSync(extensionPath), "build required").toBe(true);
   fs.mkdirSync("test-results", { recursive: true });
   const profile = fs.mkdtempSync(path.resolve("test-results/proceed-profile-"));

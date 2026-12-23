@@ -15,14 +15,14 @@
   <p>This level demonstrates same-tab navigation primitives.</p>
   <ul>
     <li><strong>Immediate redirect</strong> should usually be allowed (it is tightly coupled to the click).</li>
-    <li><strong>Delayed redirect</strong> should be blocked and prompt (it fires after the gesture window).</li>
-    <li><strong>Programmatic form submit</strong> should be blocked and prompt when triggered outside the gesture window.</li>
+    <li><strong>Delayed redirect</strong> should be blocked and prompt (it fires after the 5 seconds a click counts).</li>
+    <li><strong>Programmatic form submit</strong> should be blocked and prompt when triggered after those 5 seconds.</li>
   </ul>
 
   <div id="box">
     <button id="immediate">Immediate redirect</button>
-    <button id="delayed">Delayed redirect (2s)</button>
-    <button id="submitDelayed">Programmatic form submit (2s)</button>
+    <button id="delayed">Delayed redirect (6s)</button>
+    <button id="submitDelayed">Programmatic form submit (6s)</button>
 
     <form id="f" action="level1-basic-opacity.html" method="GET">
       <input type="hidden" name="from" value="level10" />
@@ -48,11 +48,11 @@
     });
 
     delayed.addEventListener('click', () => {
-      setTimeout(() => location.assign(elsewhere('level4-visual-mimicry.html')), 2000);
+      setTimeout(() => location.assign(elsewhere('level4-visual-mimicry.html')), 6000);
     });
 
     submitDelayed.addEventListener('click', () => {
-      setTimeout(() => form.submit(), 2000);
+      setTimeout(() => form.submit(), 6000);
     });
   </script>
 </body>
