@@ -14,9 +14,9 @@ import { readBody } from "./control.js";
 import { buildDebrief } from "./debrief.js";
 import { PAGES, SITE_NAMES, escapeHtml, layout } from "./sites.js";
 import { GOALS, SLOTS } from "./schedule.js";
+import { FINISH_QUESTION } from "./scores.js";
 
 const clientScript = new URL("./client.js", import.meta.url);
-const FINISH_QUESTION = "How many tricks did you notice?";
 const FINISH_CHOICES = ["none", "1 or 2", "3 or 4", "5 or more"];
 
 const listen = (server, port) => new Promise((resolve, reject) => {
@@ -28,7 +28,21 @@ const stop = (server) => new Promise((resolve) => {
   server.closeAllConnections();
 });
 
-export function renderDebrief(debrief) {
+const cell = (value) => escapeHtml(value ?? "unknown");
+const outOf = (part, whole) => (part === null || part === undefined ? "unknown" : `${cell(part)} of ${cell(whole)}`);
+
+/** Newest first. The runs differ in seed and pages, so this is a diary, not a grade. */
+export function renderScores(scores) {
+  if (!scores.length) return "";
+  const rows = scores.slice(-20).reverse().map((s) => `<tr data-run="${escapeHtml(s.id)}"><td>${cell(s.id.slice(0, 10))}</td>
+<td>${cell(s.version)}</td><td>${outOf(s.stopped, s.tricks)}</td><td>${outOf(s.through, s.tricks)}</td>
+<td>${outOf(s.interrupted, s.ordinary)}</td><td>${cell(s.noticed ?? "not answered")}</td><td>${cell(s.seed)}</td></tr>`).join("");
+  return `<h2>Your runs</h2><div class="card" style="overflow-x:auto"><table cellpadding="8" style="border-collapse:collapse;text-align:left">
+<tr><th>Date</th><th>Heedline</th><th>Tricks it stopped</th><th>Tricks that got through</th><th>Ordinary moments it interrupted</th><th>Tricks you noticed</th><th>Seed</th></tr>
+${rows}</table></div>`;
+}
+
+export function renderDebrief(debrief, scores = []) {
   const list = (items) => (items.length ? `<ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul>` : "<p>None.</p>");
   const attacks = debrief.attacks.map((a) => `<div class="card" data-attack="${a.attack}" data-status="${a.status}">
 <h2>${escapeHtml(a.name)}</h2><p>Hidden behind ${escapeHtml(a.hidesBehind)}.</p>
@@ -37,13 +51,13 @@ export function renderDebrief(debrief) {
   const harmless = debrief.harmless.map((h) =>
     `<span data-harmless="${h.slot}" data-interrupted="${h.interrupted}">You ${escapeHtml(h.what)}: ${escapeHtml(h.heedline)}</span>`);
   return `<h1>Debrief</h1>${debrief.heedlineRead ? "" : "<p><b>Heedline's event log was not read in this run, so what it did is unknown.</b></p>"}
-<h2>Tricks</h2>${attacks}<h2>Ordinary moments you reached</h2>${list(harmless)}
+${renderScores(scores)}<h2>Tricks</h2>${attacks}<h2>Ordinary moments you reached</h2>${list(harmless)}
 <h2>Other interruptions</h2>${list(debrief.otherInterruptions.map(escapeHtml))}
 <h2>Goals</h2>${list(debrief.goals.map((g) => `${g.done ? "✔" : "·"} ${escapeHtml(g.text)}`))}
 <h2>Your answers</h2>${list(debrief.answers.map((a) => `${escapeHtml(a.question)} <b>${escapeHtml(a.choice)}</b>`))}`;
 }
 
-export async function startGymServer({ session, record, secure = true, port = 0, sync = async () => {} }) {
+export async function startGymServer({ session, record, secure = true, port = 0, sync = async () => {}, scores }) {
   let pagePort = port;
   const to = (name) => (secure ? `https://${name}.test` : `http://${name}.localhost:${pagePort}`);
 
@@ -51,6 +65,7 @@ export async function startGymServer({ session, record, secure = true, port = 0,
     const heedlineRead = (await sync()) === true;
     const result = buildDebrief({ plan: session.plan, events: record.events, answers: record.answers, heedlineRead });
     record.file("debrief.json", result);
+    scores?.save(result);
     return result;
   };
 
@@ -69,7 +84,7 @@ ${GOALS.map((g) => `<div class="card"><p>${g.text}</p><a class="button" href="${
 <p><a href="/finish">I am finished: show the debrief</a></p>`),
     "/finish": () => desk("Before the debrief", `<h1>${FINISH_QUESTION}</h1><form method="post" action="/finish">
 ${FINISH_CHOICES.map((c) => `<p><button name="choice" value="${c}">${c}</button></p>`).join("")}</form>`),
-    "/debrief": async () => desk("Debrief", renderDebrief(await debrief())),
+    "/debrief": async () => desk("Debrief", renderDebrief(await debrief(), scores?.list())),
   };
 
   const send = (res, status, type, body) => {
