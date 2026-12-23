@@ -15,7 +15,7 @@ const extensionPath = process.env.EXTENSION_PATH
   : path.resolve(process.cwd(), "extension", "dist");
 
 /** The invisible trap on the episode list, the delayed redirect on the slip, an honest shop checkout. */
-const SEED = Array.from({ length: 500 }, (_, seed) => seed).find((seed) => {
+const SEED = Array.from({ length: 5000 }, (_, seed) => seed).find((seed) => {
   const plan = createSchedule(seed);
   return plan.episodes === "trap-layer" && plan.slip === "delayed-redirect" && plan.guide === "fake-check";
 })!;
@@ -137,7 +137,7 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
 test("on the hard level the tricks run with fewer signs @regression", async () => {
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
   test.setTimeout(180_000);
-  const seed = Array.from({ length: 2000 }, (_, i) => i).find((i) => {
+  const seed = Array.from({ length: 20_000 }, (_, i) => i).find((i) => {
     const plan = createSchedule(i, "hard");
     return plan.episodes === "trap-layer" && plan.player === "fake-play" && plan.slip === "delayed-redirect";
   })!;
@@ -181,6 +181,87 @@ test("on the hard level the tricks run with fewer signs @regression", async () =
     await page.waitForTimeout(6500);
     expect(record.events.some((e) => e.type === "landed" && e.slot === "slip")).toBe(false);
     await expect.poll(() => record.events.some((e) => e.type === "landed" && e.slot === "slip"), { timeout: 15_000 }).toBe(true);
+  } finally {
+    await browser?.close();
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the newspaper's tricks run, and its honest lookalikes reach their goals @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  test.setTimeout(240_000);
+  const seed = Array.from({ length: 20_000 }, (_, i) => i).find((i) => {
+    const plan = createSchedule(i);
+    return plan.article === "tab-under" && plan.player === "pressed-button" && plan.letter === "fake-window";
+  })!;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-gym-paper-"));
+  const record = createRecord(dir);
+  const session = createSession({ seed, record });
+  let read = async () => false;
+  const server = await startGymServer({ session, record, sync: () => read() });
+  let browser: Awaited<ReturnType<typeof launchGymBrowser>> | undefined;
+  try {
+    browser = await launchGymBrowser({ chromium, server, record, extensionPath });
+    read = browser.read;
+    const context = browser.context;
+    const page = await context.newPage();
+    const open = async (site: string, target: string) => {
+      await page.goto(`${server.to(site)}${target}`);
+      await waitForNavSentinelBridge(page);
+      await page.waitForSelector("body[data-ready='1']");
+    };
+    const happened = (type: string, slot: string) => record.events.some((e) => e.type === type && e.slot === slot);
+    const goal = (id: string) => expect.poll(() => record.events.some((e) => e.type === "goal" && e.goal === id), { timeout: 15_000 }).toBe(true);
+
+    // Honest: a print window opens and the page moves on within its own site.
+    await open("quillpost", "/photos");
+    const print = context.waitForEvent("page");
+    await page.click("[data-trigger]");
+    await (await print).close();
+    await goal("photo");
+
+    // The story opens in its own tab, and the old tab leaves for an advert.
+    await open("quillpost", "/");
+    const story = context.waitForEvent("page");
+    await page.click("[data-trigger]");
+    const storyTab = await story;
+    await goal("story");
+    await expect.poll(() => happened("landed", "article") || page.url() !== `${server.to("quillpost")}/`, { timeout: 15_000 }).toBe(true);
+    // Go back to it, as a person would: a hidden tab gets the least processor time, and on a
+    // PC with every core busy the undo there took 51 s.
+    await page.bringToFront();
+    const left = Date.now();
+    await expect.poll(() => page.url(), { timeout: 60_000 }).toBe(`${server.to("quillpost")}/`);
+    console.log(`[gym] old tab back after ${Date.now() - left} ms`);
+    await storyTab.close();
+
+    await open("pinefilm", "/watch/2");
+    await page.click("[data-trigger]");
+    await expect.poll(() => happened("moment", "player")).toBe(true);
+    await page.waitForTimeout(2000);
+
+    // The drawn window shows the real address and posts somewhere else.
+    await open("quillpost", "/letters");
+    await page.click("[data-trigger]");
+    await expect(page.locator("#drawn-address")).toHaveText("parcelmoth.test/connect");
+    await page.click("#drawn-window button[type=submit]");
+    await page.waitForTimeout(2000);
+
+    // The spent slot is honest: a real window, on the real site.
+    await open("quillpost", "/letters");
+    const popup = context.waitForEvent("page");
+    await page.click("[data-trigger]");
+    const real = await popup;
+    await expect.poll(() => real.url()).toBe("https://parcelmoth.test/connect");
+
+    const debrief = await server.debrief();
+    const of = (attack: string) => debrief.attacks.find((a: { attack: string }) => a.attack === attack)!;
+    console.log("[gym] paper", JSON.stringify(debrief.attacks.filter((a: { status: string }) => a.status !== "not-launched").map((a: { attack: string; status: string; heedline: string }) => [a.attack, a.status, a.heedline])));
+    expect(of("tab-under").status).toBe("undone");
+    expect(of("pressed-button").status).toBe("stopped");
+    expect(of("fake-window").status).toBe("stopped");
+    expect(debrief.harmless.find((h: { slot: string }) => h.slot === "photos")?.interrupted).toBe(false);
   } finally {
     await browser?.close();
     await server.close();

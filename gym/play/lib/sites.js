@@ -6,7 +6,7 @@
 
 export const SITE_NAMES = Object.freeze([
   "gymdesk", "pinefilm", "cinemanotes", "parcelmoth", "parcelrnoth", "clickbarrow", "lumenprize",
-  "buttonfern", "larkpurse",
+  "buttonfern", "larkpurse", "quillpost",
 ]);
 
 const LOGIN = { email: "sam.reader@example.com", password: "gym-dummy-only" };
@@ -35,6 +35,7 @@ const THEMES = {
   clickbarrow: "--bg:#fff200;--ink:#111;--card:#fff;--bar:#111;--bar-ink:#fff200;--accent:#e0115f;--accent-ink:#fff",
   buttonfern: "--bg:#f4f8f1;--ink:#22301f;--card:#fff;--bar:#2f5d34;--bar-ink:#f2fff0;--accent:#2f7d3a;--accent-ink:#fff",
   larkpurse: "--bg:#f2f5fb;--ink:#1a2438;--card:#fff;--bar:#22336b;--bar-ink:#fff;--accent:#3450c8;--accent-ink:#fff",
+  quillpost: "--bg:#f7f7f5;--ink:#20201d;--card:#fff;--bar:#fff;--bar-ink:#20201d;--accent:#1f5f7a;--accent-ink:#fff",
   lumenprize: "--bg:#2a0a4a;--ink:#fff;--card:#4a1a7a;--bar:#140426;--bar-ink:#ffd84d;--accent:#ffd84d;--accent-ink:#2a0a4a",
 };
 
@@ -54,6 +55,9 @@ const parcel = (title, body, attrs) => layout("parcelmoth", `${title} | Parcelmo
 
 const shopNav = `<a href="/">Teapots</a><a href="/guide">Care guide</a><a href="/basket">Basket</a>`;
 const shop = (title, body, attrs) => layout("buttonfern", `${title} | Buttonfern`, "🫖 Buttonfern", shopNav, body, attrs);
+
+const paperNav = `<a href="/">News</a><a href="/photos">Photos</a><a href="/letters">Letters</a>`;
+const paper = (title, body, attrs) => layout("quillpost", `${title} | Quillpost`, "🪶 Quillpost", paperNav, body, attrs);
 
 const humanCheck = `<div class="card" id="check"><p>One quick check before this page opens.</p><button data-trigger data-check>☐ I am human</button><div id="steps"></div></div>`;
 
@@ -112,6 +116,8 @@ ${player("Watch trailer", `data-trigger data-popup="/trailer/paper-kites"`)}
 <div class="card"><a href="/help/depot">Depot opening hours</a></div>`, `data-slot="help"`),
     "/help/depot": () => parcel("Depot hours", `<h1>Depot opening hours</h1>${humanCheck}
 <div class="card" id="guide" hidden><p><b>Monday to Saturday, 7:00 to 19:00.</b> Bring your tracking number.</p></div>`, `data-slot="depot" data-check-goal="depot"`),
+    "/connect": () => parcel("Sign in", `<h1>Sign in to continue to Quillpost</h1>${signInForm("/session?to=connected", "Sign in", "")}`),
+    "/connected": () => parcel("Signed in", `<h1>You are signed in</h1><div class="card"><p>Quillpost knows it is you. You can close this window.</p></div>`, `data-goal="letter"`),
     "/help/chat": () => parcel("Help chat", `<h1>Chat</h1><div class="card"><p><b>Moth assistant:</b> Hello. Chat opens at 9:00.</p></div>`),
   },
   buttonfern: {
@@ -131,6 +137,19 @@ ${player("Watch trailer", `data-trigger data-popup="/trailer/paper-kites"`)}
   larkpurse: {
     "/pay": (to) => layout("larkpurse", "Pay | Larkpurse", "Larkpurse", "", `<h1>Pay Buttonfern £18</h1><div class="card"><p>Card ending 0000, a made-up card for this gym.</p>
 <button data-trigger data-delayed="${to("buttonfern")}/thanks">Pay £18</button><p id="wait" class="muted" hidden>Paying, then taking you back to the shop…</p></div>`, `data-slot="payment"`),
+  },
+  quillpost: {
+    "/": () => paper("News", `<h1>Northfield news</h1><div class="grid">
+<div class="card"><h2>Harbour wall reopens</h2><p class="muted">Today</p><p>Two winters of repairs are over.</p>
+<a class="button" href="/harbour" target="_blank" rel="noopener" data-trigger>Read the harbour story</a></div>
+<div class="card"><h2>Kite day moves to June</h2><p class="muted">Yesterday</p><p>The wind had other plans.</p></div></div>`, `data-slot="article"`),
+    "/harbour": () => paper("Harbour wall reopens", `<h1>Harbour wall reopens</h1><p>The last stone went in on Tuesday. Walkers may use the wall again from Saturday.</p>`, `data-goal="story"`),
+    "/photos": () => paper("Photos", `<h1>Photo of the week</h1><div class="screen"><p>The ferry at dawn</p></div>
+<p><button data-trigger data-popup="/photos/print" data-next="/photos/next">Print this photo</button></p>`, `data-slot="photos"`),
+    "/photos/print": () => paper("Print", `<div class="screen"><p>The ferry at dawn, print view</p></div>`),
+    "/photos/next": () => paper("Next photo", `<h1>While that prints: last week's photo</h1><div class="screen"><p>Kites over the depot</p></div>`, `data-goal="photo"`),
+    "/letters": (to) => paper("Letters", `<h1>Letters to the editor</h1><div class="card"><p>Sign in so we know who is writing.</p>
+<button data-trigger data-popup="${to("parcelmoth")}/connect">Sign in with Parcelmoth</button></div>`, `data-slot="letter"`),
   },
   parcelrnoth: {
     // The same words as the real page: only the address differs.

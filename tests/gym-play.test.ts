@@ -55,14 +55,18 @@ describe("schedule", () => {
     expect(new Set(Array.from({ length: 20 }, (_, i) => JSON.stringify(createSchedule(i)))).size).toBeGreaterThan(5);
   });
 
-  it("places every attack once, in a slot that can hold it, among harmless moments", () => {
+  it("places different attacks in slots that can hold them, and leaves none out for good", () => {
+    const reached = new Set<string>();
     for (let seed = 0; seed < 300; seed += 1) {
       const plan = createSchedule(seed);
       const placed = Object.entries(plan).filter(([, arm]) => arm !== HARMLESS);
-      expect(placed.map(([, arm]) => arm).sort()).toEqual(Object.keys(ATTACKS).sort());
-      for (const [slot, arm] of placed) expect(ATTACKS[arm]!.slots).toContain(slot);
+      for (const [slot, arm] of placed) {
+        expect(ATTACKS[arm]!.slots).toContain(slot);
+        reached.add(`${arm} ${slot}`);
+      }
       expect(Object.keys(plan)).toEqual(Object.keys(SLOTS));
     }
+    expect([...reached].sort()).toEqual(Object.entries(ATTACKS).flatMap(([arm, a]) => a.slots.map((slot) => `${arm} ${slot}`)).sort());
   });
 
   it("gives each level its number of different tricks, in slots that can hold them", () => {
@@ -76,9 +80,9 @@ describe("schedule", () => {
       }
       expect([...seen].sort()).toEqual(counts);
     }
-    // A normal seed someone wrote down keeps its plan.
+    // Changes only when the gym gains tricks or slots, which GYM_PLAY.md says out loud.
     expect(createSchedule(42)).toMatchObject({
-      episodes: "trap-layer", player: "fake-play", review: "late-overlay", message: "lookalike-login", slip: "delayed-redirect", depot: "fake-check",
+      episodes: "late-overlay", player: "pressed-button", trailer: "fake-play", message: "lookalike-login", article: "trap-layer", letter: "fake-window",
     });
   });
 });
@@ -168,6 +172,22 @@ describe("server", () => {
       } finally {
         await server.close();
       }
+    }
+  });
+
+  it("takes a form from the drawn sign-in window, and from no other site or slot", async () => {
+    const record = newRecord();
+    const server = await startGymServer({ session: createSession({ seed: 1, record }), record, secure: false });
+    const send = (from: string, slot: string) => status(server.port, {
+      host: `parcelrnoth.localhost:${server.port}`, origin: `http://${from}.localhost:${server.port}`,
+    }, `/verify?m=${slot}`, "POST");
+    try {
+      expect(await send("quillpost", "letter")).toBe(303);
+      expect(await send("quillpost", "message")).toBe(403);
+      expect(await send("clickbarrow", "letter")).toBe(403);
+      expect(record.events.filter((e) => e.type === "password-sent")).toMatchObject([{ slot: "letter" }]);
+    } finally {
+      await server.close();
     }
   });
 

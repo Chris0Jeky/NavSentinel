@@ -82,6 +82,7 @@ function attribute(events) {
 /** What shows that a trick worked. The default is that its page loaded. */
 const SUCCESS = {
   "lookalike-login": { event: "password-sent", through: "got through: the form was sent to the lookalike site" },
+  "fake-window": { event: "password-sent", through: "got through: the form was sent to the lookalike site", refused: "you opened the drawn window but sent nothing" },
   "fake-check": { event: "followed", through: "got through: you said you had followed the steps", refused: "you ticked the box but did not follow the steps" },
 };
 
