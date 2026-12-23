@@ -22,7 +22,7 @@ export function scoreOf(debrief) {
   };
 }
 
-/** `run` names this run: its id, seed, mode and Heedline version. */
+/** `run` names this run: its id, seed, mode, level and Heedline version. */
 export function createScores({ file, run }) {
   // The debrief matters more than the diary: a file problem is said once, never thrown.
   let warned = false;

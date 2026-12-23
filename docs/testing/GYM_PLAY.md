@@ -26,7 +26,12 @@ is deleted.
 The runner accepts Heedline's consent question in that throwaway profile only, and
 refuses to start if Heedline is not running on the gym page.
 
-- Repeat a run: `npm run gym:play -- --seed 1234` (the seed is printed at the end).
+- Choose a level: `npm run gym:play -- --level easy`, `normal` (the default) or `hard`.
+  - `easy`: three tricks, and the list page says so.
+  - `normal`: all six tricks, without saying how many.
+  - `hard`: two to six tricks that hide better. The invisible layer covers only the link, the
+    fake play button also plays the video, and the redirect waits five seconds.
+- Repeat a run: `npm run gym:play -- --level normal --seed 1234` (both are printed at the end).
   A seed gives the same plan only until the gym gains new tricks.
 - With an AI agent sitting in: see [gym/play/AGENT.md](../../gym/play/AGENT.md).
 
@@ -52,7 +57,7 @@ Typed text and passwords are never read or stored. No screenshots or video.
 The debrief lists your last 20 runs: tricks Heedline stopped, tricks that got
 through, ordinary moments it interrupted, and how many tricks you said you noticed.
 They come from `.heedline-gym/scores.jsonl` in your user folder, outside the
-repository. It holds the time, seed, mode and Heedline version of each run, the counts
+repository. It holds the time, seed, level, mode and Heedline version of each run, the counts
 and your answer about how many tricks you noticed. It holds no addresses.
 Delete the file to start again. Runs differ in seed and pages, so read it as a diary,
 not a grade.
@@ -84,4 +89,4 @@ Not measured there:
   may have been stopped by Chrome, or not tried fully.
 - A warning on the genuine sign-in is real: Heedline asks the first time you send
   a password to a site you have not marked trusted.
-- Six tricks on invented sites are practice, not a measure of protection.
+- A few tricks on invented sites are practice, not a measure of protection.

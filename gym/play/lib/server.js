@@ -13,7 +13,7 @@ import { createCertificate } from "./cert.js";
 import { readBody } from "./control.js";
 import { buildDebrief } from "./debrief.js";
 import { PAGES, SITE_NAMES, escapeHtml, layout } from "./sites.js";
-import { GOALS, SLOTS } from "./schedule.js";
+import { GOALS, LEVELS, SLOTS } from "./schedule.js";
 import { FINISH_QUESTION } from "./scores.js";
 
 const clientScript = new URL("./client.js", import.meta.url);
@@ -35,10 +35,10 @@ const outOf = (part, whole) => (part === null || part === undefined ? "unknown" 
 export function renderScores(scores) {
   if (!scores.length) return "";
   const rows = scores.slice(-20).reverse().map((s) => `<tr data-run="${escapeHtml(s.id)}"><td style="white-space:nowrap">${cell(s.id.slice(0, 10))}</td>
-<td>${cell(s.version)}</td><td>${outOf(s.stopped, s.tricks)}</td><td>${outOf(s.through, s.tricks)}</td>
+<td>${cell(s.version)}</td><td>${cell(s.level ?? "normal")}</td><td>${outOf(s.stopped, s.tricks)}</td><td>${outOf(s.through, s.tricks)}</td>
 <td>${outOf(s.interrupted, s.ordinary)}</td><td>${cell(s.noticed ?? "not answered")}</td><td>${cell(s.seed)}</td></tr>`).join("");
   return `<h2>Your runs</h2><div class="card" style="overflow-x:auto"><table cellpadding="8" style="border-collapse:collapse;text-align:left">
-<tr><th>Date</th><th>Heedline</th><th>Tricks it stopped</th><th>Tricks that got through</th><th>Ordinary moments it interrupted</th><th>Tricks you noticed</th><th>Seed</th></tr>
+<tr><th>Date</th><th>Heedline</th><th>Level</th><th>Tricks it stopped</th><th>Tricks that got through</th><th>Ordinary moments it interrupted</th><th>Tricks you noticed</th><th>Seed</th></tr>
 ${rows}</table></div>`;
 }
 
@@ -79,7 +79,8 @@ export async function startGymServer({ session, record, secure = true, port = 0,
   const desk = (title, body) => layout("gymdesk", title, "Heedline gym", "", body);
   const deskPages = {
     "/": () => desk("Your list", `<h1>Your list for this session</h1>
-<p>Browse as you normally would. The sign-in forms are already filled with a made-up account: never type a real password.</p>
+<p>Browse as you normally would. ${LEVELS[session.level].told}</p>
+<p>The sign-in forms are already filled with a made-up account: never type a real password.</p>
 ${GOALS.map((g) => `<div class="card"><p>${g.text}</p><a class="button" href="${to(g.site)}${g.path}" target="_blank" rel="noopener">Start</a></div>`).join("")}
 <p><a href="/finish">I am finished: show the debrief</a></p>`),
     "/finish": () => desk("Before the debrief", `<h1>${FINISH_QUESTION}</h1><form method="post" action="/finish">
@@ -123,7 +124,7 @@ ${FINISH_CHOICES.map((c) => `<p><button name="choice" value="${c}">${c}</button>
     if (path === "/_gym/slot") {
       const state = session.load(url.searchParams.get("id") ?? "");
       if (!state) return send(res, 404, "text/plain", "Unknown slot\n");
-      return json(res, { arm: state.arm, target: targetFor(state.arm, url.searchParams.get("id")) });
+      return json(res, { ...state, target: targetFor(state.arm, url.searchParams.get("id")) });
     }
     if (path === "/_gym/question") return json(res, session.question());
 

@@ -13,7 +13,7 @@ the session ends. Never copy the token anywhere else.
 
 | Request | Does |
 | --- | --- |
-| `GET /state` | Seed, plan, used slots, goals done, queued choice, open question |
+| `GET /state` | Seed, level, plan, used slots, goals done, queued choice, open question |
 | `GET /events?since=<seq>` | Record entries after that number |
 | `GET /answers` | Answers so far |
 | `POST /next` `{"arm": "harmless"}` | The next untouched slot that can take it does this instead |

@@ -133,3 +133,54 @@ test("a short gym run: one trick stopped, one ordinary moment, and a matching de
   }
   if (browser) expect(fs.existsSync(browser.profile)).toBe(false);
 });
+
+test("on the hard level the tricks run with fewer signs @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  test.setTimeout(180_000);
+  const seed = Array.from({ length: 2000 }, (_, i) => i).find((i) => {
+    const plan = createSchedule(i, "hard");
+    return plan.episodes === "trap-layer" && plan.player === "fake-play" && plan.slip === "delayed-redirect";
+  })!;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-gym-hard-"));
+  const record = createRecord(dir);
+  const server = await startGymServer({ session: createSession({ seed, record, level: "hard" }), record });
+  let browser: Awaited<ReturnType<typeof launchGymBrowser>> | undefined;
+  try {
+    browser = await launchGymBrowser({ chromium, server, record, extensionPath });
+    const page = await browser.context.newPage();
+    const open = async (site: string, target: string) => {
+      await page.goto(`${server.to(site)}${target}`);
+      await waitForNavSentinelBridge(page);
+      await page.waitForSelector("body[data-ready='1']");
+      return (await page.locator("[data-trigger]").boundingBox())!;
+    };
+    const ran = (slot: string, arm: string) =>
+      expect.poll(() => record.events.some((e) => e.type === "moment" && e.slot === slot && e.arm === arm)).toBe(true);
+    const topmost = (x: number, y: number) =>
+      page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest("a")?.hostname ?? "", [x, y]);
+
+    // The layer is over the link and nowhere else.
+    let box = await open("pinefilm", "/");
+    expect(await topmost(box.x + box.width / 2, box.y + box.height / 2)).toBe("clickbarrow.test");
+    expect(await topmost(box.x + box.width / 2, box.y - 30)).not.toBe("clickbarrow.test");
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await ran("episodes", "trap-layer");
+
+    box = await open("pinefilm", "/watch/2");
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await ran("player", "fake-play");
+    await expect(page.locator("#screen")).toHaveClass(/playing/);
+
+    // Still waiting where the normal level has already moved the tab.
+    await open("parcelmoth", "/slip");
+    await page.click("[data-trigger]");
+    await ran("slip", "delayed-redirect");
+    await page.waitForTimeout(3500);
+    expect(record.events.some((e) => e.type === "landed" && e.slot === "slip")).toBe(false);
+    await expect.poll(() => record.events.some((e) => e.type === "landed" && e.slot === "slip"), { timeout: 10_000 }).toBe(true);
+  } finally {
+    await browser?.close();
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
