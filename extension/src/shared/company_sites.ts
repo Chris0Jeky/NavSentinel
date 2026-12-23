@@ -19,6 +19,8 @@ export const COMPANY_SITES: readonly (readonly string[])[] = [
     "bing.com", "msn.com", "xbox.com"],
   ["apple.com", "account.apple.com", "appleid.apple.com"],
   ["yandex.ru", "yandex.com", "yandex.by", "ya.ru", "passport.yandex.ru", "sso.passport.yandex.ru", "sso.ya.ru"],
+  // Routers get names under myfritz.net, so only these two exact addresses are the company's.
+  ["myfritz.net", "sso.myfritz.net"],
   countries("adidas", "com co.uk de fr es it nl ca pl ie at ch be se"),
   countries("zalando", "com co.uk de fr es it nl pl at ch be se dk fi no cz ie"),
   countries("airbnb", "com co.uk de fr es it ca com.au co.in nl ie pt pl se at ch be com.br mx"),

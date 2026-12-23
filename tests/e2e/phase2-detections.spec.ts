@@ -749,36 +749,50 @@ test.describe("Redirect Chains", () => {
         timeout: 60_000,
         args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
       });
+      await updateNavigationSettings(context, { debug: true });
       const away = `${redirectServer.baseUrl.replace("127.0.0.1", "localhost")}/start`;
       const page = await context.newPage();
-      await page.goto(`${redirectServer.baseUrl}/start`, { waitUntil: "domcontentloaded", timeout: 20_000 });
-      for (const step of [1, 2, 3]) {
-        await waitForNavSentinelBridge(page);
-        await Promise.all([
-          page.waitForURL(`${redirectServer.baseUrl}/redirect/landing-${step}`, { timeout: 10_000 }),
-          page.locator("#next").click(),
-        ]);
-      }
-      await waitForNavSentinelBridge(page);
-      await page.evaluate((href) => {
-        for (const [id, text] of [["unnamed", ""], ["honest", "Go to our other site"]] as const) {
-          const link = Object.assign(document.createElement("a"), { id, href, textContent: text });
-          link.style.cssText = "display:block;width:200px;height:30px;margin:20px";
-          document.body.appendChild(link);
+      // Six hops, so the score passes the limit even when a slow click earns no "fast" points.
+      const arriveThroughRedirects = async (): Promise<void> => {
+        await page.goto(`${redirectServer.baseUrl}/start`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+        for (const step of [1, 2, 3, 1, 2, 3]) {
+          await Promise.all([
+            page.waitForURL(`${redirectServer.baseUrl}/redirect/landing-${step}`, { timeout: 10_000 }),
+            page.evaluate((next) => location.assign(`/go/${next}`), step),
+          ]);
         }
-      }, away);
+        await waitForNavSentinelBridge(page);
+        await page.evaluate((href) => {
+          for (const [id, text] of [["unnamed", ""], ["honest", "Go to our other site"]] as const) {
+            const link = Object.assign(document.createElement("a"), { id, href, textContent: text });
+            link.style.cssText = "display:block;width:200px;height:30px;margin:20px";
+            document.body.appendChild(link);
+          }
+        }, away);
+        // The page learns of the redirects from the worker a moment after it loads.
+        await expect.poll(() => clickRedirectChainDebugProbe(page), { timeout: 5_000 }).toContain("nrs_redirect_chain_depth");
+      };
 
-      await page.locator("#unnamed").click();
-      await expect.poll(async () => (await extractEventLog(context!)).filter((entry) => entry.kind === "nav_click_block")
-        .flatMap((entry) => entry.reasons ?? []), { timeout: 10_000 }).toContain("nrs_redirect_via_known_redirector");
-      expect(page.url()).toContain("/redirect/landing-3");
-
+      // The redirects count for 15 s only, so a slow PC may need a second journey.
+      await expect(arriveThroughRedirects).toPass({ timeout: 45_000 });
       await page.locator("#honest").click();
       await page.waitForURL(away, { timeout: 10_000, waitUntil: "commit" });
+
+      await expect(async () => {
+        await arriveThroughRedirects();
+        await page.locator("#unnamed").click({ noWaitAfter: true });
+        await expect.poll(async () => (await extractEventLog(context!)).filter((entry) => entry.kind === "nav_click_block")
+          .flatMap((entry) => entry.reasons ?? []), { timeout: 4_000 }).toContain("nrs_redirect_via_known_redirector");
+        expect(page.url()).toContain("/redirect/landing-3");
+      }).toPass({ timeout: 45_000 });
     } finally {
       if (context) await context.close();
       await redirectServer.close();
-      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      try {
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        // On a busy PC Chrome can hold its profile after close; that is not a test result.
+      }
     }
   });
 

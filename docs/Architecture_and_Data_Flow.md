@@ -228,7 +228,8 @@ The accurate summary is therefore: **a top-frame script redirect is rolled back
 after it commits when it crosses to a different registrable domain, no allowance
 covers it and none of the suppression windows above is open.** A redirect that
 stays on the same registrable domain, or goes between two listed main sites of one
-company (`extension/src/shared/company_sites.ts`), is never rolled back.
+company (`extension/src/shared/company_sites.ts`), is never rolled back. A move is judged
+from the page its journey started on, not from the last stop on the way.
 
 The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
 5 s click allowance expires, and at 6 s the page moves the tab from
@@ -559,6 +560,10 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
 - Navigations within 10 seconds correlated as a chain, capped at 10 hops
 - Known redirector patterns (URL shorteners, ad networks) detected via `isKnownRedirector()`
 - NRS factors: `nrs_redirect_chain_depth` (+5/hop over threshold 2, cap 25) and `nrs_redirect_via_known_redirector` (+15/hop, cap 30)
+- In Smart mode these two never block a real click on an ordinary same-tab link by themselves
+  (`isArrivalOnlyScore`): they say how the person reached the page, not where the link goes.
+  They count again as soon as the click shows any deception or any other warning sign adds
+  to the score. Strict still blocks on them.
 
 ## DOM mutation monitoring
 
