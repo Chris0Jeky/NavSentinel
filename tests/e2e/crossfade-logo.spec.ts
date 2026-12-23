@@ -10,10 +10,10 @@ import { getServiceWorker, readToastText, waitForNavSentinelBridge } from "./ext
 const extensionPath = path.resolve(process.env.EXTENSION_PATH ?? "extension/dist");
 const SITE = "http://logo.test/";
 const picture = (colour: string) =>
-  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="30"><rect width="120" height="30" fill="${colour}"/></svg>`)}`;
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 30"><rect width="120" height="30" fill="${colour}"/></svg>`)}`;
 const STACKED = "position:absolute;inset:0;width:120px;height:30px;";
-const page = (shownOpacity: number) => `<!doctype html><title>Logo</title><body>
-  <a id="logo" href="/home" aria-label="Example home" style="position:relative;display:block;width:120px;height:30px">
+const page = (shownOpacity: number, href: string) => `<!doctype html><title>Logo</title><body>
+  <a id="logo" href="${href}" aria-label="Example home" style="position:relative;display:block;width:120px;height:30px">
     <img alt="" src="${picture("teal")}" style="${STACKED}opacity:${shownOpacity}">
     <img alt="" src="${picture("white")}" style="${STACKED}opacity:0">
   </a>`;
@@ -32,7 +32,8 @@ test("a click on a logo that fades between two pictures goes through @regression
     await getServiceWorker(context);
     await context.route(`${SITE}**`, (route) => route.fulfill({
       contentType: "text/html",
-      body: page(route.request().url().endsWith("/hidden") ? 0 : 1),
+      // The blocked link leaves the site, so its score does not hang on a fast click.
+      body: route.request().url().endsWith("/hidden") ? page(0, "http://elsewhere.test/") : page(1, "/home"),
     }));
     const tab = await context.newPage();
 
