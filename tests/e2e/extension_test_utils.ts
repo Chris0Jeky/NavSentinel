@@ -367,7 +367,7 @@ export async function frameViewportOffset(frame: Frame): Promise<{ x: number; y:
   return { x, y };
 }
 
-export async function clickToastButton(target: Page | Frame, label: string): Promise<void> {
+export async function clickToastButton(target: Page | Frame, label: string, repeat = true): Promise<void> {
   // Trusted activation only (#783): extension-owned controls ignore
   // page-synthesized clicks, so resolve the button's viewport coordinates
   // and drive a real (trusted) mouse click at that point — the same pattern
@@ -377,6 +377,17 @@ export async function clickToastButton(target: Page | Frame, label: string): Pro
   const point = await toastButtonPoint(target, label);
   const offset = await frameViewportOffset(frame);
   await frame.page().mouse.click(point.x + offset.x, point.y + offset.y);
+  if (label === "Dismiss") return; // Never gated.
+  // On a stalled machine the gate refuses a press by design and the card asks for
+  // another. Do what it asks once, and name a second refusal. A press that worked may
+  // have navigated the page away, so a failed read means it was not refused. A brief
+  // Undo card can still run out before the second press on a very slow machine.
+  const refused = await evaluateInToast(frame, (roots) =>
+    roots.some((root) => root.querySelector(".body")?.textContent?.startsWith("Not ready yet, press again"))).catch(() => false);
+  if (!refused) return;
+  if (!repeat) throw new Error(`Toast button "${label}" refused two presses as not ready`);
+  console.log(`[toast] "${label}" press refused as not ready; pressing again`);
+  await clickToastButton(target, label, false);
 }
 
 /** Focus a toast button and activate it with a real key press. */
