@@ -144,13 +144,43 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(decodePslTrie(text)).toEqual(trie);
   });
 
+  const SECTIONS = "// ===BEGIN ICANN DOMAINS===\nuk\nco.uk\nac.uk\n*.ck\n!www.ck\n// ===END ICANN DOMAINS===\n" +
+    "// ===BEGIN PRIVATE DOMAINS===\n123.uk\nshop.co.uk\n*.host.uk\nhost.uk\na.b.ck\n// ===END PRIVATE DOMAINS===\n";
+
+  it("carries the PRIVATE section as the value 2, behind one marker per node", () => {
+    const trie = buildTrie(parsePSL(SECTIONS));
+    expect(trie).toEqual({
+      uk: { "": 1, co: { "": 1, shop: 2 }, ac: 1, "123": 2, host: { "": 2, "*": 2 } },
+      ck: { "*": 1, www: { "!": 1 }, b: { a: 2 } },
+    });
+    // "123" sorts first in a JS object, yet stays behind the marker; "ac" after a marked node is ICANN again.
+    const text = encodeTrie(trie);
+    expect(text).toBe("+uk{+co{-,shop},ac,-,123,+host{*}},ck{*,www{!},-,b{a}}");
+    expect(decodePslTrie(text)).toEqual(trie);
+  });
+
+  it("refuses what the marker cannot express", () => {
+    expect(() => parsePSL("-.uk")).toThrow(/Malformed PSL rule/);
+    expect(() => encodeTrie(buildTrie(parsePSL("a.b.uk\n// ===BEGIN PRIVATE DOMAINS===\nb.uk")))).toThrow(/below PRIVATE/);
+    expect(() => packTrie(buildTrie(parsePSL("// ===BEGIN PRIVATE DOMAINS===\na.b")))).toThrow(/cannot be packed/);
+  });
+
+  it("the committed table knows hosting suffixes from country ones", () => {
+    const trie = unpackAll({ words: PSL_WORDS, lines: PSL_TRIE });
+    const at = (suffix: string) => suffix.split(".").reverse().reduce<Trie | 1 | 2 | undefined>(
+      (node, label) => (typeof node === "object" ? node[label] : undefined), trie);
+    const mark = (suffix: string) => { const node = at(suffix); return typeof node === "object" ? node[""] : node; };
+    for (const suffix of ["vercel.app", "surge.sh", "claude.app", "github.io", "uk.com", "blogspot.com"]) expect(mark(suffix), suffix).toBe(2);
+    for (const suffix of ["co.uk", "com.au", "co.jp", "com.br", "*.ck"]) expect(mark(suffix), suffix).toBe(1);
+  });
+
   it("the committed psl_trie.ts is what the script writes and decodes to a full-size trie", () => {
     const trie = unpackAll({ words: PSL_WORDS, lines: PSL_TRIE });
     const moduleText = readFileSync(resolve(__dirname, "../extension/src/shared/psl_trie.ts"), "utf-8");
     expect(moduleText).toBe(renderTrieModule({ words: PSL_WORDS, lines: PSL_TRIE }));
     expect(Object.keys(trie).length).toBeGreaterThan(300);
     expect(encodeTrie(trie).split(/[,{]/).length).toBeGreaterThan(8000);
-    expect(createHash("sha256").update(encodeTrie(trie)).digest("hex")).toBe("9ac0e619e5ad5e6c05b13f2f0278eec6e785a8476acde9a83b3e00b3f345acb6"); // change it with a list update only; list revision 05b6f1614e187f8a54ad40181c790a28bcad0b71
+    expect(createHash("sha256").update(encodeTrie(trie)).digest("hex")).toBe("7829b5d92dec5b574cffc7b1cca28fa4e653b7d0806046e07349438c3e1e8af9"); // change it with a list update only; list revision 05b6f1614e187f8a54ad40181c790a28bcad0b71
     // Browsers report hosts in punycode, so a label outside ASCII would never match.
     expect(encodeTrie(trie)).toMatch(/^[\x21-\x7e]+$/);
     // Every label left after unpacking is one the text form can carry: no pack symbol survives.
@@ -184,9 +214,9 @@ describe("update-psl build script: compact text trie round-trips", () => {
       for (const [label, child] of Object.entries(node)) {
         if (label === "") continue;
         const rule = `${label === "*" ? "any" : label}${suffix && `.${suffix}`}`;
-        if (child === 1 || child[""] === 1) expect(getRegistrableDomain(`www.registrant.${rule}`)).toBe(`registrant.${rule}`);
-        else if (child["!"] === 1) expect(getRegistrableDomain(`www.registrant.${rule}`)).toBe(rule);
-        if (child !== 1 && child["!"] !== 1) walk(child, rule);
+        if (typeof child === "number" || child[""]) expect(getRegistrableDomain(`www.registrant.${rule}`)).toBe(`registrant.${rule}`);
+        else if (child["!"]) expect(getRegistrableDomain(`www.registrant.${rule}`)).toBe(rule);
+        if (typeof child === "object" && !child["!"]) walk(child, rule);
       }
     };
     walk(unpackAll({ words: PSL_WORDS, lines: PSL_TRIE }), "");

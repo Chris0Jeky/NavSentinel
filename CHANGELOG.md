@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A brand's exact name on a hosting service raises the brand warning.** Anyone can publish at `paypal.vercel.app` or `paypal.surge.sh`, yet clicking into the password field there showed nothing. Country addresses such as `paypal.co.uk` stay quiet, and so do the GitHub Pages addresses of 14 companies whose GitHub account is verified, such as `microsoft.github.io`. The warning can also show on a hosting address that a brand really owns, because the address alone cannot tell; trust the site and it stops. Known limit: a brand name with extra words on a hosting service, such as `paypal-login.vercel.app`, still raises only the weaker signal, which shows when you submit.
 - **The message after an undone move no longer goes missing.** Heedline took you back, but about 1 time in 25 in a test it did not say so or offer "Proceed". The page could start the same undo twice, and the second one cancelled the message.
 - **Popups that got through on Chrome 159 are held again.** Each trick was measured on a local page in Chrome 159 and has a Gym case (`gym/popup-tricks.html`).
   - The page guard is now one script that runs before any page script. It used to load asynchronously, so an inline script could keep the browser's own `window.open` first (#1219).
@@ -61,7 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Internal identifiers keep the former name, so an existing install keeps its settings and history, and older exports still import. Formal trademark clearance is still pending before any store submission (AI-19).
 - **Mutation alerts no longer store destination URLs.** Form-action and cross-domain iframe URLs are removed from `mutation_alert` details in new records, imports, migrated rows and exports. The reason and severity stay (#902, #910).
-- **The bundled public suffix list is the one of 2026-12-23**, up from 2026-04-08. It decides which addresses belong to the same site. Hosting domains added since then, such as `surge.sh`, `claude.app` and `codepen.app`, now count each customer as a separate site. Domains dropped without a replacement, such as `sinaapp.com` and `deta.dev`, count as one site again. If you trusted one address under such a domain, the whole domain is now trusted; you can remove it in Options. Known limit: on the newly listed hosting domains, as already on `vercel.app`, a name that is just a brand, such as `paypal.surge.sh`, no longer raises the brand warning when you click into its password field.
+- **The bundled public suffix list is the one of 2026-12-23**, up from 2026-04-08. It decides which addresses belong to the same site. Hosting domains added since then, such as `surge.sh`, `claude.app` and `codepen.app`, now count each customer as a separate site. Domains dropped without a replacement, such as `sinaapp.com` and `deta.dev`, count as one site again. If you trusted one address under such a domain, the whole domain is now trusted; you can remove it in Options.
 
 ### Tests and evidence
 
