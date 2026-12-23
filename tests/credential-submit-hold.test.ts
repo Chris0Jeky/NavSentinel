@@ -59,9 +59,9 @@ describe("a password form sent before the credential guard has loaded", () => {
     await vi.waitFor(() => expect(sent).toEqual([[target, undefined]]));
   });
 
-  it("stays when the removed button named its own destination", async () => {
+  it.each([["formaction", "/login"], ["formmethod", "post"]])("stays when the removed button named its own %s", async (name, value) => {
     const target = form('<input type="password">');
-    target.querySelector("button")!.setAttribute("formaction", "/login");
+    target.querySelector("button")!.setAttribute(name, value);
     submit(target);
     target.querySelector("button")!.remove();
     settle.load();

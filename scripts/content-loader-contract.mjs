@@ -96,7 +96,8 @@ export function uiGuardLoaderTemplate(chunkPath) {
  * send it first, unchecked. requestSubmit fires a new trusted submit event, which the page
  * also sees only then. If the module fails to load, the form still goes out.
  * A button the page removed meanwhile cannot be named again. If it carried its own
- * destination the form stays, as in resumeSubmit: it would go to another address.
+ * destination or method the form stays: it would go to another address, or put the
+ * password in the URL.
  * A person's submit in a frame is reported as theirs, as capture_isolated would have done
  * (#898): the resent event no longer follows their click closely.
  */
@@ -104,7 +105,7 @@ export const CREDENTIAL_SUBMIT_HOLD =
   "const held=new Map(),fields=Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'elements').get,send=HTMLFormElement.prototype.requestSubmit;" +
   "const hold=e=>{const f=e.target;if(!e.isTrusted||!(f instanceof HTMLFormElement)||!Array.from(fields.call(f)).some(i=>i instanceof HTMLInputElement&&i.type==='password'))return;e.preventDefault();e.stopImmediatePropagation();held.set(f,[e.submitter,navigator.userActivation?.isActive])};" +
   "addEventListener('submit',hold,true);" +
-  "const release=()=>{removeEventListener('submit',hold,true);for(const[f,[s,own]]of held){if(own)try{chrome.runtime.sendMessage({type:'ns-submit',own:true})}catch(_){}try{send.call(f,s)}catch(_){s?.hasAttribute('formaction')||send.call(f)}}};";
+  "const release=()=>{removeEventListener('submit',hold,true);for(const[f,[s,own]]of held){if(own)try{chrome.runtime.sendMessage({type:'ns-submit',own:true})}catch(_){}try{send.call(f,s)}catch(_){s?.matches('[formaction],[formmethod]')||send.call(f)}}};";
 
 /** The document_start loader for credential_guard. */
 export function credentialLoaderTemplate(chunkPath) {
