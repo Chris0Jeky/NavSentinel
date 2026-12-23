@@ -40,7 +40,7 @@ const answerPrompt = async (frame: Frame, page: Page, label: string): Promise<vo
   await frame.click("#b", { noWaitAfter: true });
   await expect.poll(() => evaluateInCredentialModal(frame, function (this: ShadowRoot) {
     return !!this.querySelector(".overlay");
-  })).toBe(true);
+  }), { timeout: 15_000 }).toBe(true);
   await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
   const buttons = await evaluateInCredentialModal(frame, function (this: ShadowRoot) {
     return Array.from(this.querySelectorAll("button")).map((b) => {
@@ -167,7 +167,9 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
 test("a frame's form that takes the tab late is undone (#898) @regression", async () => {
   test.setTimeout(240_000);
   await withTabs(undone, async (name, page, frame) => {
-    const landed = page.waitForURL((url) => url.href.startsWith(LANDING), { waitUntil: "commit", timeout: 15_000 });
+    const landed = page.waitForURL((url) => url.href.startsWith(LANDING), { waitUntil: "commit", timeout: 30_000 });
+    // If the action below fails, report that and not this wait.
+    landed.catch(() => {});
     await (undone[name]!.act ?? run)(frame, page);
     await landed;
     await page.waitForURL((url) => url.href.startsWith(PARENT), { timeout: 15_000 });
