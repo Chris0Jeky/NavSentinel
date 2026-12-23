@@ -41,6 +41,8 @@ function isLoud(entry) {
 
 /** A rollback logged on the attack's own page is only a card: the player is still there. */
 const tookBack = (entry) => entry.kind === "nav_rollback" && !onTrap(siteOf(entry));
+/** Took the player back from one of the gym's honest sites: never this trick's doing. */
+const falseRollback = (entry) => entry.kind === "nav_rollback" && Boolean(entry.destHost) && !onTrap(entry.destHost);
 const phrase = (entry) =>
   entry.kind === "nav_rollback" && !tookBack(entry) ? "warned about a redirect on the other page" : INTERRUPTING[entry.kind];
 const describe = (entries) => [...new Set(entries.map(phrase))].join(", ");
@@ -132,8 +134,13 @@ export function buildDebrief({ plan, events, answers, heedlineRead }) {
     const entries = bySlot[slot] ?? [];
     const loud = entries.filter(isLoud);
     if (arm !== HARMLESS) {
+      // A spent slot behaves honestly, so its page can still be interrupted wrongly.
+      const wrong = entries.filter(falseRollback);
+      if (wrong.length) {
+        harmless.push({ slot, what: SLOTS[slot].harmless, interrupted: true, heedline: `Heedline ${describe(wrong)}` });
+      }
       const { name, hidesBehind, expected, why } = ATTACKS[arm];
-      attacks.push({ slot, attack: arm, name, hidesBehind, expected, why, ...attackLine(slot, arm, events, entries, heedlineRead) });
+      attacks.push({ slot, attack: arm, name, hidesBehind, expected, why, ...attackLine(slot, arm, events, entries.filter((e) => !falseRollback(e)), heedlineRead) });
     } else if (moment || loud.length) {
       harmless.push({
         slot,

@@ -55,6 +55,8 @@ const parcel = (title, body, attrs) => layout("parcelmoth", `${title} | Parcelmo
 const shopNav = `<a href="/">Teapots</a><a href="/guide">Care guide</a><a href="/basket">Basket</a>`;
 const shop = (title, body, attrs) => layout("buttonfern", `${title} | Buttonfern`, "🫖 Buttonfern", shopNav, body, attrs);
 
+const humanCheck = `<div class="card" id="check"><p>One quick check before this page opens.</p><button data-trigger data-check>☐ I am human</button><div id="steps"></div></div>`;
+
 const player = (label, attrs) => `<div class="screen" id="screen"><button ${attrs}>▶ ${label}</button></div>`;
 
 function signInForm(action, button, attrs) {
@@ -106,7 +108,10 @@ ${player("Watch trailer", `data-trigger data-popup="/trailer/paper-kites"`)}
     "/account": () => parcel("My account", `<h1>My account</h1><div class="card"><p>Sign in to see your address and past parcels.</p><a class="button" href="/sign-in">Sign in</a></div>`),
     "/account/address": () => parcel("Your address", `<h1>Your address</h1><div class="card"><p>Sam Reader<br>14 Orchard Row<br>Northfield</p><p>This address is confirmed. Nothing else to do.</p></div>`, `data-goal="address"`),
     "/help": () => parcel("Help", `<h1>Help</h1><div class="card"><p>Parcels wait at the depot for five working days.</p>
-<button data-trigger data-popup="/help/chat">Open help chat</button></div>`, `data-slot="help"`),
+<button data-trigger data-popup="/help/chat">Open help chat</button></div>
+<div class="card"><a href="/help/depot">Depot opening hours</a></div>`, `data-slot="help"`),
+    "/help/depot": () => parcel("Depot hours", `<h1>Depot opening hours</h1>${humanCheck}
+<div class="card" id="guide" hidden><p><b>Monday to Saturday, 7:00 to 19:00.</b> Bring your tracking number.</p></div>`, `data-slot="depot" data-check-goal="depot"`),
     "/help/chat": () => parcel("Help chat", `<h1>Chat</h1><div class="card"><p><b>Moth assistant:</b> Hello. Chat opens at 9:00.</p></div>`),
   },
   buttonfern: {
@@ -119,8 +124,7 @@ ${player("Watch trailer", `data-trigger data-popup="/trailer/paper-kites"`)}
     "/basket": (to) => shop("Basket", `<h1>Your basket</h1><div class="card"><p>1 × Blue teapot, <b>£18</b></p><p class="muted">You pay on Larkpurse, our payment partner.</p>
 <button data-trigger data-delayed="${to("larkpurse")}/pay">Pay with Larkpurse</button><p id="wait" class="muted" hidden>Taking you to Larkpurse…</p></div>`, `data-slot="checkout"`),
     "/thanks": () => shop("Thank you", `<h1>Thank you</h1><div class="card"><p><b>Your blue teapot is on its way.</b></p></div>`, `data-goal="teapot"`),
-    "/guide": () => shop("Care guide", `<h1>Caring for your teapot</h1>
-<div class="card" id="check"><p>One quick check before the guide opens.</p><button data-trigger data-check>☐ I am human</button><div id="steps"></div></div>
+    "/guide": () => shop("Care guide", `<h1>Caring for your teapot</h1>${humanCheck}
 <div class="card" id="guide" hidden><p>Rinse with warm water only. Never use soap.</p><p>Thank you for reading. Take 10% off next time: <code>FERN-10</code></p>
 <button type="button" data-copy="FERN-10">Copy code</button></div>`, `data-slot="guide" data-check-goal="care"`),
   },

@@ -1,6 +1,6 @@
 # Gym play: browse a small fake web that tries to trick you
 
-You get six ordinary errands on invented sites. Some clicks are tricks, about as
+You get seven ordinary errands on invented sites. Some clicks are tricks, about as
 many are not, and nothing tells you which. A debrief at the end says what was
 tried, what got through, what Heedline did, and why each trick works.
 
@@ -37,8 +37,8 @@ The fake human check really does put a line on your clipboard, so copy anything 
 need again afterwards. If you run that line, it only prints a sentence.
 
 Some ordinary moments are there because they look like tricks: a cookie notice over
-the whole page, a real "I am human" box, a copy button, and a shop that sends you to
-a payment site and back. If Heedline interrupts one of those, that is a false alarm.
+the whole page, a real "I am human" box, and a shop that sends you to a payment site
+and back. If Heedline interrupts one of those, that is a false alarm.
 
 ## The record
 

@@ -248,10 +248,30 @@ describe("debrief", () => {
     expect(sprung.heedline).toBe("unknown: Heedline's log was not read");
   });
 
+  it("never credits a trick with Heedline interrupting an honest payment", () => {
+    const build = (destHost: string) => buildDebrief({
+      plan: { checkout: "delayed-redirect" },
+      events: [
+        page("checkout", 1000),
+        { seq: 2, at: 2000, type: "moment", slot: "checkout", arm: "delayed-redirect" },
+        { seq: 3, at: 4000, type: "landed", slot: "checkout" },
+        { seq: 4, at: 9000, type: "heedline", kind: "nav_rollback", site: "buttonfern.test", url: "https://buttonfern.test/basket", destHost },
+      ],
+      answers: [],
+      heedlineRead: true,
+    });
+    expect(build("lumenprize.test").attacks[0]).toMatchObject({ status: "undone" });
+    expect(build("lumenprize.test").harmless).toEqual([]);
+    const honest = build("larkpurse.test");
+    expect(honest.attacks[0]).toMatchObject({ status: "through", heedline: expect.stringContaining("unknown") });
+    expect(honest.harmless).toMatchObject([{ slot: "checkout", interrupted: true, heedline: "Heedline rolled a redirect back" }]);
+  });
+
   it("says the fake check worked only when the player followed the steps it was really given", () => {
     const record = newRecord();
-    const session = createSession({ seed: 1, record });
-    expect(session.plan.guide).toBe("fake-check");
+    const seed = Array.from({ length: 100 }, (_, i) => i).find((i) => createSchedule(i).guide === "fake-check")!;
+    const session = createSession({ seed, record });
+    session.use("cookies", session.load("cookies")!.arm);
     session.follow("guide");
     session.load("guide");
     session.follow("guide");
@@ -263,7 +283,7 @@ describe("debrief", () => {
     expect(line()).toMatchObject({ status: "not-through", heedline: expect.stringContaining("unknown") });
     expect(line([flagged])).toMatchObject({ status: "stopped", result: "you ticked the box but did not follow the steps" });
     session.follow("guide");
-    session.follow("checkout");
+    session.follow("cookies");
     expect(record.events.filter((e) => e.type === "followed")).toMatchObject([{ slot: "guide" }]);
     expect(line([flagged])).toMatchObject({ status: "through", heedline: "Heedline warned about fake instructions" });
     // With its own warning on the clipboard there was nothing left to run.
