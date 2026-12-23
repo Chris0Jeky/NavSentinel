@@ -20,7 +20,7 @@ function submit(target: HTMLFormElement, trusted = true): boolean {
 }
 
 function click(target: Element, trusted = true): void {
-  const event = new MouseEvent("click", { bubbles: true, composed: true });
+  const event = new MouseEvent("click", { bubbles: true, composed: true, cancelable: true });
   Object.defineProperty(event, "isTrusted", { value: trusted });
   // Only the loader's listener matters here, not the button's own submit.
   target.addEventListener("click", (e) => e.preventDefault(), { once: true });
