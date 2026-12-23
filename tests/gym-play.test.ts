@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { assertProtected } from "../gym/play/lib/browser.js";
 import { createToken, isAuthorized, startControl } from "../gym/play/lib/control.js";
@@ -25,6 +25,15 @@ function status(port: number, headers: Record<string, string>, target = "/state"
     });
     request.on("error", reject);
     request.end();
+  });
+}
+function get(port: number, target: string, headers: Record<string, string>) {
+  return new Promise<{ code: number; body: string }>((resolve, reject) => {
+    http.get({ host: "127.0.0.1", port, path: target, headers }, (response) => {
+      let body = "";
+      response.on("data", (chunk) => (body += chunk));
+      response.on("end", () => resolve({ code: response.statusCode!, body }));
+    }).on("error", reject);
   });
 }
 function connect(port: number, target: string) {
@@ -324,4 +333,28 @@ describe("scores", () => {
     expect(html).not.toContain("<img");
     expect(renderDebrief(debrief())).not.toContain("Your runs");
   });
+
+  it("saves and lists a run through the debrief page, and still serves the page when the file is unusable", async () => {
+    const asDirectory = path.join(root, "a-directory");
+    fs.mkdirSync(asDirectory);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const [file, listed] of [[path.join(root, "served.jsonl"), true], [asDirectory, false]] as const) {
+      const record = newRecord();
+      const session = createSession({ seed: 1, record });
+      session.load("help");
+      session.use("help", session.plan.help);
+      const scores = createScores({ file, run: run("2026-12-23T03") });
+      const server = await startGymServer({ session, record, secure: false, scores });
+      try {
+        const { code, body } = await get(server.port, "/debrief", { host: `gymdesk.localhost:${server.port}` });
+        expect(code).toBe(200);
+        expect(body).toContain("<h1>Debrief</h1>");
+        expect(body.includes('data-run="2026-12-23T03"')).toBe(listed);
+      } finally {
+        await server.close();
+      }
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  }, 20_000);
 });

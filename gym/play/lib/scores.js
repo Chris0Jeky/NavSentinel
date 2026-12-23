@@ -24,12 +24,18 @@ export function scoreOf(debrief) {
 
 /** `run` names this run: its id, seed, mode and Heedline version. */
 export function createScores({ file, run }) {
+  // The debrief matters more than the diary: a file problem is said once, never thrown.
+  let warned = false;
+  const warn = (error) => {
+    if (!warned) console.warn(`Scores file not usable (${error.code ?? error.message}): ${file}`);
+    warned = true;
+  };
   const list = () => {
     let text = "";
     try {
       text = fs.readFileSync(file, "utf8");
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT") warn(error);
     }
     const byId = new Map();
     for (const line of text.split("\n")) {
@@ -48,9 +54,13 @@ export function createScores({ file, run }) {
     save(debrief) {
       const score = { ...run, ...scoreOf(debrief) };
       if (!score.tricks && !score.ordinary) return;
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      // The leading newline closes a line an earlier crash may have cut short.
-      fs.appendFileSync(file, `\n${JSON.stringify(score)}\n`);
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        // The leading newline closes a line an earlier crash may have cut short.
+        fs.appendFileSync(file, `\n${JSON.stringify(score)}\n`);
+      } catch (error) {
+        warn(error);
+      }
     },
   };
 }
