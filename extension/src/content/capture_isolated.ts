@@ -730,14 +730,21 @@ function notifyNavContext(): void {
 }
 
 let submitNotifiedAt = -Infinity;
+// Embedded payment forms may post a few seconds after the click (owner decision 2026-12-23).
+const FRAME_CLICK_MS = 5000;
+let frameClickAt = -Infinity;
 
 /** Tell the worker which frame submits, so a form that then takes the tab can be undone (#898). */
 function notifySubmit(own = false): void {
   const now = performance.now();
-  if (!own && now - submitNotifiedAt < 250) return;
-  submitNotifiedAt = now;
+  const byPerson = own || (now - frameClickAt < FRAME_CLICK_MS && FRAME_CLICK_MS);
+  // One submit can arrive twice. The worker itself drops the echo of a person's submit.
+  if (!byPerson) {
+    if (now - submitNotifiedAt < 250) return;
+    submitNotifiedAt = now;
+  }
   try {
-    chrome.runtime.sendMessage({ type: "ns-submit", own });
+    chrome.runtime.sendMessage({ type: "ns-submit", own: byPerson });
   } catch {
     // ignore
   }
@@ -2194,6 +2201,12 @@ addPersistentListener(
       sendIconUpdate("yellow");
     }
 
+    // A click on Heedline's own sign-in prompt, Cancel included, gives the frame nothing.
+    if (e.isTrusted && !topFrame) {
+      frameClickAt = decision === "allow" && (e.target as Element).id !== "__sentinelsuite_cred_modal_host__"
+        ? performance.now()
+        : -Infinity;
+    }
     if (decision === "allow") {
       const silentNavEvent = e.isTrusted
         ? buildSilentNavEvent({
