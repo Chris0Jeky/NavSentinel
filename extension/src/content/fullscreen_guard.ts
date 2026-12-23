@@ -121,6 +121,7 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
 
 let exits = 0;
 let notifiedAt = -Infinity;
+let recheckTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Called on `fullscreenchange`. Exits fullscreen when the current fullscreen
@@ -161,19 +162,27 @@ export function onFullscreenChange(markRed: () => void, recheckMs = 1500): void 
   // Scare text written, or a frame loaded, after entering fullscreen: look again after about
   // 1.5, 4.5 and 10.5 s while it persists.
   if (!verdict && recheckMs <= 6000 && document.fullscreenElement) {
-    setTimeout(() => onFullscreenChange(markRed, recheckMs * 2), recheckMs);
+    clearTimeout(recheckTimer);
+    recheckTimer = setTimeout(() => onFullscreenChange(markRed, recheckMs * 2), recheckMs);
   }
   if (verdict?.notify) report(verdict.reasons, markRed);
 }
 
-/** Ask the frames inside the fullscreen element that this page cannot read (#1221). */
+/**
+ * Ask the frames this page cannot read (#1221). Always: one can sit in a shadow root or an
+ * <object>. A frame answers by its size, so a hidden one that covers the window counts too.
+ */
 function askFrames(markRed: () => void): void {
   const el = document.fullscreenElement;
-  if (!el || (el.tagName !== "IFRAME" && !el.querySelector("iframe"))) return;
-  chrome.runtime.sendMessage({ type: "ns-fullscreen", w: innerWidth, h: innerHeight }).then((reasons?: string[]) => {
-    if (!reasons || document.fullscreenElement !== el) return;
-    if (closeLocker(reasons)?.notify) report(reasons, markRed);
-  }).catch(() => {});
+  if (!el) return;
+  try {
+    chrome.runtime.sendMessage({ type: "ns-fullscreen", w: innerWidth, h: innerHeight }).then((reasons?: string[]) => {
+      if (!reasons || document.fullscreenElement !== el) return;
+      if (closeLocker(reasons)?.notify) report(reasons, markRed);
+    }).catch(() => {});
+  } catch {
+    // Heedline was reloaded: the page's own rechecks go on
+  }
 }
 
 function report(reasons: string[], markRed: () => void): void {

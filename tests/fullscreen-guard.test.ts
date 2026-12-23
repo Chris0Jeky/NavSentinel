@@ -375,15 +375,25 @@ describe("guardFullscreen", () => {
       expect(showToast).toHaveBeenCalledTimes(1);
     });
 
-    it("asks when the frame sits inside the fullscreen element, not when there is none", () => {
+    it("asks when the frame sits in a web component", () => {
       const box = div("");
-      box.appendChild(embed());
+      box.attachShadow({ mode: "closed" }).appendChild(embed());
       fullscreen(box);
       onFullscreenChange(vi.fn(), Infinity);
       expect(send).toHaveBeenCalledTimes(1);
-      fullscreen(div("<h1>Slides</h1>"));
-      onFullscreenChange(vi.fn(), Infinity);
-      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps one chain of rechecks when fullscreen is left and entered again", () => {
+      vi.useFakeTimers();
+      try {
+        fullscreen(embed());
+        onFullscreenChange(vi.fn());
+        onFullscreenChange(vi.fn());
+        vi.advanceTimersByTime(60_000);
+        expect(send).toHaveBeenCalledTimes(5); // two entries, then 1.5, 4.5 and 10.5 s once
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("does nothing when no frame answers or fullscreen has ended meanwhile", async () => {

@@ -1504,10 +1504,11 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
   });
 
   // The page cannot read a frame from another site, so the frame judges its own text (#1221).
-  for (const [name, wrapped, scam] of [
-    ["04 locker in a frame from another site is exited", false, true],
-    ["05 the same frame inside a fullscreen box is exited", true, true],
-    ["06 an honest page in a frame from another site is left alone", false, false],
+  for (const [name, wrapped, scam, size] of [
+    ["04 locker in a frame from another site is exited", false, true, "100%"],
+    ["05 the same frame inside a fullscreen box is exited", true, true, "100%"],
+    ["06 an honest page in a frame from another site is left alone", false, false, "100%"],
+    ["07 a small scam frame does not close the fullscreen box around it", true, true, "300px"],
   ] as const) {
     test(`fullscreen-${name} @phase2`, async () => {
       test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
@@ -1520,10 +1521,11 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
               "Call Microsoft Support now at 1-800-555-0142.</p>"
             : "<h1>Quarterly review</h1><p>Questions? Call 1-800-555-0142.</p>",
         }));
-        await page.evaluate((wrapped) => {
+        const closes = scam && size === "100%";
+        await page.evaluate(([wrapped, size]) => {
           const frame = document.createElement("iframe");
           frame.src = "http://framed.test/";
-          frame.style.cssText = "width:100%;height:100%;border:0";
+          frame.style.cssText = `width:${size};height:${size};border:0`;
           const box = document.createElement("div");
           box.appendChild(frame);
           const button = document.createElement("button");
@@ -1531,10 +1533,10 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
           button.textContent = "Enter";
           button.addEventListener("click", () => { void (wrapped ? box : frame).requestFullscreen(); });
           document.body.append(button, box);
-        }, wrapped);
+        }, [wrapped, size] as const);
         await expect(page.frameLocator("iframe[src='http://framed.test/']").locator("html[data-navsentinel-capture-ready='1'] p")).toBeVisible({ timeout: 20_000 });
         await page.click("#enter-frame");
-        if (scam) {
+        if (closes) {
           // The guard looks again after about 1.5, 4.5 and 10.5 s.
           await waitForToastMatch(page, /closed a full-screen warning page/i, 14_000);
           await expect.poll(() => page.evaluate(() => document.fullscreenElement === null), { timeout: 5000 }).toBe(true);
