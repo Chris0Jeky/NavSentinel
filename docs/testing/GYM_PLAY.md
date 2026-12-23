@@ -1,6 +1,6 @@
 # Gym play: browse a small fake web that tries to trick you
 
-You get four ordinary errands on invented sites. Some clicks are tricks, about as
+You get seven ordinary errands on invented sites. Some clicks are tricks, about as
 many are not, and nothing tells you which. A debrief at the end says what was
 tried, what got through, what Heedline did, and why each trick works.
 
@@ -27,10 +27,18 @@ The runner accepts Heedline's consent question in that throwaway profile only, a
 refuses to start if Heedline is not running on the gym page.
 
 - Repeat a run: `npm run gym:play -- --seed 1234` (the seed is printed at the end).
+  A seed gives the same plan only until the gym gains new tricks.
 - With an AI agent sitting in: see [gym/play/AGENT.md](../../gym/play/AGENT.md).
 
 Only the gym's own `.test` hosts load in that window; everything else is refused.
 The certificate is made in memory for each run and accepted by that window only.
+
+The fake human check really does put a line on your clipboard, so copy anything you
+need again afterwards. If you run that line, it only prints a sentence.
+
+Some ordinary moments are there because they look like tricks: a cookie notice over
+the whole page, a real "I am human" box, and a shop that sends you to a payment site
+and back. If Heedline interrupts one of those, that is a false alarm.
 
 ## The record
 
@@ -76,4 +84,4 @@ Not measured there:
   may have been stopped by Chrome, or not tried fully.
 - A warning on the genuine sign-in is real: Heedline asks the first time you send
   a password to a site you have not marked trusted.
-- Five tricks on invented sites are practice, not a measure of protection.
+- Six tricks on invented sites are practice, not a measure of protection.

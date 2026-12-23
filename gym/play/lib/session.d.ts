@@ -6,6 +6,7 @@ export type GymSession = {
   plan: Record<string, string>;
   load: (slot: string) => { arm: string } | null;
   use: (slot: string, arm: unknown) => void;
+  follow: (slot: unknown) => void;
   goal: (id: string) => void;
   choose: (arm: unknown) => boolean;
   ask: (text: unknown, choices: unknown) => GymQuestion | null;

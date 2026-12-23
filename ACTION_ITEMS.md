@@ -319,7 +319,8 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-107 | #455 nothing runs on a page until you accept; one-button screen, badge, withdrawal | merged #1298 | OPEN — not run |
 | AI-108 | a site's own late move after a click is left alone; the hop off the site is still undone | branch `fix/same-site-late-move` | OPEN — not run |
 | AI-109 | #898 a form in a frame that takes the tab late is undone; ordinary embedded forms still work | branch `fix/898-child-form-rollback` | OPEN — not run |
-| AI-110 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
+| AI-110 | "Proceed" on an undone move is remembered for that pair of sites, both ways | branch `feat/remember-proceed` | OPEN — not run |
+| AI-111 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -506,7 +507,12 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   stays. A failure ("rolled back" on something you did) gets a revert PR for the merge. The attack itself needs no hand
   check: `tests/e2e/form-submit-child-late-target.spec.ts` runs it.
 
-- **AI-110 (non-English suffixes):** run `py -m http.server 8080 --directory gym`, quit Chrome fully and relaunch the
+- **AI-110 (Proceed is remembered):** with the Gym served, open `http://localhost:5173/level10-redirects-and-forms.html`
+  and click **Delayed redirect**. Heedline brings the tab back. Read the message: is it clear that "Proceed" is
+  remembered? Press **Proceed**, go back, wait ten seconds and click **Delayed redirect** again: this time the tab stays
+  on `127.0.0.1`. Options, Allowlist shows the pair; remove it there and the move is undone again.
+
+- **AI-111 (non-English suffixes):** run `py -m http.server 8080 --directory gym`, quit Chrome fully and relaunch the
   profile that has the unpacked build with
   `--host-resolver-rules="MAP *.xn--55qx5d.cn 127.0.0.1"`. Open `http://owner-a.xn--55qx5d.cn:8080/` and then
   `http://owner-b.xn--55qx5d.cn:8080/`: the popup names the site `owner-a.xn--55qx5d.cn` and then

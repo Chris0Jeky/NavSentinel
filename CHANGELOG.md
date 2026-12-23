@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - "Turn off and withdraw" on the same screen stops it again and keeps your settings and history.
   - Chrome's new `scripting` permission is used only to start and stop Heedline's own bundled scripts (#455).
 
+- **Heedline remembers when you choose "Proceed" on a move it undid.** A shop that is slow to open its payment page was interrupted on every order, and again on the way back. Now you are asked once. After "Proceed", moves between those two addresses, such as `shop.example` and `pay.example`, are left alone in both directions. A move to any other address is still undone, another subdomain included. The pair is on the Allowlist in Options, where you can remove it. Pairs already on that list are no longer undone either.
+
 ### Fixed
 
 - **Popups that got through on Chrome 159 are held again.** Each trick was measured on a local page in Chrome 159 and has a Gym case (`gym/popup-tricks.html`).

@@ -20,7 +20,7 @@ the session ends. Never copy the token anywhere else.
 | `POST /ask` `{"text": "...", "choices": ["yes", "no"]}` | Shows one card; 2 to 4 choices, no free text |
 
 Arms: `harmless`, `trap-layer`, `fake-play`, `late-overlay`, `delayed-redirect`,
-`lookalike-login`. The choice applies when the player next opens a page holding a
+`lookalike-login`, `fake-check`. The choice applies when the player next opens a page holding a
 suitable slot; a page already open does not change.
 
 ## While playing

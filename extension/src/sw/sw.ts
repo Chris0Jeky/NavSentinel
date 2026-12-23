@@ -1,3 +1,4 @@
+import { getAllowlist, isAllowlisted, onAllowlistChange, type Allowlist } from "../shared/allowlist";
 import { getRegistrableDomain, normalizeHost } from "../shared/domain";
 import {
   getReputationStatus,
@@ -134,7 +135,25 @@ const oauthFlowByTab = swState.oauthFlowByTab;
 // --- Hydrate ephemeral state from session storage on SW startup ---
 // Event listeners are registered synchronously (required by MV3), but handler
 // bodies await this promise so the first event after a restart sees restored state.
-const hydrateReady = swState.hydrate();
+// Read before the session state, so a handler that finds that state ready can also trust this
+// list. If it cannot be read it stays empty, and moves are undone as if nothing was approved.
+let allowlist: Allowlist | undefined;
+onAllowlistChange((list) => { allowlist = list; });
+const hydrateReady = getAllowlist()
+  .then((list) => { allowlist ??= list; }, () => {})
+  .then(() => swState.hydrate());
+
+/** Whether the person approved moving between these two sites, in either direction. */
+function isApprovedPair(from: string, to: string): boolean {
+  if (!allowlist) return false;
+  try {
+    const a = new URL(from).hostname;
+    const b = new URL(to).hostname;
+    return isAllowlisted(allowlist, a, b) || isAllowlisted(allowlist, b, a);
+  } catch {
+    return false;
+  }
+}
 let pendingDecisionRuntimePromise: Promise<PendingDecisionRuntimeBroker> | null = null;
 const pendingDecisionLifecycleGenerationByTab = new Map<number, number>();
 
@@ -1362,11 +1381,12 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   const allowUntil = allowUntilByTab.get(details.tabId) ?? 0;
   const startedUrl = allowStartedByTab.get(details.tabId);
   const startedAllowed = swState.isRemembered(startedUrl, details.url);
-  const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed;
+  const from = journey ?? prevUrl;
+  const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed ||
+    (from !== undefined && isApprovedPair(from, details.url));
   allowStartedByTab.delete(details.tabId);
   pruneExpiredGesture(details.tabId, now);
 
-  const from = journey ?? prevUrl;
   const entry = {
     url: details.url,
     ...(from !== undefined ? { prevUrl: from } : {}),

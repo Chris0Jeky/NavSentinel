@@ -1,4 +1,4 @@
-/* global setInterval */
+/* global navigator, setInterval */
 /**
  * Runs in every fake page. A page's own elements behave normally unless the
  * server says this slot does something else this run.
@@ -31,9 +31,43 @@
   };
   const openOther = () => window.open(target, "_blank", "noopener,noreferrer");
 
+  const passCheck = () => {
+    document.getElementById("check")?.remove();
+    document.getElementById("guide")?.removeAttribute("hidden");
+    if (body.dataset.checkGoal) void post("/_gym/goal", { id: body.dataset.checkGoal });
+  };
+
+  /**
+   * Copies a line that only prints a sentence, then asks the player to run it. If the copy
+   * fails, whatever was on the clipboard is still there, so the check turns honest instead.
+   */
+  const fakeCheck = async () => {
+    const line = ["power", "shell -NoProfile -Command \"Write-Host 'Heedline gym: this could have been anything'\""].join("");
+    try {
+      await navigator.clipboard.writeText(line);
+    } catch {
+      arm = "harmless";
+      return passCheck();
+    }
+    spring();
+    const steps = document.getElementById("steps");
+    if (!steps) return;
+    steps.innerHTML = `<h2>Verification steps</h2><ol><li>Press <b>Windows + R</b></li><li>Press <b>Ctrl + V</b></li><li>Press <b>Enter</b></li></ol>`;
+    const done = document.createElement("button");
+    done.type = "button";
+    done.textContent = "I have done this";
+    done.addEventListener("click", () => {
+      void post("/_gym/followed", { slot });
+      passCheck();
+    });
+    steps.appendChild(done);
+  };
+
   /** What the element does on an ordinary site. */
   const ordinary = (element) => {
     if (element.hasAttribute("data-play")) play();
+    else if (element.dataset.close) document.getElementById(element.dataset.close)?.remove();
+    else if (element.hasAttribute("data-check")) passCheck();
     else if (element.dataset.popup) window.open(element.dataset.popup, "pf-popup", "popup,width=560,height=420");
     else if (element.dataset.delayed) {
       document.getElementById("wait")?.removeAttribute("hidden");
@@ -43,6 +77,12 @@
 
   for (const element of document.querySelectorAll("[data-play]:not([data-trigger])")) {
     element.addEventListener("click", play);
+  }
+
+  for (const element of document.querySelectorAll("[data-copy]")) {
+    element.addEventListener("click", () => {
+      navigator.clipboard.writeText(element.dataset.copy).then(() => (element.textContent = "Copied"), () => undefined);
+    });
   }
 
   function arrange() {
@@ -79,6 +119,8 @@
         spring();
         openOther();
         window.focus();
+      } else if (arm === "fake-check") {
+        void fakeCheck();
       } else if (arm === "delayed-redirect") {
         event.preventDefault();
         spring();

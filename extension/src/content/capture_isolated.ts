@@ -1299,10 +1299,14 @@ function showRollbackPrompt(url: string): void {
       return url || "destination";
     }
   })();
+  // Without a page to go back to, this shows on the destination: there is no pair to remember.
+  const here = siteKeyFromLocation();
+  const pair = !!here && here !== host;
   sendIconUpdate("yellow");
   appendEventSafely({ kind: "nav_rollback", site: siteKeyFromLocation(), url, destHost: host });
   showToast({
-    message: `Heedline rolled back a suspicious redirect to ${host}`,
+    message: `Heedline rolled back a suspicious redirect to ${host}` +
+      (pair ? `. If you proceed, moves between ${here} and ${host} will be allowed from now on.` : ""),
     actions: [
       {
         label: "Proceed",
@@ -1310,6 +1314,11 @@ function showRollbackPrompt(url: string): void {
           try {
             if (/^https?:\/\//i.test(url)) {
               notifyNavAllow();
+              if (pair) {
+                // Both go to the worker before this page goes away; waiting for the save would lose the log entry.
+                addAllowlistEntry(here, host).catch(() => {});
+                appendEventSafely({ kind: "nav_allowlist_add", site: here, destHost: host });
+              }
               location.assign(url);
             }
           } catch {
