@@ -16,6 +16,22 @@ When a decision changes, edit it in place and date the change.
 
 ## 2026-12-22 — Hand checks with exact automated coverage are waived
 
+### D-2026-12-23-A — Frame moves, stored addresses, approvals and the next work
+
+**Decisions (Chris):**
+
+- **#898, a frame moves the whole page without a click:** on the normal and stricter
+  guard settings, undo it and offer to continue. On a lower setting, undo it only
+  when it looks risky. On the lowest, only warn. A score that raises the guard by
+  itself was floated as an idea, not decided.
+- **#176, full addresses kept until Chrome closes:** some trade-off is accepted,
+  because they never leave the PC. Trim them where that is cheap, and do not weaken
+  undo or the sign-in checks for it.
+- **#601, approvals:** risky ones (passwords and sign-ins) move to Heedline's own
+  window before the beta. The others stay in the page.
+- **Order:** after #898, the next version of the interactive gym and the known
+  protection gaps. There is no rush to release the beta.
+
 ### D-2026-12-22-A — Waive a Gate-3 row when an automated test runs its exact steps
 
 **Decision (Chris):** "Waive what can be automated with more certainty and leave
