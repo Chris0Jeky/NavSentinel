@@ -33,19 +33,22 @@ When a decision changes, edit it in place and date the change.
   building the step-up.
 - **#176, full addresses kept until Chrome closes:** some trade-off is accepted,
   because they never leave the PC. Trim them where that is cheap, and do not weaken
-  undo or the sign-in checks for it.
+  undo or the sign-in checks for it. This is the owner's answer RI-06 was waiting for.
 - **#601, approvals:** risky ones (passwords and sign-ins) move to Heedline's own
   window before the beta: a small separate window opened from a Review button in the
-  page's warning. The others stay in the page.
+  page's warning. The others stay in the page for the beta, which narrows RI-01 in the
+  roadmap; #601 stays open for them.
 - **Order:** after #898, the next version of the interactive gym and the known
-  protection gaps. There is no rush to release the beta. The gym gains more fake sites
+  protection gaps, then the step-up. There is no rush to release the beta. The gym gains more fake sites
   and attacks, harmless lookalikes, scores over time and difficulty levels.
   Scores show in the gym's own debrief page and stay in a local file on this PC.
 
-**Evidence:** Chris's answers to four rounds of questions on 2026-12-23. Nothing here is
-built yet.
+**Evidence:** Chris's answers to four rounds of questions in the Heedline session on
+2026-12-23. None of it was built on that date.
 
 **To reverse:** Chris says so; record it as a new entry.
+
+---
 
 ## 2026-12-22 — Hand checks with exact automated coverage are waived
 

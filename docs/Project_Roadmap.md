@@ -227,7 +227,7 @@ maintainer chooses disclosure/ownership.
 
 | ID | Priority | Action | Owner/gate | Existing home | Done when |
 |---|---|---|---|---|---|
-| RI-01 | P0 beta blocker | First suspicious `_blank` Proceed-once vertical merged in PR #608; move the remaining proceed/allow/trust/resume and security-relevant Undo authority out of page-injected UI | Agent + Gate-3 (AI-47 step 2 / former AI-39 for first vertical) | #601 | Injected UI is warn/cancel only; extension-origin action is tab/destination-bound with TTL; synthetic input, trusted-click redressing, host tamper/removal, tab switch, and stale state cannot lower protection |
+| RI-01 | P0 beta blocker | First suspicious `_blank` Proceed-once vertical merged in PR #608; move the remaining proceed/allow/trust/resume and security-relevant Undo authority out of page-injected UI | Agent + Gate-3 (AI-47 step 2 / former AI-39 for first vertical) | #601 | For the beta, password and sign-in approvals only (D-2026-12-23-A). Full scope: injected UI is warn/cancel only; extension-origin action is tab/destination-bound with TTL; synthetic input, trusted-click redressing, host tamper/removal, tab switch, and stale state cannot lower protection |
 | RI-02 | P0 beta blocker | **Merged via #514 under a recorded Gate-3 waiver (not a real-Chrome pass):** excise visual-sim capture, templates, scoring hook, WAR, tests, and state | Agent + recorded waiver | #424 | No viewport capture path or placeholder asset remains; #374 closed after the current build and all 12 performance budgets passed |
 | RI-03 | P0 beta blocker | #356 is complete; recreate or explicitly defer #273 from current `main` | Agent first; Gate-3 only if #273 is recreated (AI-8 remains blocked until then) | #273/#356; #399 stays deferred | #356 remains regression coverage, replacement guides point only to current green branches, and #399 remains outside beta blockers until its measurement methodology is ready |
 | RI-04 | P0 product decision | **Implemented via merged PR #509; AI-25 Gate-3 passed:** interaction-only selected and implemented; retain research reputation as unpacked-only | Chris + agent + Gate-3 | #321 / AI-9 / AI-25 | Default release receipt, manifest/WAR, runtime, package checks, tests, and claims agree; research profile is deterministic, visibly non-release, and package/release rejected |
@@ -257,7 +257,8 @@ maintainer chooses disclosure/ownership.
 - #421/#422 closed as enacted with remaining rotation in #437; #439 closed as
   absorbed by active #449 plus #420.
 - #458 remains open in M0 for its branded/minimum-Chrome evidence matrix; #176,
-  #474, #523, and #601 remain open in M1 without inferred owner decisions.
+  #474, #523, and #601 remain open in M1. Chris answered the scope questions for #176 and #601 on
+  2026-12-23 (D-2026-12-23-A); the work itself is still to do.
 
 See the exact sets, comments, state reasons, labels, and pre/post counts in the
 [`GitHub administration receipt`](development-architecture/GITHUB_ADMIN_RECEIPT.md).
