@@ -1475,6 +1475,8 @@ function judgeScriptedSubmit(event: Event): void {
   const form = nativeApply(nativeEventTarget, event, []) as HTMLFormElement;
   const submitter = nativeApply(nativeSubmitter, event, []);
   if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) return;
+  // Such a form only closes its dialog, whatever its target.
+  if (natives.lower(submitAttribute(form, submitter, "method") ?? "") === "dialog") return;
   let allowed = false;
   dispatchFormSubmit(form, true, submitter, () => { allowed = true; });
   if (allowed) return;

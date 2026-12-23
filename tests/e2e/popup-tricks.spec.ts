@@ -23,7 +23,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { clickToastButton, getGymBaseUrl, waitForNavSentinelBridge } from "./extension_test_utils";
+import { clickToastButton, getGymBaseUrl, readCredentialModal, readToastText, waitForNavSentinelBridge } from "./extension_test_utils";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extensionPath = process.env.EXTENSION_PATH
@@ -124,6 +124,7 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       await page.goto(`${baseUrl}/popup-tricks.html?mode=button-dispatch`);
       await waitForNavSentinelBridge(page);
       expect(await popupsAfter(context, page, () => page.click("#text")), "held").toBe(0);
+      await page.bringToFront();
       expect(await popupsAfter(context, page, () => clickToastButton(page, "Allow once")), "approved").toBe(1);
       expect(await page.evaluate(() => {
         const button = document.createElement("button");
@@ -133,6 +134,32 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
         button.addEventListener("click", (event) => event.preventDefault());
         return [before, send()];
       }), "dispatchEvent still says whether a handler cancelled").toEqual([true, false]);
+      await page.close();
+    });
+
+    await test.step("a held sign-in form asks about the popup only", async () => {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=button-click`);
+      await waitForNavSentinelBridge(page);
+      await page.evaluate(() => {
+        document.getElementById("framed-form")!.insertAdjacentHTML("beforeend", '<input name="p" type="password" value="not-a-secret">');
+      });
+      expect(await popupsAfter(context, page, () => page.click("#text"))).toBe(0);
+      expect(await readCredentialModal(page)).toBeNull();
+      expect(await readToastText(page)).toContain("Blocked form submit");
+      await page.close();
+    });
+
+    await test.step("a scripted click still closes a dialog whose form names a new window", async () => {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=look`);
+      await waitForNavSentinelBridge(page);
+      expect(await page.evaluate(() => {
+        document.body.insertAdjacentHTML("beforeend",
+          '<dialog open id="d"><form method="dialog" target="_blank"><button id="ok">OK</button></form></dialog>');
+        document.getElementById("ok")!.click();
+        return (document.getElementById("d") as HTMLDialogElement).open;
+      })).toBe(false);
       await page.close();
     });
 
