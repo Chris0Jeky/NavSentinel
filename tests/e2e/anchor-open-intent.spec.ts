@@ -185,6 +185,12 @@ test("a page-opened declared new-tab link opens its own destination once; other 
       });
     }
 
+    await test.step("a new-tab link to a file still opens", async () => {
+      const page = await openFixture(context, baseUrl);
+      await expectOpened(context, () => clickLink(page, page, "download"), /anchor-open-landing\.html\?case=download&where=top$/);
+      await page.close();
+    });
+
     await test.step("a plain link: the page may open its own destination in a new tab, and nothing else", async () => {
       const page = await openFixture(context, baseUrl, "?plain=1");
       const before = page.url();
@@ -213,11 +219,11 @@ test("a page-opened declared new-tab link opens its own destination once; other 
     for (const mode of ["async-no-prevent", "passive-no-prevent", "late-prevent"]) {
       await test.step(`a plain link: ${mode} follows the link and adds no tab`, async () => {
         const page = await openFixture(context, baseUrl, "?plain=1");
+        const said: string[] = [];
+        page.on("console", (message) => said.push(message.text()));
         expect(await tabsOpenedDuring(context, () => clickLink(page, page, mode))).toEqual([]);
         expect(page.url()).toContain(`anchor-open-landing.html?case=${mode}`);
-        if (mode === "late-prevent") {
-          expect(await page.evaluate(() => localStorage.getItem("late-prevent")), "the late attempt was made").toBe("ran");
-        }
+        if (mode === "late-prevent") expect(said, "the late attempt was made").toContain("late-prevent ran");
         await page.close();
       });
     }

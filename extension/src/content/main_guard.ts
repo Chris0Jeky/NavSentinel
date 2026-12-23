@@ -1207,7 +1207,8 @@ function patchedOpen(
   if (consumeAnchorOpenIntent(url, target)) {
     postAllowed("window_open", url, target);
     recordWindowOpen();
-    return callNativeOpen(receiver, url, target, features);
+    // Open the address that was checked: the native could resolve it against a frame's base.
+    return callNativeOpen(receiver, resolveAgainstBase(url!)!, target, features);
   }
 
   // #900: resolve once, against the base URL in force now, so the prompt shows

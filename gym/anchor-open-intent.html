@@ -95,7 +95,7 @@
             break;
           case "late-prevent":
             setTimeout(() => {
-              localStorage.setItem("late-prevent", "ran");
+              console.log("late-prevent ran");
               event.preventDefault();
               window.open(a.href);
             }, 0);
