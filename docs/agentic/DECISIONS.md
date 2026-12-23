@@ -46,7 +46,26 @@ When a decision changes, edit it in place and date the change.
   Scores show in the gym's own debrief page and stay in a local file on this PC.
 
 **Evidence:** Chris's answers to four rounds of questions in the Heedline session on
-2026-12-23. None of it was built on that date.
+2026-12-23.
+
+### D-2026-12-23-B — False alarms on slow and related sites
+
+**Decisions (Chris):**
+
+- **Slow sites:** a click counts for 5 seconds in Light and Smart and for 1.5 in Strict,
+  on the page itself and inside a frame.
+- **One company, several addresses:** all three together. "Proceed" stays remembered, a
+  count shows how often it happens, and a short built-in list ships with well-known
+  companies as well as proven cases. An entry covers all of a company's main sites.
+  Whether an address where anyone can publish may be on it is not decided yet, so none
+  goes on until it is.
+- **Next count:** 500 sites. Sign-ins and payments are covered by Chris's own browsing.
+- **Service worker size:** trim first, then raise the limit up to 25 KB. Code moves out later.
+- **Hand checks:** automate what we can first. Looks and wording stay with Chris, live in Chrome.
+- **Next work:** the known protection gaps.
+
+**Evidence:** Chris's answers to three more rounds the same day. On that date only the 5
+seconds inside a frame was built, in every mode.
 
 **To reverse:** Chris says so; record it as a new entry.
 

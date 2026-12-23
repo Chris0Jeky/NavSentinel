@@ -99,6 +99,8 @@ const MOVE_JOURNEY_MS = 10_000;
 // prompt, or a click in that frame, sent as its age in ms) counts as the page's own.
 const FRAME_SUBMIT_MS = 60_000;
 const TOP_SUBMIT_MS = 5_000;
+// Enter and an approved prompt report the same submit twice, the second time as the script's.
+const SUBMIT_ECHO_MS = 1_000;
 const lastSubmitByTab = swState.lastSubmitByTab;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
@@ -879,7 +881,9 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       const ts = Date.now() - (message.own | 0);
       // The page's own submit may still be waiting for its server when a frame submits too.
       // What the person did in one frame speaks for no other frame.
-      if (frame && last && (!last.by || (by > 0 && last.by === -by)) && ts - last.ts < TOP_SUBMIT_MS) return;
+      if (frame && last && (last.by
+        ? last.by === -by && by > 0 && ts - last.ts < SUBMIT_ECHO_MS
+        : ts - last.ts < TOP_SUBMIT_MS)) return;
       lastSubmitByTab.set(tabId, { by, ts });
       swState.persistMap(lastSubmitByTab, "lastSubmit");
     }, false);

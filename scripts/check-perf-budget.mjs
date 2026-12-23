@@ -114,7 +114,9 @@ const budgets = [
     // so only this ceiling moves.
     // Lowered 28 -> 21 (#455): the tab-state and badge code (7.5KB) moved to the
     // consent_gate file below, which has its own ceiling.
-    maxKB: 21,
+    // Bumped 21 -> 22 (#898): the frame click allowance measured 21,551 B, trimmed to
+    // 21,513 B, still 9 B over. The owner allows up to 25 after trimming (2026-12-23).
+    maxKB: 22,
   },
   {
     label: "consent gate (worker)",

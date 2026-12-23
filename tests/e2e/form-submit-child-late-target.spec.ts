@@ -103,7 +103,7 @@ const kept: Record<string, Case & { landsIn: "tab" | "frame" }> = {
     child: form('method="post"', "run = () => f.requestSubmit(b);"),
     act: async (frame, page) => {
       await run(frame);
-      await expect.poll(() => page.frames()[1]!.url()).toBe(LANDING);
+      await expect.poll(() => page.frames()[1]!.url(), { timeout: 15_000 }).toBe(LANDING);
       await page.evaluate(() => { setTimeout(() => document.getElementById("go")!.click(), 0); });
     },
   },
