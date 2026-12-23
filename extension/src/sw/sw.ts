@@ -1,5 +1,6 @@
 import { getAllowlist, isAllowlisted, onAllowlistChange, type Allowlist } from "../shared/allowlist";
 import { getRegistrableDomain, normalizeHost } from "../shared/domain";
+import { isSameCompany } from "../shared/company_sites";
 import {
   getReputationStatus,
   loadReputationFilter,
@@ -684,7 +685,8 @@ function pruneExpiredGesture(tabId: number, now: number): void {
   }
 }
 
-function isSameRegistrableNavigation(prevUrl: string | undefined, nextUrl: string): boolean {
+/** Between a site's own pages, or (unless `ownOnly`) between the listed main sites of one company. */
+function isSameSiteNavigation(prevUrl: string | undefined, nextUrl: string, ownOnly = false): boolean {
   if (!prevUrl) return false;
   try {
     const prevUrlObj = new URL(prevUrl);
@@ -693,7 +695,7 @@ function isSameRegistrableNavigation(prevUrl: string | undefined, nextUrl: strin
     if (!isHttp(prevUrlObj.protocol) || !isHttp(curUrlObj.protocol)) return false;
     const prevReg = getRegistrableDomain(prevUrlObj.hostname.toLowerCase());
     const curReg = getRegistrableDomain(curUrlObj.hostname.toLowerCase());
-    return !!prevReg && !!curReg && prevReg === curReg;
+    return (!!prevReg && prevReg === curReg) || (!ownOnly && isSameCompany(prevUrlObj.hostname, curUrlObj.hostname));
   } catch (err) {
     console.warn("[NavSentinel] same-domain check failed", err);
     return false;
@@ -1471,12 +1473,17 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     swState.persistAll();
     return;
   }
-  // Only a web page can be returned to, so only a web page starts a journey.
-  if (/^https?:/i.test(from)) moveStartByTab.set(details.tabId, { url: from, ts: now });
-
   // A site moving between its own pages is never undone, however late it moves after a
-  // click: it could show the same content in place. The hop off the site still is.
-  if (isSameRegistrableNavigation(from, details.url)) {
+  // click: it could show the same content in place. Nor is a move to a listed site of the
+  // same company, or on from there within that site. The hop off the site still is.
+  const own = isSameSiteNavigation(from, details.url) ||
+    (journey !== undefined && isSameSiteNavigation(started?.at, details.url, true));
+  // Only a web page can be returned to, so only a web page starts a journey.
+  if (/^https?:/i.test(from)) {
+    moveStartByTab.set(details.tabId, { url: from, ts: now, ...(own ? { at: details.url } : {}) });
+  }
+
+  if (own) {
     lastCommittedByTab.delete(details.tabId);
     swState.persistAll();
     return;

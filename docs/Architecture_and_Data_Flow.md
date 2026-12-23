@@ -202,7 +202,7 @@ using a plain `location.assign(...)`.
 6. **A previous top-frame URL is known** — `lastUrlByTab` has a `prevUrl` for
    the tab. Without one there is no rollback destination, so nothing is queued
    (this covers a tab's first commit and state lost before the commit).
-7. **Not a same-registrable-domain hop** — see the subsection below.
+7. **Not a same-registrable-domain hop, nor one between listed main sites of one company** — see the subsection below.
 8. **Not inside the rollback-suppress window** — `ROLLBACK_SUPPRESS_MS` (6 s)
    after the previous rollback queued for that tab.
 
@@ -227,7 +227,8 @@ click times live in memory only, so a worker restart between click and move forg
 The accurate summary is therefore: **a top-frame script redirect is rolled back
 after it commits when it crosses to a different registrable domain, no allowance
 covers it and none of the suppression windows above is open.** A redirect that
-stays on the same registrable domain is never rolled back.
+stays on the same registrable domain, or goes between two listed main sites of one
+company (`extension/src/shared/company_sites.ts`), is never rolled back.
 
 The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
 5 s click allowance expires, and at 6 s the page moves the tab from
@@ -235,7 +236,10 @@ The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
 
 ##### The same-registrable-domain exclusion is deliberate
 
-Condition 7 is `if (isSameRegistrableNavigation(prevUrl, details.url)) return;`.
+Condition 7 is `if (isSameSiteNavigation(prevUrl, details.url)) return;`. It also covers
+the listed main sites of one company (D-2026-12-23-B), matched by exact address. The
+"same content in place" reasoning below does not hold for those: the site behind the move is
+trusted because the company owns both. A frame inside a listed site can use that too.
 Concretely, on `example.com`:
 
 ```js
@@ -269,8 +273,10 @@ which frame started a move.
 ##### Several moves in a row
 
 Moves a page makes within 10 s of each other (`MOVE_JOURNEY_MS`) are one journey,
-judged from the page the person was on before the first (`moveStartByTab`). That
-page is also where a rollback returns, so an interstitial that sends the tab
+judged from the page the person was on before the first (`moveStartByTab`). While every
+move so far stayed with that site or company, going on within the current site is left
+alone too: `bbc.com` to `bbc.co.uk` to `news.bbc.co.uk`. The page before the first move
+is also where a rollback returns, so an interstitial that sends the tab
 straight on is not where they end up. A click, an allowed, typed or form
 navigation, or Back/Forward starts afresh.
 

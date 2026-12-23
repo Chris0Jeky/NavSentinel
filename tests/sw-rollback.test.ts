@@ -515,12 +515,13 @@ describe("service worker rollback gating", () => {
 
   it.each([
     ["the same host", "https://www.example.test/late"],
-    ["another host of the site", "https://checkout.example.test/late"]
-  ])("leaves a late move to %s alone, and still undoes the hop off the site", async (_label, late) => {
+    ["another host of the site", "https://checkout.example.test/late"],
+    ["another main site of the company", "https://www.bbc.co.uk/late", "https://www.bbc.com/origin"]
+  ])("leaves a late move to %s alone, and still undoes the hop off the site", async (_label, late, start = "https://www.example.test/origin") => {
     const mock = createChromeMock();
     vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
     await import("../extension/src/sw/sw");
-    const tab = { id: 12, url: "https://www.example.test/origin" };
+    const tab = { id: 12, url: start };
     const move = (at: string, url: string) => {
       vi.setSystemTime(new Date(at));
       mock.emitBeforeNavigate({ tabId: 12, frameId: 0, url });
@@ -539,6 +540,30 @@ describe("service worker rollback gating", () => {
     expect(off.shouldRollback).toBe(true);
     // Back to the page they clicked on, not to a page that would only send them off again.
     expect(off.entry).toMatchObject({ prevUrl: tab.url, url: "https://elsewhere.test/landing" });
+  });
+
+  it.each([
+    ["on within a listed company site", "https://www.bbc.co.uk/a", "https://news.bbc.co.uk/b", false],
+    ["on within a stranger's site", "https://elsewhere.test/a", "https://www.elsewhere.test/b", true],
+    ["to another country from a page anyone can publish", "https://www.google.com/", "https://www.google.de/", true,
+      "https://sites.google.com/a"]
+  ])("judges a move %s", async (_label, first, second, undone, start = "https://www.bbc.com/") => {
+    const mock = createChromeMock();
+    vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+    await import("../extension/src/sw/sw");
+    const move = (at: string, url: string) => {
+      vi.setSystemTime(new Date(at));
+      mock.emitBeforeNavigate({ tabId: 12, frameId: 0, url });
+      mock.emitCommitted({ tabId: 12, frameId: 0, url, transitionType: "link", transitionQualifiers: ["client_redirect"] });
+      return mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 12 } });
+    };
+    mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 800 }, { tab: { id: 12, url: start } });
+    expect(move("2026-03-17T12:00:10.000Z", first)).toMatchObject({ shouldRollback: first.includes("elsewhere") });
+    expect(move("2026-03-17T12:00:17.000Z", second)).toMatchObject({ shouldRollback: undone });
+    // Leaving the company still counts from the page the person was on.
+    expect(move("2026-03-17T12:00:24.000Z", "https://third.test/")).toMatchObject({
+      shouldRollback: true, entry: { prevUrl: start }
+    });
   });
 
   describe("a pair of sites the person approved", () => {

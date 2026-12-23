@@ -118,7 +118,7 @@ const isValidPendingRollback = (v: unknown): boolean =>
   isString(v.url) &&
   isStringArray(v.qualifiers) &&
   // prevUrl is optional; a corrupt truthy non-string flows into the content-script
-  // rollback message and isSameRegistrableNavigation's URL parse — keep it string-or-absent.
+  // rollback message and isSameSiteNavigation's URL parse — keep it string-or-absent.
   (v.prevUrl === undefined || isString(v.prevUrl));
 const isValidPendingForward = (v: unknown): boolean =>
   isRecord(v) &&
@@ -259,8 +259,11 @@ export class SessionStateManager {
   readonly allowTargetByTab = new Map<number, AllowTargetEntry>();
   readonly suppressUntilByTab = new Map<number, number>();
   readonly typedOriginByTab = new Map<number, TypedOriginEntry>();
-  /** The page the person was on before the page's own scripts started moving the tab. */
-  readonly moveStartByTab = new Map<number, { url: string; ts: number }>();
+  /**
+   * The page the person was on before the page's own scripts started moving the tab.
+   * `at` is where the tab is now, while every move so far stayed with that site or company.
+   */
+  readonly moveStartByTab = new Map<number, { url: string; ts: number; at?: string }>();
   /**
    * Who submitted a form last (#898): 0 for the page itself, a frame's id for that frame's
    * scripts, and minus that id for the person acting in that frame.
@@ -357,7 +360,7 @@ export class SessionStateManager {
     this._restoreMap(this.allowTargetByTab, data[KEYS.allowTarget], isValidAllowTarget);
     this._restoreMap(this.suppressUntilByTab, data[KEYS.suppressUntil], isFiniteNumber);
     this._restoreMap(this.typedOriginByTab, data[KEYS.typedOrigin], isValidTypedOrigin);
-    // Same shape as a forward offer without its optional returnUrl.
+    // Same shape as a forward offer without its optional returnUrl; a bad `at` matches no site.
     this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], isValidPendingForward);
     this._restoreMap(this.lastSubmitByTab, data[KEYS.lastSubmit], (v) => isRecord(v) && isFiniteNumber(v.ts));
     this._restoreSet(this.readyTabs, data[KEYS.readyTabs]);
