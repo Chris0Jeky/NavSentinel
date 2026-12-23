@@ -515,12 +515,13 @@ describe("service worker rollback gating", () => {
 
   it.each([
     ["the same host", "https://www.example.test/late"],
-    ["another host of the site", "https://checkout.example.test/late"]
-  ])("leaves a late move to %s alone, and still undoes the hop off the site", async (_label, late) => {
+    ["another host of the site", "https://checkout.example.test/late"],
+    ["another main site of the company", "https://www.bbc.co.uk/late", "https://www.bbc.com/origin"]
+  ])("leaves a late move to %s alone, and still undoes the hop off the site", async (_label, late, start = "https://www.example.test/origin") => {
     const mock = createChromeMock();
     vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
     await import("../extension/src/sw/sw");
-    const tab = { id: 12, url: "https://www.example.test/origin" };
+    const tab = { id: 12, url: start };
     const move = (at: string, url: string) => {
       vi.setSystemTime(new Date(at));
       mock.emitBeforeNavigate({ tabId: 12, frameId: 0, url });

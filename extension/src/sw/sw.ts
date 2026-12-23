@@ -1,5 +1,6 @@
 import { getAllowlist, isAllowlisted, onAllowlistChange, type Allowlist } from "../shared/allowlist";
 import { getRegistrableDomain, normalizeHost } from "../shared/domain";
+import { isSameCompany } from "../shared/company_sites";
 import {
   getReputationStatus,
   loadReputationFilter,
@@ -684,7 +685,8 @@ function pruneExpiredGesture(tabId: number, now: number): void {
   }
 }
 
-function isSameRegistrableNavigation(prevUrl: string | undefined, nextUrl: string): boolean {
+/** Between a site's own pages, or between the listed main sites of one company. */
+function isSameSiteNavigation(prevUrl: string | undefined, nextUrl: string): boolean {
   if (!prevUrl) return false;
   try {
     const prevUrlObj = new URL(prevUrl);
@@ -693,7 +695,7 @@ function isSameRegistrableNavigation(prevUrl: string | undefined, nextUrl: strin
     if (!isHttp(prevUrlObj.protocol) || !isHttp(curUrlObj.protocol)) return false;
     const prevReg = getRegistrableDomain(prevUrlObj.hostname.toLowerCase());
     const curReg = getRegistrableDomain(curUrlObj.hostname.toLowerCase());
-    return !!prevReg && !!curReg && prevReg === curReg;
+    return (!!prevReg && prevReg === curReg) || isSameCompany(prevUrlObj.hostname, curUrlObj.hostname);
   } catch (err) {
     console.warn("[NavSentinel] same-domain check failed", err);
     return false;
@@ -1476,7 +1478,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
 
   // A site moving between its own pages is never undone, however late it moves after a
   // click: it could show the same content in place. The hop off the site still is.
-  if (isSameRegistrableNavigation(from, details.url)) {
+  if (isSameSiteNavigation(from, details.url)) {
     lastCommittedByTab.delete(details.tabId);
     swState.persistAll();
     return;

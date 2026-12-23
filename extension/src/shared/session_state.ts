@@ -118,7 +118,7 @@ const isValidPendingRollback = (v: unknown): boolean =>
   isString(v.url) &&
   isStringArray(v.qualifiers) &&
   // prevUrl is optional; a corrupt truthy non-string flows into the content-script
-  // rollback message and isSameRegistrableNavigation's URL parse — keep it string-or-absent.
+  // rollback message and isSameSiteNavigation's URL parse — keep it string-or-absent.
   (v.prevUrl === undefined || isString(v.prevUrl));
 const isValidPendingForward = (v: unknown): boolean =>
   isRecord(v) &&
