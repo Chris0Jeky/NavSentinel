@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The message after an undone move no longer goes missing.** Heedline took you back, but about 1 time in 25 in a test it did not say so or offer "Proceed". The page could start the same undo twice, and the second one cancelled the message.
 - **Popups that got through on Chrome 159 are held again.** Each trick was measured on a local page in Chrome 159 and has a Gym case (`gym/popup-tricks.html`).
   - The page guard is now one script that runs before any page script. It used to load asynchronously, so an inline script could keep the browser's own `window.open` first (#1219).
   - Popups are held from the first moment. The guard used to stay off until the settings arrived, which took more than ten seconds on a busy PC.
