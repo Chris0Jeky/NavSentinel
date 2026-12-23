@@ -432,7 +432,8 @@ function consumePopupIntentAllowance(url?: string, target?: string, features?: s
 // #943: one-shot, bound to the clicked link's origin and path, new-window
 // targets only. See AnchorOpenIntent in main_guard_helpers.ts.
 //
-// One tab per click: the page's open REPLACES the link's own navigation, never
+// One tab per click, except that a _blank link cancelled only after the click
+// still opens its own as well: the page's open REPLACES the link's own navigation, never
 // adds to it. While the arming click is still dispatching, NavSentinel cancels
 // that navigation itself; either way the open is allowed only if the click is
 // still the trusted original and its navigation is verifiably cancelled.
@@ -605,7 +606,6 @@ function capturedGetter<T>(proto: object, prop: string, fallback?: (self: never)
 }
 const anchorPrototype = HTMLAnchorElement.prototype;
 const nativeGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
-const nativeAnchorTarget = capturedGetter<string>(anchorPrototype, "target", () => "");
 const nativeAnchorHref = capturedGetter<string>(anchorPrototype, "href", () => "");
 const nativeEventPhase = capturedGetter<number>(eventPrototype, "eventPhase", () => 0);
 const NativeEvent = Event;
@@ -1727,18 +1727,15 @@ onPage(
     const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement) as HTMLAnchorElement | undefined;
     if (!anchor || !isSafePopupIntentSource(anchor)) return;
     try {
-      const target = natives.lower(natives.trim(nativeApply(nativeAnchorTarget, anchor, [])));
+      const target = natives.lower(natives.trim(readLegacyFormTarget(anchor)));
       anchorOpenIntentPlain = target !== "_blank";
-      // A link into a named frame, or to a file, is not asking for a tab.
-      if ((anchorOpenIntentPlain && target !== "" && target !== "_self") ||
-          readCapturedAttribute(anchor, "download", nativeGetAttribute) !== null) return;
-      anchorOpenIntent = anchorOpenIntentFor(nativeApply(nativeAnchorHref, anchor, []), nowMs(), ANCHOR_OPEN_INTENT_TTL_MS, natives);
+      // A plain link into a named frame, or to a file, is not asking for a tab.
+      if (anchorOpenIntentPlain && ((target !== "" && target !== "_self") ||
+          readCapturedAttribute(anchor, "download", nativeGetAttribute) !== null)) return;
+      anchorOpenIntent = anchorOpenIntentFor(nativeApply(nativeAnchorHref, anchor, []), nowMs(), ANCHOR_OPEN_INTENT_TTL_MS, natives, anchorOpenIntentPlain);
     } catch {
       return;
     }
-    // Nor is `href="#"` on a plain link: that click would have stayed on this page.
-    if (anchorOpenIntentPlain && anchorOpenIntent?.origin === location.origin &&
-        anchorOpenIntent.pathname === location.pathname) anchorOpenIntent = null;
     anchorOpenIntentEvent = anchorOpenIntent ? event : null;
   }
 );

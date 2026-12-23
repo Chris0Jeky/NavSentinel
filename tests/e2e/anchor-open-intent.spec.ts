@@ -191,6 +191,7 @@ test("a page-opened declared new-tab link opens its own destination once; other 
       await expectOpened(context, () => clickLink(page, page, "same"), /anchor-open-landing\.html\?case=same&where=top$/);
       await expectNotOpened(context, () => clickLink(page, page, "other-path"));
       expect(await handlerRan(page)).toBe("other-path:true");
+      await expectOpened(context, () => clickLink(page, page, "query"), /anchor-open-intent\.html\?page=2$/);
       expect(await tabsOpenedDuring(context, () => clickLink(page, page, "twice")), "one tab, however often it asks").toHaveLength(1);
       // The page never cancelled this one: the new tab takes the place of the link's own move.
       expect(await tabsOpenedDuring(context, () => clickLink(page, page, "no-prevent-double"))).toHaveLength(1);
@@ -200,9 +201,9 @@ test("a page-opened declared new-tab link opens its own destination once; other 
       await page.close();
     });
 
-    for (const mode of ["hash", "download", "frame"]) {
-      await test.step(`a plain link: ${mode} is not a request for a tab`, async () => {
-        const page = await openFixture(context, baseUrl, "?plain=1");
+    for (const mode of ["hash", "other-query", "download", "frame", "base-frame"]) {
+      await test.step(`a plain link: ${mode} does not open a tab`, async () => {
+        const page = await openFixture(context, baseUrl, mode === "base-frame" ? "?plain=1&base=1" : "?plain=1");
         await expectNotOpened(context, () => clickLink(page, page, mode));
         expect(await handlerRan(page)).toBe(`${mode}:true`);
         await page.close();
@@ -214,6 +215,9 @@ test("a page-opened declared new-tab link opens its own destination once; other 
         const page = await openFixture(context, baseUrl, "?plain=1");
         expect(await tabsOpenedDuring(context, () => clickLink(page, page, mode))).toEqual([]);
         expect(page.url()).toContain(`anchor-open-landing.html?case=${mode}`);
+        if (mode === "late-prevent") {
+          expect(await page.evaluate(() => localStorage.getItem("late-prevent")), "the late attempt was made").toBe("ran");
+        }
         await page.close();
       });
     }

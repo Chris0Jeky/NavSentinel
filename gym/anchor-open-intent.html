@@ -25,7 +25,7 @@
     const where = inFrame ? "child" : "top";
     const modes = ["same", "same-path-query", "other-path", "top-target", "late", "untrusted",
       "no-prevent-double", "async-no-prevent", "getter-spoof", "rewrite-restore",
-      "passive-no-prevent", "redispatch", "late-prevent", "twice", "hash", "download", "frame"];
+      "passive-no-prevent", "redispatch", "late-prevent", "twice", "hash", "query", "other-query", "download", "frame", "base-frame"];
     const adUrl = `${other}/form-submit-landing.html?case=ad&where=${where}`;
     const container = document.getElementById("links");
     for (const mode of modes) {
@@ -38,8 +38,12 @@
       a.rel = "noopener";
       a.textContent = `Open ${mode}`;
       if (mode === "hash") a.href = "#";
+      if (mode === "query") a.href = `${location.pathname}?page=2`;
       if (mode === "download") a.setAttribute("download", "");
       if (mode === "frame") a.target = "viewer";
+      if (mode === "base-frame" && params.get("base")) {
+        document.head.appendChild(Object.assign(document.createElement("base"), { target: "viewer" }));
+      }
       if (mode === "getter-spoof") {
         // An own-property getter that lies to MAIN-world code about the href.
         Object.defineProperty(a, "href", { get: () => adUrl, configurable: true });
@@ -77,15 +81,21 @@
             window.open(a.href);
             window.open(a.href);
             break;
+          case "other-query":
+            window.open(a.href.replace("other-query", "ad"));
+            break;
           case "hash":
             window.open(`${location.pathname}?go=1`);
             break;
+          case "query":
           case "download":
           case "frame":
+          case "base-frame":
             window.open(a.href);
             break;
           case "late-prevent":
             setTimeout(() => {
+              localStorage.setItem("late-prevent", "ran");
               event.preventDefault();
               window.open(a.href);
             }, 0);
