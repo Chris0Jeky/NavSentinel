@@ -118,6 +118,27 @@ const allowUntilByTab = swState.allowUntilByTab;
 const gestureUntilByTab = swState.gestureUntilByTab;
 const allowStartedByTab = swState.allowStartedByTab;
 const allowTargetByTab = swState.allowTargetByTab;
+
+// One click, one move: a click that opened a tab may not also send the old tab to an ad.
+// Messages and browser events arrive in either order, so compare when things happened.
+const clickAtByTab = new Map<number, number>();
+const clickSpentAtByTab = new Map<number, number>();
+/** True when this click already opened a tab; otherwise remembers it as the latest one. */
+function isSpentClick(tabId: number, ts: unknown): boolean {
+  if (typeof ts !== "number") return false;
+  if (ts <= (clickSpentAtByTab.get(tabId) ?? 0)) return true;
+  clickAtByTab.set(tabId, ts);
+  return false;
+}
+function spendClick(tabId: number, openedAt: number): void {
+  clickSpentAtByTab.set(tabId, openedAt);
+  if ((clickAtByTab.get(tabId) ?? 0) > openedAt) return;
+  allowUntilByTab.delete(tabId);
+  gestureUntilByTab.delete(tabId);
+  allowTargetByTab.delete(tabId);
+  typedOriginByTab.delete(tabId);
+  swState.persistAll();
+}
 const suppressUntilByTab = swState.suppressUntilByTab;
 const typedOriginByTab = swState.typedOriginByTab;
 const moveStartByTab = swState.moveStartByTab;
@@ -863,7 +884,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
   if (message.type === "ns-allow-nav") {
     return runWhenHydrated(() => {
       const tabId = sender.tab?.id;
-      if (typeof tabId === "number") {
+      if (typeof tabId === "number" && !isSpentClick(tabId, message.ts)) {
         const ttl = clampTtl(message.ttlMs, NAV_ALLOW_TTL_MS);
         allowUntilByTab.set(tabId, Date.now() + ttl);
         // Heedline held a click: that ends what an earlier one allowed.
@@ -901,7 +922,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof tabId === "number") {
         const ttl = clampTtl(message.ttlMs, NAV_GESTURE_TTL_MS, MAX_GESTURE_TTL_MS);
         const now = Date.now();
-        gestureUntilByTab.set(tabId, now + ttl);
+        if (!isSpentClick(tabId, message.ts)) gestureUntilByTab.set(tabId, now + ttl);
         const topUrl = typeof sender.tab?.url === "string" ? sender.tab.url : "";
         if (topUrl) {
           // A gesture may originate in a child frame. The rollback baseline is
@@ -982,7 +1003,9 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof tabId === "number" && typeof message.url === "string" && message.url) {
         const lower = message.url.toLowerCase();
         const isHttp = lower.startsWith("http:") || lower.startsWith("https:");
-        if (isHttp) {
+        // The page guard spends the same click, for example on a form sent by script.
+        const spentAt = message.byPage && clickSpentAtByTab.get(tabId);
+        if (isHttp && !(spentAt && (clickAtByTab.get(tabId) ?? 0) <= spentAt)) {
           const ttl = clampTtl(message.ttlMs, NAV_TARGET_ALLOW_TTL_MS);
           allowTargetByTab.set(tabId, {
             url: message.url,
@@ -1545,13 +1568,17 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(whenConsented((detail
   if (typeof openerTabId !== "number" || !Number.isInteger(openerTabId) || openerTabId <= 0) return;
   if (tabId === openerTabId) return;
   if (typeof sourceFrameId !== "number" || !Number.isInteger(sourceFrameId) || sourceFrameId < 0) return;
+  const run = () => {
+    onCreatedHandler(tabId, openerTabId);
+    spendClick(openerTabId, details.timeStamp);
+  };
   // Subscribe at arrival, before a later opener-write queues its continuation.
   // Registration must follow restoration so hydration cannot overwrite it.
   if (!swState.hydrated) {
-    void hydrateReady.then(() => onCreatedHandler(tabId, openerTabId));
+    void hydrateReady.then(run);
     return;
   }
-  onCreatedHandler(tabId, openerTabId);
+  run();
 }));
 function onCreatedHandler(tabId: number, openerTabId: number): void {
   if (!Number.isInteger(tabId) || tabId <= 0) return;
@@ -1633,6 +1660,8 @@ function onRemovedHandler(tabId: number): void {
   // in-flight send's callback then finds the slot gone and (error: leaves it; success:
   // identity-mismatch) never re-inserts a zombie for the dead tab. (#323/disc#7)
   void clearTabIcon(tabId); // fire-and-forget: blank is chain-ordered (#272)
+  clickAtByTab.delete(tabId);
+  clickSpentAtByTab.delete(tabId);
   const childEntry = childWindowByTab.get(tabId);
   if (childEntry) {
     // Retire the child before notifying its opener, even if sendMessage throws.

@@ -604,7 +604,7 @@ function handleBridgeMessage(message: unknown): void {
         url,
         ttlMs,
         silentEvent ?? undefined,
-        { matchQueryPrefix: data.matchQueryPrefix === true }
+        { matchQueryPrefix: data.matchQueryPrefix === true, byPage: true }
       );
     }
     return;
@@ -707,7 +707,7 @@ function appendOutcomeSafely(
 
 function notifyNavAllow(ttlMs = NAV_ALLOW_TTL_MS): void {
   try {
-    chrome.runtime.sendMessage({ type: "ns-allow-nav", ttlMs });
+    chrome.runtime.sendMessage({ type: "ns-allow-nav", ttlMs, ts: Date.now() });
   } catch {
     // ignore
   }
@@ -715,7 +715,7 @@ function notifyNavAllow(ttlMs = NAV_ALLOW_TTL_MS): void {
 
 function notifyNavGesture(ttlMs = NAV_GESTURE_TTL_MS): void {
   try {
-    chrome.runtime.sendMessage({ type: "ns-nav-gesture", ttlMs, url: location.href });
+    chrome.runtime.sendMessage({ type: "ns-nav-gesture", ttlMs, ts: Date.now(), url: location.href });
   } catch {
     // ignore
   }
@@ -756,7 +756,7 @@ function notifyAllowedTarget(
   url: string,
   ttlMs = NAV_TARGET_ALLOW_TTL_MS,
   silentEvent?: EventLogEntry,
-  options?: { matchQueryPrefix?: boolean }
+  options?: { matchQueryPrefix?: boolean; byPage?: boolean }
 ): void {
   if (!url) return;
   try {
@@ -765,6 +765,7 @@ function notifyAllowedTarget(
       url,
       ttlMs,
       ...(options?.matchQueryPrefix ? { matchQueryPrefix: true } : {}),
+      ...(options?.byPage ? { byPage: true } : {}),
       ...(silentEvent ? { silentEvent } : {})
     });
   } catch {

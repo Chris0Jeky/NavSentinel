@@ -1124,17 +1124,7 @@ function tryReplayLegacySubmitToChild(form: HTMLFormElement): LegacyChildReplayR
   // dispatches page-controlled callbacks synchronously. Otherwise a callback
   // can spend the click's still-live URL-only allowance on `_top`, `_blank`, or
   // a second same-action form while this replay is still being validated.
-  // Sample the same browser clock as the click and its isolated bridge grant.
-  // This event is never dispatched. Sampling, rather than remembering observed
-  // clicks, also covers a window-capture replay before our document listener.
-  let retiredThrough: number;
-  try {
-    retiredThrough = nativeApply(nativeEventTimestamp, new NativeEvent(""), []) as number;
-    if (!natives.finite(retiredThrough)) return blocked;
-  } catch {
-    return blocked;
-  }
-  exhaustRedirectAllowance(redirectAllowance, REDIRECT_LIMITS, retiredThrough);
+  if (!retireRedirects()) return blocked;
 
   natives.weakAdd(childReplayInProgress, form);
   try {
@@ -1159,7 +1149,24 @@ function tryReplayLegacySubmitToChild(form: HTMLFormElement): LegacyChildReplayR
   }
 }
 
+/** End what every click so far allows this page to do with its own tab. */
+function retireRedirects(): boolean {
+  // Sample the same browser clock as the click and its isolated bridge grant.
+  // This event is never dispatched. Sampling, rather than remembering observed
+  // clicks, also covers a window-capture replay before our document listener.
+  try {
+    const through = nativeApply(nativeEventTimestamp, new NativeEvent(""), []) as number;
+    if (!natives.finite(through)) return false;
+    exhaustRedirectAllowance(redirectAllowance, REDIRECT_LIMITS, through);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function recordWindowOpen(): void {
+  // One click, one move: the click that opened a window may not also move this tab (see sw.ts).
+  retireRedirects();
   lastWindowOpenTs = nowMs();
   postToIsolated("ns-dblclick-window-open", { ts: lastWindowOpenTs });
 }
@@ -1321,6 +1328,7 @@ function dispatchFormSubmit(
   };
   const allow = (notifyTab = true): void => {
     postAllowed(kind, actionUrl);
+    if (opensPopup) retireRedirects();
     if (notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
     invokeNative();
   };
