@@ -18,7 +18,8 @@ import {
 } from "../shared/allowlist";
 import { getRegistrableDomain } from "../shared/domain";
 import { areSameOrganization } from "../shared/domain_groups";
-import { computeNRS, getTierAdjustedBlockThreshold, isArrivalOnlyScore, NRS_BLOCK_THRESHOLD, NRS_STRICT_BLOCK_THRESHOLD } from "../shared/nrs";
+import { isHonestLinkClick } from "./honest_link";
+import { computeNRS, getTierAdjustedBlockThreshold, NRS_BLOCK_THRESHOLD, NRS_STRICT_BLOCK_THRESHOLD } from "../shared/nrs";
 import type { NavigationContext } from "../shared/nrs";
 import { resolveFrameNavigationTrustTier } from "../shared/top_sites";
 import {
@@ -2107,11 +2108,23 @@ addPersistentListener(
       trustTier,
     });
 
+    const honestLink = nrs >= blockThreshold && isHonestLinkClick({
+      mode,
+      isTopFrame: topFrame,
+      isTrusted: e.isTrusted,
+      isSameTabAnchor,
+      anchor,
+      anchorNameLength: anchor ? elementNameLength(anchor) : 0,
+      target: e.target,
+      at: isKeyboardActivation ? null : { x: e.clientX, y: e.clientY },
+      cdsReasons,
+      nrsFactors,
+    });
+
     if (mode !== "off") {
       const hasClickfix = cfScore > 0;
       const interceptBlank = isBlankAnchor && !isAllowed && !explicitNewTab &&
         !smartAllowsBlank && !smartSuppressesBlankPrompt;
-      const honestLink = mode === "smart" && e.isTrusted && isSameTabAnchor && isArrivalOnlyScore(cds, nrsFactors);
       const blockSameTab = !isBlankAnchor && nrs >= blockThreshold && !honestLink;
       if (interceptBlank || blockSameTab) {
         e.preventDefault();
@@ -2340,7 +2353,9 @@ addPersistentListener(
       const site = siteKeyFromLocation();
       const baseReasons = reasonCodes.filter(r => r !== "nrs_domain_repeat_offender");
       const baseNrs = Math.max(0, cachedDomainRepeatOffender ? nrs - 10 : nrs);
-      void recordNavigation(site, baseNrs, baseReasons, blockThreshold)
+      // A link let through for its honest look must not make the site a repeat offender,
+      // or the same link would be blocked after a few visits.
+      void recordNavigation(site, baseNrs, baseReasons, honestLink ? Infinity : blockThreshold)
         .then((risk) => { cachedDomainRepeatOffender = risk.isRepeatOffender; })
         .catch((err) => { console.warn("[NavSentinel] domain profile write failed:", err); });
     }

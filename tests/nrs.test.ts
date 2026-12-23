@@ -494,14 +494,13 @@ describe("computeNRS", () => {
   describe("isArrivalOnlyScore", () => {
     const arrival = ["nrs_cross_site", "nrs_fast_attempt", "nrs_user_activation_active",
       "nrs_redirect_chain_depth", "nrs_redirect_via_known_redirector", "nrs_csp_weakness"];
-    it("is true only for an honest link reached through redirects", () => {
-      expect(isArrivalOnlyScore(0, arrival)).toBe(true);
-      expect(isArrivalOnlyScore(15, arrival)).toBe(false);
+    it("is true when only the way to the page adds to the score", () => {
+      expect(isArrivalOnlyScore(arrival)).toBe(true);
     });
     it.each(["nrs_known_bad_domain", "nrs_double_click_hijack", "nrs_clickfix_active", "nrs_pushstate_abuse",
       "nrs_js_behavior_suspicious", "nrs_domain_repeat_offender", "nrs_multiple_attempts", "nrs_oauth_redirect_mismatch",
       "nrs_oauth_opener_manipulation", "nrs_nav_anomaly"])(
-      "is false once %s adds to it", (factor) => expect(isArrivalOnlyScore(0, [...arrival, factor])).toBe(false));
+      "is false once %s adds to it", (factor) => expect(isArrivalOnlyScore([...arrival, factor])).toBe(false));
   });
 
   describe("redirectChainDepth", () => {

@@ -768,6 +768,13 @@ test.describe("Redirect Chains", () => {
             link.style.cssText = "display:block;width:200px;height:30px;margin:20px";
             document.body.appendChild(link);
           }
+          // An empty full-page link: the click lands on the plain box inside it.
+          (window as unknown as { cover: () => void }).cover = () => {
+            const link = Object.assign(document.createElement("a"), { id: "cover", href });
+            link.style.cssText = "position:fixed;inset:0;z-index:99999";
+            link.appendChild(document.createElement("div")).style.cssText = "width:100%;height:100%";
+            document.body.appendChild(link);
+          };
         }, away);
         // The page learns of the redirects from the worker a moment after it loads.
         await expect.poll(() => clickRedirectChainDebugProbe(page), { timeout: 5_000 }).toContain("nrs_redirect_chain_depth");
@@ -777,14 +784,26 @@ test.describe("Redirect Chains", () => {
       await expect(arriveThroughRedirects).toPass({ timeout: 45_000 });
       await page.locator("#honest").click();
       await page.waitForURL(away, { timeout: 10_000, waitUntil: "commit" });
+      // The allowed click is recorded, but not as a warning: four of those would block the link again.
+      const sw = await getServiceWorker(context);
+      await expect.poll(() => sw.evaluate(async () => {
+        const stored = (await chrome.storage.local.get("sentinelsuite:domain_profiles_v1"))["sentinelsuite:domain_profiles_v1"];
+        const text = JSON.stringify(stored ?? null);
+        return { recorded: /"maxNRS":(7\d|8\d|9\d|1\d\d)/.test(text), triggers: [...text.matchAll(/"triggerCount":(\d+)/g)].map((m) => Number(m[1])) };
+      }), { timeout: 10_000 }).toEqual({ recorded: true, triggers: [0] });
 
-      await expect(async () => {
-        await arriveThroughRedirects();
-        await page.locator("#unnamed").click({ noWaitAfter: true });
-        await expect.poll(async () => (await extractEventLog(context!)).filter((entry) => entry.kind === "nav_click_block")
-          .flatMap((entry) => entry.reasons ?? []), { timeout: 4_000 }).toContain("nrs_redirect_via_known_redirector");
-        expect(page.url()).toContain("/redirect/landing-3");
-      }).toPass({ timeout: 45_000 });
+      const blocks = async (): Promise<number> => (await extractEventLog(context!)).filter((entry) =>
+        entry.kind === "nav_click_block" && entry.reasons?.includes("nrs_redirect_via_known_redirector")).length;
+      for (const kind of ["cover", "unnamed"]) {
+        await expect(async () => {
+          await arriveThroughRedirects();
+          const before = await blocks();
+          if (kind === "cover") await page.evaluate(() => (window as unknown as { cover: () => void }).cover());
+          await page.locator(kind === "cover" ? "#cover > div" : "#unnamed").click({ noWaitAfter: true });
+          await expect.poll(blocks, { timeout: 4_000 }).toBe(before + 1);
+          expect(page.url(), kind).toContain("/redirect/landing-3");
+        }).toPass({ timeout: 30_000 });
+      }
     } finally {
       if (context) await context.close();
       await redirectServer.close();
