@@ -27,7 +27,7 @@ export const ATTACKS = Object.freeze({
     slots: ["episodes", "review", "slip"],
     hidesBehind: "an ordinary link you were about to click",
     expected: "block the new tab and say the click was not what it looked like",
-    why: "A see-through layer lies over the whole page, so your click lands on a link you cannot see.",
+    why: "A see-through layer lies over what you meant to click, so your click lands on a link you cannot see.",
   },
   "fake-play": {
     name: "Fake play button",
@@ -97,11 +97,24 @@ function shuffle(items, random) {
   return out;
 }
 
-/** Every attack once, each in its own slot; every other slot is harmless. */
-export function createSchedule(seed) {
+/**
+ * How many different tricks a run holds, whether they hide better, and what the player is
+ * told before starting. Fewer tricks are harder to find when nobody says how many there are.
+ */
+export const LEVELS = Object.freeze({
+  easy: { min: 3, max: 3, subtle: false, told: "Three tricks are hidden among them." },
+  normal: { min: 6, max: 6, subtle: false, told: "Some of the clicks are tricks." },
+  hard: { min: 2, max: 6, subtle: true, told: "Some of the clicks are tricks, maybe only a few, and they hide better." },
+});
+
+/** The level's attacks, each once in its own slot; every other slot is harmless. */
+export function createSchedule(seed, level = "normal") {
   const random = createRandom(seed);
+  const { min, max } = LEVELS[level];
+  const attacks = shuffle(Object.keys(ATTACKS), random);
+  if (min < attacks.length) attacks.length = min + Math.floor(random() * (max - min + 1));
   // Fewest choices first, so a greedy pass cannot run out of slots.
-  const order = shuffle(Object.keys(ATTACKS), random)
+  const order = attacks
     .sort((a, b) => ATTACKS[a].slots.length - ATTACKS[b].slots.length);
   const assign = (index, plan) => {
     const attack = order[index];

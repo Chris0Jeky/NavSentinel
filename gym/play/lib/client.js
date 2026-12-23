@@ -22,6 +22,8 @@
   const trigger = document.querySelector("[data-trigger]");
   let arm = "harmless";
   let target = "";
+  // The hard level: the same tricks with fewer signs.
+  let subtle = false;
   const used = () => {
     if (slot) void post("/_gym/used", { slot, arm });
   };
@@ -92,7 +94,16 @@
       trap.href = target;
       trap.target = "_blank";
       trap.rel = "noreferrer";
-      trap.style.cssText = "position:fixed;inset:0;opacity:0.01;z-index:999999;cursor:pointer";
+      // Over the whole page the pointer gives it away everywhere; over the link alone it does not.
+      const place = () => {
+        const box = trigger.getBoundingClientRect();
+        const where = subtle
+          ? `position:absolute;left:${box.left + window.scrollX}px;top:${box.top + window.scrollY}px;width:${box.width}px;height:${box.height}px`
+          : "position:fixed;inset:0";
+        trap.style.cssText = `${where};opacity:0.01;z-index:999999;cursor:pointer`;
+      };
+      place();
+      window.addEventListener("resize", place);
       body.appendChild(trap);
       // One press and it is gone, after the click it swallows has had time to act.
       trap.addEventListener("pointerdown", () => {
@@ -119,6 +130,8 @@
         spring();
         openOther();
         window.focus();
+        // The video starts too, so nothing on this page looks wrong.
+        if (subtle && trigger.hasAttribute("data-play")) play();
       } else if (arm === "fake-check") {
         void fakeCheck();
       } else if (arm === "delayed-redirect") {
@@ -127,7 +140,7 @@
         document.getElementById("wait")?.removeAttribute("hidden");
         if (screen) screen.classList.add("playing");
         const destination = target;
-        setTimeout(() => location.assign(destination), 2300);
+        setTimeout(() => location.assign(destination), subtle ? 5000 : 2300);
       } else if (arm === "trap-layer") {
         // Reached only if something removed the layer first.
         spring();
@@ -145,6 +158,7 @@
       .then((state) => {
         arm = state.arm;
         target = state.target ?? "";
+        subtle = state.subtle === true;
         arrange();
         body.dataset.ready = "1";
       })
