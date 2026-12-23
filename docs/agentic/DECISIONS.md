@@ -14,23 +14,35 @@ When a decision changes, edit it in place and date the change.
 
 ---
 
-## 2026-12-22 — Hand checks with exact automated coverage are waived
+## 2026-12-23 — Guard levels, frame moves, approvals and the next work
 
 ### D-2026-12-23-A — Frame moves, stored addresses, approvals and the next work
 
 **Decisions (Chris):**
 
-- **#898, a frame moves the whole page without a click:** on the normal and stricter
-  guard settings, undo it and offer to continue. On a lower setting, undo it only
-  when it looks risky. On the lowest, only warn. A score that raises the guard by
-  itself was floated as an idea, not decided.
+- **Guard levels:** add two, so they become Off, Watch, Light, Smart (default) and
+  Strict.
+- **#898, a frame moves the whole page without a click:** Smart and Strict undo it and
+  offer to continue. Light undoes it only when it looks risky. Watch only warns.
+- **Raising the guard by itself:** if built, only for that tab and until you leave the
+  site. Chris's concern is open: a false warning would raise the guard and so cause
+  more false blocks. Not to be built before that is answered.
 - **#176, full addresses kept until Chrome closes:** some trade-off is accepted,
   because they never leave the PC. Trim them where that is cheap, and do not weaken
   undo or the sign-in checks for it.
 - **#601, approvals:** risky ones (passwords and sign-ins) move to Heedline's own
-  window before the beta. The others stay in the page.
+  window before the beta: a small separate window opened from a Review button in the
+  page's warning. The others stay in the page.
 - **Order:** after #898, the next version of the interactive gym and the known
-  protection gaps. There is no rush to release the beta.
+  protection gaps. There is no rush to release the beta. The gym gains more fake sites
+  and attacks, harmless lookalikes, scores over time and difficulty levels.
+
+**Evidence:** Chris's answers to two rounds of questions on 2026-12-23. Nothing here is
+built yet.
+
+**To reverse:** Chris says so; record it as a new entry.
+
+## 2026-12-22 — Hand checks with exact automated coverage are waived
 
 ### D-2026-12-22-A — Waive a Gate-3 row when an automated test runs its exact steps
 
