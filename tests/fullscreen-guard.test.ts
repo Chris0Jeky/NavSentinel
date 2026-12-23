@@ -347,20 +347,33 @@ describe("guardFullscreen", () => {
   describe("a frame the page cannot read (#1221)", () => {
     const reasons = ["fullscreen_scare_text", "fullscreen_phone_number"];
     let answer: (value?: string[]) => void;
+    const roots = new Map<Element, ShadowRoot>();
     const send = vi.fn(() => new Promise<string[] | undefined>((resolve) => { answer = resolve; }));
 
     beforeEach(() => {
       send.mockClear();
       vi.mocked(showToast).mockClear();
-      vi.stubGlobal("chrome", { runtime: { sendMessage: send } });
+      vi.stubGlobal("chrome", {
+        runtime: { sendMessage: send },
+        dom: { openOrClosedShadowRoot: (el: Element) => roots.get(el) ?? null },
+      });
     });
     afterEach(() => { vi.unstubAllGlobals(); });
 
     function embed(): HTMLIFrameElement {
       const frame = document.createElement("iframe");
       Object.defineProperty(frame, "contentDocument", { value: null });
+      size(frame);
       document.body.appendChild(frame);
       return frame;
+    }
+
+    function size(frame: HTMLIFrameElement, share = 1, visible = true): void {
+      Object.defineProperties(frame, {
+        clientWidth: { value: innerWidth * share, configurable: true },
+        clientHeight: { value: innerHeight * share, configurable: true },
+        checkVisibility: { value: () => visible, configurable: true },
+      });
     }
 
     it("exits when a frame says it is a locker", async () => {
@@ -377,8 +390,26 @@ describe("guardFullscreen", () => {
 
     it("asks when the frame sits in a web component", () => {
       const box = div("");
-      box.attachShadow({ mode: "closed" }).appendChild(embed());
+      const root = box.attachShadow({ mode: "closed" });
+      roots.set(box, root);
+      root.appendChild(embed());
       fullscreen(box);
+      onFullscreenChange(vi.fn(), Infinity);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not ask when the covering frame is not shown, too small or outside", () => {
+      const box = div("");
+      const frame = embed();
+      fullscreen(box);
+      onFullscreenChange(vi.fn(), Infinity); // outside
+      box.appendChild(frame);
+      size(frame, 1, false);
+      onFullscreenChange(vi.fn(), Infinity); // hidden
+      size(frame, 0.5);
+      onFullscreenChange(vi.fn(), Infinity); // small
+      expect(send).not.toHaveBeenCalled();
+      size(frame);
       onFullscreenChange(vi.fn(), Infinity);
       expect(send).toHaveBeenCalledTimes(1);
     });

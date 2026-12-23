@@ -21,6 +21,7 @@ const NOTIFY_INTERVAL_MS = 10_000;
 const MEDIA_SHARE = 0.5;
 
 const MEDIA_TAGS = new Set(["VIDEO", "CANVAS", "IFRAME", "EMBED", "OBJECT"]);
+const FRAME_TAGS = new Set(["IFRAME", "EMBED", "OBJECT"]);
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
 
 // Weight 2 = specific scam wording; weight 1 = common words (including "do not close", which
@@ -168,14 +169,27 @@ export function onFullscreenChange(markRed: () => void, recheckMs = 1500): void 
   if (verdict?.notify) report(verdict.reasons, markRed);
 }
 
+/** Does a visible frame inside `root` (closed shadow roots included) cover the window? */
+function showsFrame(root: Element | ShadowRoot): boolean {
+  return [root, ...Array.from(root.querySelectorAll("*"))].some((n) => {
+    if (!(n instanceof HTMLElement)) return false;
+    if (FRAME_TAGS.has(n.tagName)) {
+      return n.clientWidth >= innerWidth * 0.9 && n.clientHeight >= innerHeight * 0.9 &&
+        n.checkVisibility({ visibilityProperty: true });
+    }
+    const shadow = chrome.dom?.openOrClosedShadowRoot(n);
+    return !!shadow && showsFrame(shadow);
+  });
+}
+
 /**
- * Ask the frames this page cannot read (#1221). Always: one can sit in a shadow root or an
- * <object>. A frame answers by its size, so a hidden one that covers the window counts too.
+ * Ask the frames this page cannot read (#1221), if one of them is what it shows. A frame
+ * knows only its own size, so a hidden one behind the shown one could still answer.
  */
 function askFrames(markRed: () => void): void {
   const el = document.fullscreenElement;
-  if (!el) return;
   try {
+    if (!el || !showsFrame(el)) return;
     chrome.runtime.sendMessage({ type: "ns-fullscreen", w: innerWidth, h: innerHeight }).then((reasons?: string[]) => {
       if (!reasons || document.fullscreenElement !== el) return;
       if (closeLocker(reasons)?.notify) report(reasons, markRed);
