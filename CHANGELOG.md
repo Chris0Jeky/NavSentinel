@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Internal identifiers keep the former name, so an existing install keeps its settings and history, and older exports still import. Formal trademark clearance is still pending before any store submission (AI-19).
 - **Mutation alerts no longer store destination URLs.** Form-action and cross-domain iframe URLs are removed from `mutation_alert` details in new records, imports, migrated rows and exports. The reason and severity stay (#902, #910).
 
+- **The bundled public suffix list is the one of 2026-12-23**, up from 2026-04-08. It decides which addresses belong to the same site. Hosting domains added since then, such as `surge.sh`, `claude.app` and `codepen.app`, now count each customer as a separate site. Domains taken off the list, such as `sinaapp.com` and `deta.dev`, count as one site again.
+
 ### Tests and evidence
 
 - An acceptance spec now automates the AI-47 row 8 owner procedure, and the v0.5.0 agent pass is recorded (#944). That first procedure could not detect a #599 regression, because the benign prewrite alone warned (#947); #952 replaced it with a clipboard-pressure procedure whose spec fails against a #599-regressed build.
