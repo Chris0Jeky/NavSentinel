@@ -318,6 +318,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-106 | #1294 child-frame forms are judged on the target the browser really uses (#688) | merge commit `08902fdc` (merged 2026-12-22) | OPEN — not run |
 | AI-107 | #455 nothing runs on a page until you accept; one-button screen, badge, withdrawal | merged #1298 | OPEN — not run |
 | AI-108 | a site's own late move after a click is left alone; the hop off the site is still undone | branch `fix/same-site-late-move` | OPEN — not run |
+| AI-109 | #898 a form in a frame that takes the tab late is undone; ordinary embedded forms still work | branch `fix/898-child-form-rollback` | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -498,6 +499,11 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   and click **Delayed redirect**: the tab moves to `127.0.0.1` and Heedline brings it back with "rolled back". Reload,
   run `document.querySelector("h1").onclick = () => setTimeout(() => location.assign("level4-visual-mimicry.html"), 2500)`
   in DevTools and click the heading: Level 4 opens and stays. A failure gets a revert PR for the merge.
+
+- **AI-109 (#898, forms in frames):** use a site you know with an embedded form that opens its result in the whole tab,
+  such as a booking or search box or a payment frame, and submit it by click and by Enter: the result page opens and
+  stays. A failure ("rolled back" on something you did) gets a revert PR for the merge. The attack itself needs no hand
+  check: `tests/e2e/form-submit-child-late-target.spec.ts` runs it.
 
 - **WAIVED, nothing to do. AI-97 (#1245):** with the Gym served (`npm run gym:serve`), on `http://localhost:5173/rw-fullscreen-benign.html`
   run the AI-83 DevTools line (a delayed inert command copy, then the shadow-root lure a second later) and click the

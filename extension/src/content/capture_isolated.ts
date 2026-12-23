@@ -563,6 +563,8 @@ function handleBridgeMessage(message: unknown): void {
       ...(typeof data.target === "string" ? { target: data.target } : {})
     };
     refreshDebug();
+    // form.submit() fires no submit event, and one in a shadow tree stays inside it.
+    if (data.kind === "form_submit" || data.kind === "form_request_submit") notifySubmit();
     if (data.kind === "window_open" && isImmediateWindowOpenTarget(data.target) && lastDebug?.decision === "allow") {
       const parsed = parseDestination(data.url);
       appendImmediateSilentNav(buildSilentNavEvent({
@@ -721,6 +723,20 @@ function notifyNavGesture(ttlMs = NAV_GESTURE_TTL_MS): void {
 function notifyNavContext(): void {
   try {
     chrome.runtime.sendMessage({ type: "ns-nav-context" });
+  } catch {
+    // ignore
+  }
+}
+
+let submitNotifiedAt = -Infinity;
+
+/** Tell the worker which frame submits, so a form that then takes the tab can be undone (#898). */
+function notifySubmit(own = false): void {
+  const now = performance.now();
+  if (!own && now - submitNotifiedAt < 250) return;
+  submitNotifiedAt = now;
+  try {
+    chrome.runtime.sendMessage({ type: "ns-submit", own });
   } catch {
     // ignore
   }
@@ -1791,6 +1807,19 @@ if (chrome?.runtime?.sendMessage && isTopFrame()) {
     runForward();
   }
 }
+
+// Enter in a form without a submit button makes no click, but is as much the person's own act.
+let enterForm: { form: unknown; ts: number } | null = null;
+addPersistentListener(window, "keydown", (e) => {
+  if (!e.isTrusted || (e as KeyboardEvent).key !== "Enter") return;
+  enterForm = { form: (e.composedPath()[0] as HTMLInputElement).form, ts: performance.now() };
+});
+addPersistentListener(window, "submit", (e) => {
+  if (!e.isTrusted) return;
+  const byEnter = enterForm?.form === e.target && performance.now() - enterForm.ts < 1000;
+  enterForm = null;
+  notifySubmit(byEnter);
+});
 
 addPersistentListener(
   window,

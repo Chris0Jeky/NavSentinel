@@ -183,6 +183,7 @@ const KEYS = {
   suppressUntil: `${PREFIX}suppressUntil`,
   typedOrigin: `${PREFIX}typedOrigin`,
   moveStart: `${PREFIX}moveStart`,
+  lastSubmit: `${PREFIX}lastSubmit`,
   readyTabs: `${PREFIX}readyTabs`,
   pendingRollback: `${PREFIX}pendingRollback`,
   pendingForward: `${PREFIX}pendingForward`,
@@ -260,6 +261,8 @@ export class SessionStateManager {
   readonly typedOriginByTab = new Map<number, TypedOriginEntry>();
   /** The page the person was on before the page's own scripts started moving the tab. */
   readonly moveStartByTab = new Map<number, { url: string; ts: number }>();
+  /** Which frame submitted a form last: the page itself, or one of its frames (#898). */
+  readonly lastSubmitByTab = new Map<number, { child: boolean; ts: number }>();
   readonly readyTabs = new Set<number>();
   readonly pendingRollbackByTab = new Map<number, PendingRollbackEntry>();
   readonly pendingForwardByTab = new Map<number, PendingForwardEntry>();
@@ -351,10 +354,9 @@ export class SessionStateManager {
     this._restoreMap(this.allowTargetByTab, data[KEYS.allowTarget], isValidAllowTarget);
     this._restoreMap(this.suppressUntilByTab, data[KEYS.suppressUntil], isFiniteNumber);
     this._restoreMap(this.typedOriginByTab, data[KEYS.typedOrigin], isValidTypedOrigin);
-    this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], (v): v is { url: string; ts: number } => {
-      const start = v as { url?: unknown; ts?: unknown } | null;
-      return typeof start?.url === "string" && isFiniteNumber(start.ts);
-    });
+    // Same shape as a forward offer without its optional returnUrl.
+    this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], isValidPendingForward);
+    this._restoreMap(this.lastSubmitByTab, data[KEYS.lastSubmit], (v) => isRecord(v) && isFiniteNumber(v.ts));
     this._restoreSet(this.readyTabs, data[KEYS.readyTabs]);
     this._restoreMap(this.pendingRollbackByTab, data[KEYS.pendingRollback], isValidPendingRollback);
     this._restoreMap(this.pendingForwardByTab, data[KEYS.pendingForward], isValidPendingForward);
@@ -400,6 +402,7 @@ export class SessionStateManager {
       [KEYS.suppressUntil]: mapToObj(this.suppressUntilByTab),
       [KEYS.typedOrigin]: mapToObj(this.typedOriginByTab),
       [KEYS.moveStart]: mapToObj(this.moveStartByTab),
+      [KEYS.lastSubmit]: mapToObj(this.lastSubmitByTab),
       [KEYS.readyTabs]: setToArray(this.readyTabs),
       [KEYS.pendingRollback]: mapToObj(this.pendingRollbackByTab),
       [KEYS.pendingForward]: mapToObj(this.pendingForwardByTab),

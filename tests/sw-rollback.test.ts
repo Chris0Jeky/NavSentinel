@@ -296,6 +296,110 @@ describe("service worker rollback gating", () => {
     expect(response.entry?.url).toBe("https://elsewhere.test/late");
   });
 
+  describe("a form that takes the tab from inside a frame (#898)", () => {
+    const TOP = "https://page.test/";
+    const commit = async (
+      submits: Array<{ frameId: number; own?: boolean; at: number }>,
+      options: { at?: number; url?: string; allow?: boolean; beginAt?: number; fails?: boolean } = {}
+    ) => {
+      const mock = createChromeMock();
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushMicrotasks();
+      const start = Date.now();
+      const tab = { id: 5, url: TOP };
+      mock.emitCommitted({ tabId: 5, frameId: 0, url: TOP, transitionType: "link" });
+      const url = options.url ?? "https://elsewhere.test/land";
+      const details = { tabId: 5, frameId: 0, url };
+      const { beginAt = options.at ?? 20_000 } = options;
+      let begun = false;
+      const begin = () => {
+        if (begun) return;
+        begun = true;
+        vi.setSystemTime(start + beginAt);
+        mock.emitBeforeNavigate(details);
+        if (options.fails) mock.emitErrorOccurred(details);
+      };
+      for (const { at, frameId, own } of submits) {
+        if (at > beginAt) begin();
+        vi.setSystemTime(start + at);
+        mock.dispatchRuntimeMessage({ type: "ns-submit", own }, { tab, frameId });
+      }
+      if (options.allow) mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url }, { tab, frameId: 3 });
+      begin();
+      vi.setSystemTime(start + (options.at ?? 20_000));
+      mock.emitCommitted({ ...details, transitionType: "form_submit", transitionQualifiers: [] });
+      const { shouldRollback } = mock.dispatchRuntimeMessage(
+        { type: "ns-check-rollback" }, { tab: { id: 5 } }
+      ) as { shouldRollback: boolean };
+      return { mock, shouldRollback };
+    };
+    const child = { frameId: 3, at: 19_900 };
+
+    it("is undone, back to the page the person was on", async () => {
+      const { mock, shouldRollback } = await commit([child]);
+      expect(shouldRollback).toBe(true);
+      mock.dispatchRuntimeMessage({ type: "ns-ready" }, { tab: { id: 5 } });
+      expect(mock.sentMessages[0]?.message).toMatchObject({ type: "ns-rollback", prevUrl: TOP });
+    });
+
+    it.each<[string, Parameters<typeof commit>[0], Parameters<typeof commit>[1], boolean]>([
+      ["the frame's message comes after the navigation began", [child], { beginAt: 19_800 }, true],
+      ["the frame held its submit back for a while", [{ frameId: 3, at: 100 }], {}, true],
+      ["no form was submitted in a frame", [], {}, false],
+      ["the page submitted its own form", [{ frameId: 0, at: 19_900 }], {}, false],
+      ["the page submitted after a frame did", [{ frameId: 3, at: 100 }, { frameId: 0, at: 19_900 }], {}, false],
+      ["a frame submitted while the page's own submit was pending", [{ frameId: 0, at: 19_000 }, child], {}, false],
+      ["a frame submitted while the page's own submit waited for a slow server",
+        [{ frameId: 0, at: 1_000 }, child], { beginAt: 1_100 }, false],
+      ["the page's own submit failed before a frame submitted",
+        [{ frameId: 0, at: 1_000 }, child], { beginAt: 1_100, fails: true }, true],
+      ["a navigation begins long after the page's submit, just before the frame's message",
+        [{ frameId: 0, at: 1_000 }, child], { beginAt: 19_800 }, true],
+      ["a frame submitted long after the page did", [{ frameId: 0, at: 100 }, child], {}, true],
+      ["the person made the frame's submit", [{ frameId: 3, at: 100 }, { ...child, own: true }], {}, false],
+      ["the destination was allowed", [child], { allow: true }, false],
+      ["the form stays on the site", [child], { url: "https://www.page.test/next" }, false],
+      ["the frame's submit is over a minute old", [{ frameId: 3, at: 100 }], { at: 61_000 }, false],
+    ])("when %s", async (_name, submits, options, expected) => {
+      expect((await commit(submits, options)).shouldRollback).toBe(expected);
+    });
+
+    it.each([[3, true], [0, false]])("remembers after a worker restart that frame %s submitted", async (frameId, expected) => {
+      const url = "https://elsewhere.test/land";
+      const before = createChromeMock();
+      vi.stubGlobal("chrome", before.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushMicrotasks();
+      before.emitCommitted({ tabId: 5, frameId: 0, url: TOP, transitionType: "link" });
+      before.dispatchRuntimeMessage({ type: "ns-submit" }, { tab: { id: 5 }, frameId });
+      before.emitBeforeNavigate({ tabId: 5, frameId: 0, url });
+      await flushMicrotasks();
+
+      // The server answers only after Chrome has stopped and restarted the worker.
+      vi.resetModules();
+      vi.setSystemTime(Date.now() + 35_000);
+      const after = createChromeMock();
+      Object.assign(after.chrome.storage.session._store, before.chrome.storage.session._store);
+      vi.stubGlobal("chrome", after.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushMicrotasks();
+      after.dispatchRuntimeMessage({ type: "ns-submit" }, { tab: { id: 5 }, frameId: 3 });
+      after.emitCommitted({ tabId: 5, frameId: 0, url, transitionType: "form_submit" });
+      await flushMicrotasks();
+      expect(after.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 5 } }))
+        .toMatchObject({ shouldRollback: expected });
+    });
+
+    it("counts a frame's submit only for the next page", async () => {
+      const { mock } = await commit([child], { url: "https://www.page.test/next" });
+      vi.setSystemTime(Date.now() + 1000);
+      mock.emitCommitted({ tabId: 5, frameId: 0, url: "https://elsewhere.test/", transitionType: "form_submit" });
+      expect(mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 5 } }))
+        .toMatchObject({ shouldRollback: false });
+    });
+  });
+
   it.each([
     ["the same host", "https://www.example.test/late"],
     ["another host of the site", "https://checkout.example.test/late"]

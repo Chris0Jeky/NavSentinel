@@ -673,6 +673,12 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     if (await blockIfActionMutated(form, submitter, assessedActionUrl, pageSite, risk.page.url)) {
       return;
     }
+    try {
+      // The person approved this submit, so the worker must not undo it (#898).
+      chrome.runtime.sendMessage({ type: "ns-submit", own: true });
+    } catch {
+      // ignore: the approved submit still goes ahead
+    }
     resumeSubmit(form, submitter);
 
     await appendEvent({

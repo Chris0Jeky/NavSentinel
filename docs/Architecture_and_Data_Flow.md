@@ -131,7 +131,9 @@ Retargeting, name theft, replacement, re-entry, unsupported state, or failed
 revalidation remains blocked through the existing prompt path. `requestSubmit()`
 does not get this exemption: preserving its native trusted-submit cancellation
 semantics needs a separate design. The broader MAIN-world prototype/early-loader
-boundary remains tracked in #896; self-target callback escapes remain #898.
+boundary remains tracked in #896. A frame's `submit` listener can still point a
+self-target form at the tab after the guard judged it. The guard cannot stop that,
+so the worker undoes the move after it commits (#898, below).
 
 #### `location.assign` / `location.replace` are deliberately NOT patched (#458)
 
@@ -169,9 +171,15 @@ using a plain `location.assign(...)`.
 
 1. **Top frame only** — `details.frameId === 0`. Sub-frame navigations are
    never rolled back.
-2. **Redirect or link transition** — `transitionQualifiers` contains
-   `client_redirect` or `server_redirect`, or `transitionType` is `link`.
-   Anything else returns early (`if (!isRedirect && !isLinkish) return`).
+2. **Redirect or link transition, or a frame's form** — `transitionQualifiers`
+   contains `client_redirect` or `server_redirect`, or `transitionType` is `link`.
+   A `form_submit` counts only when the last form submitted in the tab, within the
+   last minute, was submitted by a sub-frame without a person's Enter or approval
+   (#898). Each frame reports its submits with `ns-submit`, and the worker uses the
+   frame id Chrome supplies. A page that posts its own form, as sign-in and payment
+   pages do, keeps its place until that navigation commits or fails, or for 5 s if
+   none starts, so a frame's submit meanwhile does not count. Chrome 159 commits a cross-site GET form as
+   `link` and a POST form as `form_submit`. Anything else returns early.
    Chromium tags a script-driven `location` navigation `client_redirect`.
 3. **Not user address entry** — `transitionType` is neither `typed` nor
    `auto_bookmark`, and the qualifiers do not include `from_address_bar`.
