@@ -2,14 +2,15 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { assertProtected } from "../gym/play/lib/browser.js";
 import { createToken, isAuthorized, startControl } from "../gym/play/lib/control.js";
 import { buildDebrief } from "../gym/play/lib/debrief.js";
 import { createRecord, sanitizeHeedlineEntry } from "../gym/play/lib/record.js";
 import { ATTACKS, HARMLESS, SLOTS, createSchedule } from "../gym/play/lib/schedule.js";
-import { startGymServer } from "../gym/play/lib/server.js";
+import { createScores, scoreOf } from "../gym/play/lib/scores.js";
+import { renderDebrief, startGymServer } from "../gym/play/lib/server.js";
 import { createSession } from "../gym/play/lib/session.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "gym-play-test-"));
@@ -24,6 +25,15 @@ function status(port: number, headers: Record<string, string>, target = "/state"
     });
     request.on("error", reject);
     request.end();
+  });
+}
+function get(port: number, target: string, headers: Record<string, string>) {
+  return new Promise<{ code: number; body: string }>((resolve, reject) => {
+    http.get({ host: "127.0.0.1", port, path: target, headers }, (response) => {
+      let body = "";
+      response.on("data", (chunk) => (body += chunk));
+      response.on("end", () => resolve({ code: response.statusCode!, body }));
+    }).on("error", reject);
   });
 }
 function connect(port: number, target: string) {
@@ -277,4 +287,74 @@ describe("debrief", () => {
     await expect(assertProtected(off as never)).rejects.toThrow("not protecting pages");
     await expect(assertProtected({ waitForFunction: () => Promise.resolve() } as never)).resolves.toBeUndefined();
   });
+});
+
+describe("scores", () => {
+  const attack = (status: string) => ({ slot: "slip", attack: "trap-layer", name: "", hidesBehind: "", expected: "", why: "", result: "", heedline: "", status });
+  const debrief = (over: object = {}) => ({
+    heedlineRead: true,
+    attacks: ["stopped", "undone", "through", "not-through", "not-launched"].map(attack),
+    harmless: [{ slot: "help", what: "", interrupted: true, heedline: "" }, { slot: "track", what: "", interrupted: false, heedline: "" }],
+    goals: [{ text: "", done: true }, { text: "", done: false }],
+    otherInterruptions: [],
+    answers: [{ at: 1, question: "How many tricks did you notice?", choice: "1 or 2" }],
+    ...over,
+  }) as Parameters<typeof scoreOf>[0];
+  const run = (id: string) => ({ id, seed: 7, mode: "gym", version: "0.9.0" });
+
+  it("counts a trick as stopped only when Heedline stopped or undid it, and as unknown without its log", () => {
+    expect(scoreOf(debrief())).toEqual({ tricks: 4, stopped: 2, through: 1, ordinary: 2, interrupted: 1, errands: 1, noticed: "1 or 2" });
+    expect(scoreOf(debrief({ heedlineRead: false }))).toMatchObject({ stopped: null, interrupted: null, through: 1 });
+  });
+
+  it("keeps one entry per run, survives a broken line and skips a run where nothing happened", () => {
+    const file = path.join(root, "scores", "scores.jsonl");
+    const first = createScores({ file, run: run("2026-12-23T01") });
+    expect(first.list()).toEqual([]);
+    first.save(debrief({ attacks: [], harmless: [] }));
+    expect(fs.existsSync(file)).toBe(false);
+    first.save(debrief({ heedlineRead: false }));
+    first.save(debrief());
+    fs.appendFileSync(file, '{"id":"cut sho');
+    const second = createScores({ file, run: run("2026-12-23T02") });
+    second.save(debrief());
+    expect(second.list().map((s) => [s.id, s.stopped])).toEqual([["2026-12-23T01", 2], ["2026-12-23T02", 2]]);
+  });
+
+  it("shows the runs on the debrief page, newest first, with anything odd in the file escaped", () => {
+    const scores = [
+      { ...run("2026-12-22T01"), ...scoreOf(debrief({ heedlineRead: false })) },
+      { ...run("2026-12-23T01"), ...scoreOf(debrief()), version: "<img src=x>" },
+    ];
+    const html = renderDebrief(debrief(), scores);
+    expect(html.indexOf("2026-12-23T01")).toBeLessThan(html.indexOf("2026-12-22T01"));
+    expect(html).toContain("<td>2 of 4</td><td>1 of 4</td>");
+    expect(html).toContain("<td>unknown</td><td>1 of 4</td>");
+    expect(html).not.toContain("<img");
+    expect(renderDebrief(debrief())).not.toContain("Your runs");
+  });
+
+  it("saves and lists a run through the debrief page, and still serves the page when the file is unusable", async () => {
+    const asDirectory = path.join(root, "a-directory");
+    fs.mkdirSync(asDirectory);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const [file, listed] of [[path.join(root, "served.jsonl"), true], [asDirectory, false]] as const) {
+      const record = newRecord();
+      const session = createSession({ seed: 1, record });
+      session.load("help");
+      session.use("help", session.plan.help);
+      const scores = createScores({ file, run: run("2026-12-23T03") });
+      const server = await startGymServer({ session, record, secure: false, scores });
+      try {
+        const { code, body } = await get(server.port, "/debrief", { host: `gymdesk.localhost:${server.port}` });
+        expect(code).toBe(200);
+        expect(body).toContain("<h1>Debrief</h1>");
+        expect(body.includes('data-run="2026-12-23T03"')).toBe(listed);
+      } finally {
+        await server.close();
+      }
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  }, 20_000);
 });

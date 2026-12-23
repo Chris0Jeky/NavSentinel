@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { assertExtensionBuild, assertProtected, launchGymBrowser } from "./lib/browser.js";
 import { startControl } from "./lib/control.js";
 import { createRecord, sessionDirName } from "./lib/record.js";
+import { createScores, defaultScoresFile } from "./lib/scores.js";
 import { startGymServer } from "./lib/server.js";
 import { createSession } from "./lib/session.js";
 
@@ -27,12 +28,24 @@ async function main(args) {
   const seed = Number(option(args, "--seed") ?? randomInt(1, 1_000_000));
   if (!Number.isSafeInteger(seed) || seed < 0) throw new Error("--seed takes a whole number");
 
-  const record = createRecord(path.join(root, ".runtime", "gym-sessions", sessionDirName(new Date())));
+  const id = sessionDirName(new Date());
+  const record = createRecord(path.join(root, ".runtime", "gym-sessions", id));
+  const scoresFile = defaultScoresFile();
+  const scores = createScores({
+    file: scoresFile,
+    run: {
+      id,
+      seed,
+      mode: everyday ? "everyday" : "gym",
+      // In your own browser the gym cannot see which copy of Heedline runs.
+      version: everyday ? "yours" : JSON.parse(fs.readFileSync(path.join(extensionPath, "manifest.json"), "utf8")).version,
+    },
+  });
   const session = createSession({ seed, record });
   let read = async () => false;
   const sync = () => read();
   const server = await startGymServer({
-    session, record, sync, secure: !everyday, port: everyday ? Number(option(args, "--port") ?? 4680) : 0,
+    session, record, sync, scores, secure: !everyday, port: everyday ? Number(option(args, "--port") ?? 4680) : 0,
   });
   const control = await startControl({ session, record, sync });
   const agentFile = path.join(record.dir, "agent.json");
@@ -48,6 +61,7 @@ async function main(args) {
     await server.close();
     fs.rmSync(agentFile, { force: true });
     console.log(`Session saved in ${record.dir}`);
+    console.log(`Scores of all runs: ${scoresFile}`);
     console.log(`Repeat it with: npm run gym:play -- --seed ${seed}`);
   })());
   process.once("SIGINT", () => void stop());
