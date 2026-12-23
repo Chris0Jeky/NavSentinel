@@ -1892,7 +1892,10 @@ describe("credential_guard", () => {
       expect(mockShowModal).toHaveBeenCalledTimes(2);
     });
 
-    it("clears the bypass token on the formaction safety-toast early-return path (#264)", async () => {
+    it.each([
+      ["formaction", "https://pay.example/checkout"],
+      ["formmethod", "post"], // without it a GET form would put the password in the address
+    ])("clears the bypass token on the %s safety-toast early-return path (#264)", async (name, value) => {
       // The one finally-covered exit not pinned elsewhere: requestSubmit throws AND the
       // submitter has a formaction AND allowUnsafeFallback is false -> catch shows the
       // safety toast and returns early (no form.submit fallback). The `finally` must still
@@ -1902,7 +1905,7 @@ describe("credential_guard", () => {
       const form = createPasswordForm();
       const btn = document.createElement("button");
       btn.type = "submit";
-      btn.setAttribute("formaction", "https://pay.example/checkout");
+      btn.setAttribute(name, value);
       form.appendChild(btn);
       stubRequestSubmit(form, vi.fn(() => { throw new Error("NotFoundError"); }));
       const submitSpy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});

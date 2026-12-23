@@ -344,7 +344,11 @@ function resumeSubmit(
     // tell the user instead of silently downgrading the target (R1 finding 1) --
     // UNLESS the caller assessed nothing (off mode / pre-assessment fail-open),
     // where blocking a disabled guard would be a regression (R2 L2).
-    if (submitter && domAttribute(submitter, "formaction") !== null && !opts?.allowUnsafeFallback) {
+    // The same holds for formmethod: a GET form would put the password in the address.
+    if (
+      submitter && !opts?.allowUnsafeFallback &&
+      (domAttribute(submitter, "formaction") ?? domAttribute(submitter, "formmethod")) !== null
+    ) {
       showToast({
         message: "The sign-in could not be completed safely (the submit control changed). Please try again.",
         timeoutMs: 8000
