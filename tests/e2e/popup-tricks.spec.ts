@@ -95,7 +95,6 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       ["report-form", "#report", 1],
       ["report-button", "#report", 1],
       ["report-button-handler", "#report", 1],
-      ["report-label-select", "#report", 1],
     ];
     for (const [mode, selector, popups] of cases) {
       await test.step(`${mode}: ${popups ? "opens" : "held"}`, async () => {
@@ -147,6 +146,19 @@ test("popup tricks are held and ordinary new tabs still open @regression", async
       expect(await popupsAfter(context, page, () => page.click("#text"))).toBe(0);
       expect(await readCredentialModal(page)).toBeNull();
       expect(await readToastText(page)).toContain("Blocked form submit");
+      await page.close();
+    });
+
+    // An early version of the guard looped forever here and froze the page.
+    await test.step("a scripted click on a label around a dropdown returns", async () => {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/popup-tricks.html?mode=look`);
+      await waitForNavSentinelBridge(page);
+      expect(await page.evaluate(() => {
+        document.body.insertAdjacentHTML("beforeend", '<label id="l">Pick <select><option>1</select></label>');
+        document.getElementById("l")!.click();
+        return "alive";
+      })).toBe("alive");
       await page.close();
     });
 

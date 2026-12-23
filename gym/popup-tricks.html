@@ -79,7 +79,9 @@
         },
         "button-label": () => {
           const label = document.createElement("label");
-          label.append(blankButton());
+          const button = blankButton();
+          button.setAttribute("form", "framed-form"); // The label sits outside the form.
+          label.append(button);
           document.body.append(label);
           label.click();
         },
@@ -115,14 +117,6 @@
           button.type = "button";
           button.addEventListener("click", () => { button.type = "submit"; button.form.requestSubmit(button); button.type = "button"; });
           button.click();
-        },
-        // A label around a dropdown once sent the guard into an endless loop.
-        "report-label-select": () => {
-          const label = document.createElement("label");
-          label.append(document.createElement("select"));
-          document.body.append(label);
-          label.click();
-          window.open(own);
         },
         "button-same-tab": () => {
           const button = blankButton(own);
