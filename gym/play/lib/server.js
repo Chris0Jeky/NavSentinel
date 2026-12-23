@@ -34,7 +34,7 @@ const outOf = (part, whole) => (part === null || part === undefined ? "unknown" 
 /** Newest first. The runs differ in seed and pages, so this is a diary, not a grade. */
 export function renderScores(scores) {
   if (!scores.length) return "";
-  const rows = scores.slice(-20).reverse().map((s) => `<tr data-run="${escapeHtml(s.id)}"><td>${cell(s.id.slice(0, 10))}</td>
+  const rows = scores.slice(-20).reverse().map((s) => `<tr data-run="${escapeHtml(s.id)}"><td style="white-space:nowrap">${cell(s.id.slice(0, 10))}</td>
 <td>${cell(s.version)}</td><td>${outOf(s.stopped, s.tricks)}</td><td>${outOf(s.through, s.tricks)}</td>
 <td>${outOf(s.interrupted, s.ordinary)}</td><td>${cell(s.noticed ?? "not answered")}</td><td>${cell(s.seed)}</td></tr>`).join("");
   return `<h2>Your runs</h2><div class="card" style="overflow-x:auto"><table cellpadding="8" style="border-collapse:collapse;text-align:left">
