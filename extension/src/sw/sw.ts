@@ -787,6 +787,13 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
     return true;
   }
 
+  // #1221: a page cannot read a cross-site frame it shows full screen, so every frame of
+  // the tab is asked. Only one that covers the screen with a scam answers.
+  if (message.type === "ns-fullscreen") {
+    chrome.tabs.sendMessage(sender.tab!.id!, message).then(sendResponse, () => sendResponse());
+    return true;
+  }
+
   if (isPendingDecisionRuntimeMessage(message)) {
     void loadPendingDecisionRuntime()
       .then((runtime) => runtime.handle(message, sender))

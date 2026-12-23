@@ -1503,6 +1503,76 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
     }
   });
 
+  // The page cannot read a frame from another site, so the frame judges its own text (#1221).
+  for (const [name, wrapped, scam, size] of [
+    ["04 locker in a frame from another site is exited", false, true, "100%"],
+    ["05 the same frame inside a fullscreen box is exited", true, true, "100%"],
+    ["06 an honest page in a frame from another site is left alone", false, false, "100%"],
+    ["07 a small scam frame beside an honest full-window one does not close the box", true, true, "300px"],
+  ] as const) {
+    test(`fullscreen-${name} @phase2`, async () => {
+      test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
+      const { page, context, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");
+      try {
+        await context.route("http://framed.test/**", (route) => route.fulfill({
+          contentType: "text/html",
+          body: scam
+            ? "<p>WARNING! Your computer has been locked. Virus detected. Do not close this window. " +
+              "Call Microsoft Support now at 1-800-555-0142.</p>"
+            : "<h1>Quarterly review</h1><p>Questions? Call 1-800-555-0142.</p>",
+        }));
+        const closes = scam && size === "100%";
+        await context.route("http://honest.test/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Slides</h1>" }));
+        await page.evaluate(([wrapped, size]) => {
+          const frame = document.createElement("iframe");
+          frame.src = "http://framed.test/";
+          frame.style.cssText = `width:${size};height:${size};border:0`;
+          const box = document.createElement("div");
+          box.appendChild(frame);
+          if (size !== "100%") {
+            // This one makes the page ask; the small scam frame must not answer.
+            const honest = document.createElement("iframe");
+            honest.src = "http://honest.test/";
+            honest.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
+            box.style.position = "relative"; // keeps it off the button until fullscreen
+            box.prepend(honest);
+          }
+          const button = document.createElement("button");
+          button.id = "enter-frame";
+          button.textContent = "Enter";
+          button.addEventListener("click", () => { void (wrapped ? box : frame).requestFullscreen(); });
+          document.body.append(button, box);
+        }, [wrapped, size] as const);
+        await expect(page.frameLocator("iframe[src='http://framed.test/']").locator("html[data-navsentinel-capture-ready='1'] p")).toBeVisible({ timeout: 20_000 });
+        await page.click("#enter-frame");
+        if (closes) {
+          // The guard looks again after about 1.5, 4.5 and 10.5 s.
+          await waitForToastMatch(page, /closed a full-screen warning page/i, 14_000);
+          await expect.poll(() => page.evaluate(() => document.fullscreenElement === null), { timeout: 5000 }).toBe(true);
+        } else {
+          await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null), { timeout: 5000 }).toBe(true);
+          await assertNoToastFor(page, 2500);
+          expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+        }
+        if (size !== "100%") {
+          // Ask as the worker does. The scam frame answers for a window of its own size, so it
+          // is ready; for the full window nobody answers.
+          const ask = (w: number, h: number) => context.serviceWorkers()[0]!.evaluate(async ([w, h]) => {
+            const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+            return Promise.race([
+              chrome.tabs.sendMessage(tab!.id!, { type: "ns-fullscreen", w, h }),
+              new Promise((done) => setTimeout(done, 3000, "silent")),
+            ]);
+          }, [w, h] as const);
+          await expect.poll(() => ask(300, 300), { timeout: 20_000 }).toContain("fullscreen_scare_text");
+          expect(await ask(1280, 720)).toBe("silent");
+        }
+      } finally {
+        await cleanup();
+      }
+    });
+  }
+
   test("fullscreen-02 benign fullscreen: left alone, no toast @phase2", async () => {
     test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
     const { page, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");

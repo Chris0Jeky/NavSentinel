@@ -298,6 +298,21 @@ describe("guardFullscreen", () => {
     }
   });
 
+  it.each([[4000, 1], [10_000, 1], [11_000, 0]])("looks again for text that arrives %i ms after entering", (ms, exits) => {
+    vi.useFakeTimers();
+    try {
+      const el = div("<h1>Loading</h1>");
+      const exit = fullscreen(el);
+      onFullscreenChange(vi.fn());
+      vi.advanceTimersByTime(ms);
+      el.innerHTML = `<p>${SCARE_TEXT}</p>`;
+      vi.advanceTimersByTime(60_000);
+      expect(exit).toHaveBeenCalledTimes(exits);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops after 20 exits per page load", () => {
     const exit = fullscreen(div(`<p>${SCARE_TEXT}</p>`));
     for (let i = 0; i < 25; i++) guardFullscreen(i);
@@ -327,6 +342,106 @@ describe("guardFullscreen", () => {
     onFullscreenChange(markRed);
     expect(markRed).not.toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  describe("a frame the page cannot read (#1221)", () => {
+    const reasons = ["fullscreen_scare_text", "fullscreen_phone_number"];
+    let answer: (value?: string[]) => void;
+    const roots = new Map<Element, ShadowRoot>();
+    const send = vi.fn(() => new Promise<string[] | undefined>((resolve) => { answer = resolve; }));
+
+    beforeEach(() => {
+      send.mockClear();
+      vi.mocked(showToast).mockClear();
+      vi.stubGlobal("chrome", {
+        runtime: { sendMessage: send },
+        dom: { openOrClosedShadowRoot: (el: Element) => roots.get(el) ?? null },
+      });
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    function embed(): HTMLIFrameElement {
+      const frame = document.createElement("iframe");
+      Object.defineProperty(frame, "contentDocument", { value: null });
+      size(frame);
+      document.body.appendChild(frame);
+      return frame;
+    }
+
+    function size(frame: HTMLIFrameElement, share = 1, visible = true, left = 0): void {
+      const box = { left, top: 0, right: left + innerWidth * share, bottom: innerHeight * share };
+      Object.defineProperties(frame, {
+        getBoundingClientRect: { value: () => box, configurable: true },
+        checkVisibility: { value: () => visible, configurable: true },
+      });
+    }
+
+    it("exits when a frame says it is a locker", async () => {
+      const exit = fullscreen(embed());
+      const markRed = vi.fn();
+      onFullscreenChange(markRed, Infinity);
+      expect(send).toHaveBeenCalledWith({ type: "ns-fullscreen", w: innerWidth, h: innerHeight });
+      expect(exit).not.toHaveBeenCalled();
+      answer(reasons);
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+      expect(markRed).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks when the frame sits in a web component", () => {
+      const box = div("");
+      const root = box.attachShadow({ mode: "closed" });
+      roots.set(box, root);
+      root.appendChild(embed());
+      fullscreen(box);
+      onFullscreenChange(vi.fn(), Infinity);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not ask when the covering frame is not shown, too small or outside", () => {
+      const box = div("");
+      const frame = embed();
+      fullscreen(box);
+      onFullscreenChange(vi.fn(), Infinity); // outside
+      box.appendChild(frame);
+      size(frame, 1, false);
+      onFullscreenChange(vi.fn(), Infinity); // hidden
+      size(frame, 0.5);
+      onFullscreenChange(vi.fn(), Infinity); // small
+      size(frame, 1, true, -innerWidth);
+      onFullscreenChange(vi.fn(), Infinity); // off screen
+      expect(send).not.toHaveBeenCalled();
+      size(frame);
+      onFullscreenChange(vi.fn(), Infinity);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps one chain of rechecks when fullscreen is left and entered again", () => {
+      vi.useFakeTimers();
+      try {
+        fullscreen(embed());
+        onFullscreenChange(vi.fn());
+        onFullscreenChange(vi.fn());
+        vi.advanceTimersByTime(60_000);
+        expect(send).toHaveBeenCalledTimes(5); // two entries, then 1.5, 4.5 and 10.5 s once
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does nothing when no frame answers or fullscreen has ended meanwhile", async () => {
+      let exit = fullscreen(embed());
+      onFullscreenChange(vi.fn(), Infinity);
+      answer(undefined);
+      await new Promise((done) => setTimeout(done, 0));
+      expect(exit).not.toHaveBeenCalled();
+      onFullscreenChange(vi.fn(), Infinity);
+      exit = fullscreen(null);
+      answer(reasons);
+      await new Promise((done) => setTimeout(done, 0));
+      expect(exit).not.toHaveBeenCalled();
+      expect(showToast).not.toHaveBeenCalled();
+    });
   });
 
   it("survives exitFullscreen rejecting", async () => {

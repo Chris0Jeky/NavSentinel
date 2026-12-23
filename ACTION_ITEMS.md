@@ -324,6 +324,8 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-112 | public suffix list of 2026-12-23: two owners under `co.fo` count as two sites, `sinaapp.com` counts as one | branch `chore/psl-refresh-2026-12-23` | OPEN — not run |
 | AI-113 | a password page at `paypal.surge.sh` is called out as a borrowed brand; `paypal.co.uk` is not | branch `fix/brand-on-hosting-suffix` | OPEN — not run |
 | AI-114 | #1328, #1329 and the redirect-score fix: three real sites from the 500-site count are left alone | merge commits `545b571f`, `2c2e335d`, `24eb54f6` | WAIVED on agent evidence (D-2026-12-22-A) |
+| AI-115 | #1331 a sign-in sent before the page check has loaded waits for it, then is checked and sent once | merge commit `57e8f539` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "before the guard" |
+| AI-116 | #1221 a full-screen "call this number" scam inside a frame from another site is closed; an honest page there is left alone | branch `fix/1221-fullscreen-frame-locker` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, fullscreen-04 to 07 |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 

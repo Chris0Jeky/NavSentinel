@@ -1044,6 +1044,18 @@ document.addEventListener("fullscreenchange", () => {
     import("./fullscreen_guard").then((guard) => guard.onFullscreenChange(() => sendIconUpdate("red")), () => {});
   }
 }, true);
+// A frame shown full screen by a page that cannot read it judges its own text (#1221).
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+  if (
+    message?.type !== "ns-fullscreen" || settings.defaultMode === "off" || document.fullscreenElement ||
+    innerWidth < message.w * 0.9 || innerHeight < message.h * 0.9
+  ) return;
+  import("./fullscreen_guard").then((guard) => {
+    const { scare, reasons } = guard.isScarewareFullscreen(document.body);
+    if (scare) reply(reasons);
+  }).catch(() => {});
+  return true;
+});
 
 // --- Mutation monitor ---
 

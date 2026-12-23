@@ -21,6 +21,7 @@ const NOTIFY_INTERVAL_MS = 10_000;
 const MEDIA_SHARE = 0.5;
 
 const MEDIA_TAGS = new Set(["VIDEO", "CANVAS", "IFRAME", "EMBED", "OBJECT"]);
+const FRAME_TAGS = new Set(["IFRAME", "EMBED", "OBJECT"]);
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
 
 // Weight 2 = specific scam wording; weight 1 = common words (including "do not close", which
@@ -121,6 +122,7 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
 
 let exits = 0;
 let notifiedAt = -Infinity;
+let recheckTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Called on `fullscreenchange`. Exits fullscreen when the current fullscreen
@@ -131,11 +133,15 @@ export function guardFullscreen(now = Date.now()): { reasons: string[]; notify: 
   const el = document.fullscreenElement;
   if (!el || exits >= MAX_EXITS_PER_PAGE) return null;
   // A same-origin (e.g. srcdoc) iframe made fullscreen is classified by its own page; a
-  // cross-origin embed (video players) has no readable document and stays exempt.
+  // cross-origin one has no readable document and is asked by onFullscreenChange (#1221).
   const shown = el.tagName === "IFRAME" ? (el as HTMLIFrameElement).contentDocument?.body : el;
   if (!shown) return null;
   const verdict = isScarewareFullscreen(shown);
-  if (!verdict.scare) return null;
+  return verdict.scare ? closeLocker(verdict.reasons, now) : null;
+}
+
+function closeLocker(reasons: string[], now = Date.now()): { reasons: string[]; notify: boolean } | null {
+  if (exits >= MAX_EXITS_PER_PAGE) return null;
   exits++;
   try {
     void document.exitFullscreen().catch(() => {});
@@ -144,26 +150,65 @@ export function guardFullscreen(now = Date.now()): { reasons: string[]; notify: 
   }
   const notify = now - notifiedAt >= NOTIFY_INTERVAL_MS;
   if (notify) notifiedAt = now;
-  return { reasons: verdict.reasons, notify };
+  return { reasons, notify };
 }
 
 /**
  * capture_isolated's fullscreenchange entry point. `markRed` raises the tab icon
  * through capture_isolated's own risk state so it is never downgraded later.
  */
-export function onFullscreenChange(markRed: () => void, recheck = true): void {
+export function onFullscreenChange(markRed: () => void, recheckMs = 1500): void {
   const verdict = guardFullscreen();
-  // Scare text written just after entering fullscreen: look once more while it persists.
-  if (!verdict && recheck && document.fullscreenElement) {
-    setTimeout(() => onFullscreenChange(markRed, false), 1500);
+  if (!verdict) askFrames(markRed);
+  // Scare text written, or a frame loaded, after entering fullscreen: look again after about
+  // 1.5, 4.5 and 10.5 s while it persists.
+  if (!verdict && recheckMs <= 6000 && document.fullscreenElement) {
+    clearTimeout(recheckTimer);
+    recheckTimer = setTimeout(() => onFullscreenChange(markRed, recheckMs * 2), recheckMs);
   }
-  if (!verdict?.notify) return;
+  if (verdict?.notify) report(verdict.reasons, markRed);
+}
+
+/** Does a visible frame inside `root` (closed shadow roots included) cover the window? */
+function showsFrame(root: Element | ShadowRoot): boolean {
+  return [root, ...Array.from(root.querySelectorAll("*"))].some((n) => {
+    if (!(n instanceof HTMLElement)) return false;
+    if (FRAME_TAGS.has(n.tagName)) {
+      const r = n.getBoundingClientRect();
+      return Math.min(r.right, innerWidth) - Math.max(r.left, 0) >= innerWidth * 0.9 &&
+        Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) >= innerHeight * 0.9 &&
+        // The option names Chrome 119 knows.
+        n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    }
+    const shadow = chrome.dom?.openOrClosedShadowRoot(n);
+    return !!shadow && showsFrame(shadow);
+  });
+}
+
+/**
+ * Ask the frames this page cannot read (#1221), if one of them is what it shows. A frame
+ * knows only its own size, so a hidden one behind the shown one could still answer.
+ */
+function askFrames(markRed: () => void): void {
+  const el = document.fullscreenElement;
+  try {
+    if (!el || !showsFrame(el)) return;
+    chrome.runtime.sendMessage({ type: "ns-fullscreen", w: innerWidth, h: innerHeight }).then((reasons?: string[]) => {
+      if (!reasons || document.fullscreenElement !== el) return;
+      if (closeLocker(reasons)?.notify) report(reasons, markRed);
+    }).catch(() => {});
+  } catch {
+    // Heedline was reloaded: the page's own rechecks go on
+  }
+}
+
+function report(reasons: string[], markRed: () => void): void {
   markRed();
   void appendEvent({
     kind: "fullscreen_locker_exit",
     site: location.hostname.toLowerCase(),
     url: location.href,
-    reasons: verdict.reasons,
+    reasons,
   }).catch(() => {});
   showToast({
     message: "Heedline closed a full-screen warning page. Real security companies do not lock your browser or ask you to call them.",
