@@ -291,9 +291,15 @@ export function scannableText(root: Element | null | undefined, max: number, pie
   return text.slice(0, max);
 }
 
-/** The node around a node, read past a form field named "parentNode"; a shadow root's is its host. */
+/**
+ * The node a node is drawn in: a component's slot for the text it was given, the host for a
+ * shadow root. Read past a form field named "parentNode".
+ */
 function nodeAround(node: Node): Node | null {
-  return node instanceof ShadowRoot ? node.host : Reflect.get(Node.prototype, "parentNode", node);
+  if (node instanceof ShadowRoot) return node.host;
+  const parent: Node | null = Reflect.get(Node.prototype, "parentNode", node);
+  const slots = parent && shadowRootOf(parent)?.querySelectorAll("slot");
+  return (slots && Array.from(slots).find((slot) => slot.assignedNodes().includes(node as Element))) ?? parent;
 }
 
 /** Whether characters `from` to `to` of a text node are drawn inside the window. */
@@ -303,10 +309,9 @@ function isOnScreen(node: Node, from: number, to: number): boolean {
   range.setEnd(node, to);
   let { top, bottom, left, right } = range.getBoundingClientRect();
   if (!(right > left && bottom > top && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth)) return false;
-  let inner = node;
   let styled = false;
   let boxed = false;
-  for (let el = nodeAround(node); el; inner = el, el = nodeAround(el)) {
+  for (let el = nodeAround(node); el; el = nodeAround(el)) {
     if (!(el instanceof Element)) continue;
     const { display, visibility, overflowX, overflowY, position } = getComputedStyle(el);
     // The text has the visibility of the element right around it, whatever that one sits in.
@@ -316,8 +321,7 @@ function isOnScreen(node: Node, from: number, to: number): boolean {
     // On the nearest box only: this looks at everything around it too.
     if (!boxed && !Element.prototype.checkVisibility.call(el, { checkOpacity: true })) return false;
     boxed = true;
-    // The body scrolls with the window, and a component may draw the page's own text anywhere.
-    if (el instanceof HTMLBodyElement || (!(inner instanceof ShadowRoot) && shadowRootOf(el))) break;
+    if (el instanceof HTMLBodyElement) break; // it scrolls with the window
     // "clip" can be told to show what lies outside, and these boxes do not clip at all.
     if (!/^(?:inline$|table-(?!cell|caption))/.test(display)) {
       const box = Element.prototype.getBoundingClientRect.call(el);
