@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 // Importing the build script must NOT trigger its network fetch — main() is guarded
 // to run only when the script is invoked directly. (#322 / disc#15)
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { buildTrie, dropDefaultSuffixes, encodeTrie, packText, parsePSL, renderTrieModule, assertEnoughRules, MIN_PSL_RULES } from "../scripts/update-psl.mjs";
-import { decodePslTrie, getRegistrableDomain, unpackPslText } from "../extension/src/shared/domain";
-import { PSL_TRIE } from "../extension/src/shared/psl_trie";
+import { buildTrie, dropDefaultSuffixes, encodeTrie, packTrie, parsePSL, renderTrieModule, assertEnoughRules, MIN_PSL_RULES } from "../scripts/update-psl.mjs";
+import { decodePslTrie, getRegistrableDomain, unpackPslLine } from "../extension/src/shared/domain";
+import { PSL_TRIE, PSL_WORDS } from "../extension/src/shared/psl_trie";
+
+type Trie = ReturnType<typeof decodePslTrie>;
+const unpackAll = ({ words, lines }: { words: string; lines: string }): Trie =>
+  Object.assign(Object.create(null), ...lines.split("\n").map((line) => decodePslTrie(unpackPslLine(line, words))));
 
 describe("update-psl build script: fail-closed on short rule sets (#322 / disc#15)", () => {
   it("parsePSL('') yields an empty rule set (the truncated-/empty-body case)", () => {
@@ -131,51 +136,56 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(decodePslTrie(text)).toEqual(trie);
   });
 
-  it("packs repeated pieces and unpacks to exactly the same text", () => {
-    const names = ["ac", "co", "in", "公司", "sch", "xn--p1ai"];
-    const text = names.map((name) => `+${name}{com,edu,gov,mil,net,org,*,www{!},s3.${name}}`).join(",");
-    const packed = packText(text);
-    expect(packed.length).toBeLessThan(text.length / 1.5);
-    expect(packed.split(" ").length).toBeGreaterThan(1);
-    expect(unpackPslText(packed)).toBe(text);
-    expect(unpackPslText("com,net")).toBe("com,net");
-  });
-
-  it("expands a piece that uses earlier shorthands", () => {
-    expect(unpackPslText("Aco.uk BxA,A yB,B")).toBe("yxco.uk,co.uk,xco.uk,co.uk");
-  });
-
-  it("unpacks every shorthand the packer can use", () => {
-    let seed = 7;
-    const pick = (max: number) => (seed = (seed * 48271) % 2147483647) % max;
-    const word = () => Array.from({ length: 12 }, () => "abcdefghijklmnopqrstuvwxyz0123456789-"[pick(37)]).join("");
-    const text = Array.from({ length: 60 }, word).flatMap((name) => [name, `${name}{${name}}`, name]).join(",");
-    const packed = packText(text);
-    // All 45 shorthands are defined, then the text itself.
-    expect(packed.split(" ")).toHaveLength(46);
-    expect(unpackPslText(packed)).toBe(text);
-  });
-
-  it("refuses text that already contains a shorthand or a space", () => {
-    expect(() => packText("com,Net")).toThrow(/already contains "N"/);
-    expect(() => packText("com, net")).toThrow(/already contains " "/);
-  });
-
-  it("the committed psl_trie.ts is canonical and decodes to a full-size trie", () => {
-    const text = unpackPslText(PSL_TRIE);
-    const trie = decodePslTrie(text);
-    expect(encodeTrie(trie)).toBe(text);
+  it("the committed psl_trie.ts is what the script writes and decodes to a full-size trie", () => {
+    const trie = unpackAll({ words: PSL_WORDS, lines: PSL_TRIE });
     const moduleText = readFileSync(resolve(__dirname, "../extension/src/shared/psl_trie.ts"), "utf-8");
-    expect(moduleText).toBe(renderTrieModule(PSL_TRIE));
+    expect(moduleText).toBe(renderTrieModule({ words: PSL_WORDS, lines: PSL_TRIE }));
     expect(Object.keys(trie).length).toBeGreaterThan(300);
-    expect(text.split(/[,{]/).length).toBeGreaterThan(8000);
+    expect(encodeTrie(trie).split(/[,{]/).length).toBeGreaterThan(8000);
+    expect(createHash("sha256").update(encodeTrie(trie)).digest("hex")).toBe("a4277bf44ad208d04d7be862c20fc79aea1496fa6a19155867026b8e44e8c920"); // change it with a list update only
+    // Every label left after unpacking is one the text form can carry: no pack symbol survives.
+    expect(encodeTrie(trie)).not.toMatch(/[A-Z#%&()./:;<=>?@[\]^_|~]/);
     expect(Object.getPrototypeOf(trie)).toBeNull();
+  });
+
+  it("packs repeated text without changing the trie, one top-level suffix per line", () => {
+    const shared = ["execute-api", "dualstack.s3", "lambda-url"];
+    const rules = ["uk", "co.uk", "*.ck", "!www.ck", "jp", "*.kawasaki.jp", "!city.kawasaki.jp",
+      ...["com", "net", "org"].flatMap((top) => [top, ...shared.map((rule) => `${rule}.region.${top}`)])];
+    const trie = dropDefaultSuffixes(buildTrie(parsePSL(rules.join("\n"))));
+    const packed = packTrie(trie);
+    expect(packed.words).not.toBe("");
+    expect(packed.lines.split("\n").map((line) => line.slice(0, line.indexOf("{")))).toEqual(["+uk", "ck", "+jp", "+com", "+net", "+org"]);
+    expect(packed.words.length + packed.lines.length).toBeLessThan(encodeTrie(trie).length);
+    expect(unpackAll(packed)).toEqual(trie);
+  });
+
+  it("refuses a rule the per-suffix lookup could not find, and a label holding a pack symbol", () => {
+    expect(() => packTrie({ com: 1 })).toThrow(/cannot be packed/);
+    expect(() => packTrie({ "*": { a: 1 } })).toThrow(/cannot be packed/);
+    expect(() => packTrie({ com: { "a_b": 1 } })).toThrow(/pack symbol _/);
+    expect(() => packTrie({ "c_m": { a: 1 } })).toThrow(/pack symbol _/);
+    expect(() => packTrie({ com: { "a$b": 1 } })).toThrow(/pack symbol \$/);
+    expect(() => packTrie({ com: { a: 1 } })).toThrow(/does not unpack/); // nothing repeats: not the real list
+  });
+
+  it("every committed rule still decides the registrable domain through the real lookup", () => {
+    const walk = (node: Trie, suffix: string): void => {
+      for (const [label, child] of Object.entries(node)) {
+        if (label === "") continue;
+        const rule = `${label === "*" ? "any" : label}${suffix && `.${suffix}`}`;
+        if (child === 1 || child[""] === 1) expect(getRegistrableDomain(`www.registrant.${rule}`)).toBe(`registrant.${rule}`);
+        else if (child["!"] === 1) expect(getRegistrableDomain(`www.registrant.${rule}`)).toBe(rule);
+        if (child !== 1 && child["!"] !== 1) walk(child, rule);
+      }
+    };
+    walk(unpackAll({ words: PSL_WORDS, lines: PSL_TRIE }), "");
   });
 
   it("leaves out only top-level suffixes without rules below them", () => {
     const trie = buildTrie(parsePSL("yoga\nuk\nco.uk\n*.ck\n!www.ck\nblogspot.example"));
     expect(Object.keys(dropDefaultSuffixes(trie)).sort()).toEqual(["ck", "example", "uk"]);
-    expect(Object.values(decodePslTrie(unpackPslText(PSL_TRIE)))).not.toContain(1);
+    expect(Object.values(unpackAll({ words: PSL_WORDS, lines: PSL_TRIE }))).not.toContain(1);
     expect(getRegistrableDomain("a.b.yoga")).toBe("b.yoga");
     expect(getRegistrableDomain("yoga")).toBe("yoga");
     expect(getRegistrableDomain("a.b.co.uk")).toBe("b.co.uk");

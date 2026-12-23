@@ -12,5 +12,5 @@ export function assertEnoughRules(rules: unknown): void;
 export function buildTrie(rules: PslRule[]): object;
 export function dropDefaultSuffixes(trie: object): object;
 export function encodeTrie(node: object): string;
-export function packText(text: string): string;
-export function renderTrieModule(encoded: string): string;
+export function packTrie(trie: object): { words: string; lines: string };
+export function renderTrieModule(packed: { words: string; lines: string }): string;
