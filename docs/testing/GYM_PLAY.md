@@ -39,6 +39,16 @@ The certificate is made in memory for each run and accepted by that window only.
 entries (address without query, no extra fields) and the answers you clicked.
 Typed text and passwords are never read or stored. No screenshots or video.
 
+## Scores over time
+
+The debrief lists your last 20 runs: tricks Heedline stopped, tricks that got
+through, ordinary moments it interrupted, and how many tricks you said you noticed.
+They come from `.heedline-gym/scores.jsonl` in your user folder, outside the
+repository. It holds the time, seed, mode and Heedline version of each run, the counts
+and your answer about how many tricks you noticed. It holds no addresses.
+Delete the file to start again. Runs differ in seed and pages, so read it as a diary,
+not a grade.
+
 ## Play in your everyday Chrome
 
 This tries the copy of Heedline you already run, with your other extensions and
