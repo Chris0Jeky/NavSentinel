@@ -118,7 +118,8 @@ const budgets = [
     // owner allows up to 25KB (2026-12-23) before code has to move out.
     // Raised 21.5 -> 22 (#1326): one click pays for one move.
     // Raised 22 -> 23: the built-in list of companies' main sites, ~1KB (22.8KB measured).
-    maxKB: 23,
+    // Raised 23 -> 24 (#1221): asking a tab's frames about a full-screen scam adds 85 B.
+    maxKB: 24,
   },
   {
     label: "consent gate (worker)",
