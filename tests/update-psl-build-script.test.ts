@@ -116,15 +116,23 @@ describe("update-psl build script: fail-closed on malformed rules (#322 / #18)",
     ]);
   });
 
-  it("accepts genuine Unicode (IDN U-label) rules — must NOT ASCII-charset-filter", () => {
+  it("accepts genuine Unicode (IDN U-label) rules and stores them in punycode, as browsers report hosts", () => {
     // The real PSL lists IDN rules in Unicode (U-label) form; an ASCII-only filter would
-    // reject ~1k valid labels and break update:psl. Reserved/empty labels are the only
+    // reject hundreds of valid rules and break update:psl. Reserved/empty labels are the only
     // structural corruption the guard targets. (#337 review)
-    expect(parsePSL("公司.cn\nみんな\nامارات\n")).toEqual([
-      { type: "exact", labels: ["cn", "公司"] },
-      { type: "exact", labels: ["みんな"] },
-      { type: "exact", labels: ["امارات"] },
+    expect(parsePSL("公司.cn\nみんな\nامارات\n*.公司.cn\n!個人.香港\n")).toEqual([
+      { type: "exact", labels: ["cn", "xn--55qx5d"] },
+      { type: "exact", labels: ["xn--q9jyb4c"] },
+      { type: "exact", labels: ["xn--mgbaam7a8h"] },
+      { type: "wildcard", labels: ["cn", "xn--55qx5d"] },
+      { type: "exception", labels: ["xn--j6w193g", "xn--gmqw5a"] },
     ]);
+  });
+
+  it("throws on a non-ASCII label with no punycode form of its own", () => {
+    expect(() => parsePSL("ｃｏｍ")).toThrow(/no punycode form/); // folds to plain "com"
+    expect(() => parsePSL("a．b公司")).toThrow(/no punycode form/); // folds to two labels
+    expect(() => parsePSL("公\u0000司")).toThrow(/no punycode form/); // rejected by the URL parser
   });
 });
 
@@ -142,7 +150,9 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(moduleText).toBe(renderTrieModule({ words: PSL_WORDS, lines: PSL_TRIE }));
     expect(Object.keys(trie).length).toBeGreaterThan(300);
     expect(encodeTrie(trie).split(/[,{]/).length).toBeGreaterThan(8000);
-    expect(createHash("sha256").update(encodeTrie(trie)).digest("hex")).toBe("a4277bf44ad208d04d7be862c20fc79aea1496fa6a19155867026b8e44e8c920"); // change it with a list update only
+    expect(createHash("sha256").update(encodeTrie(trie)).digest("hex")).toBe("f5a4415d8a4e0b8bf5bf17900ad97642995010fb32b58f24521d70f589dfa229"); // change it with a list update only; list revision 990747f4550efcc31520cb020c4e6b316ff00546
+    // Browsers report hosts in punycode, so a label outside ASCII would never match.
+    expect(encodeTrie(trie)).toMatch(/^[\x21-\x7e]+$/);
     // Every label left after unpacking is one the text form can carry: no pack symbol survives.
     expect(encodeTrie(trie)).not.toMatch(/[A-Z#%&()./:;<=>?@[\]^_|~]/);
     expect(Object.getPrototypeOf(trie)).toBeNull();

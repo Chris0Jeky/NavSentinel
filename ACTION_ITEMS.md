@@ -320,6 +320,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-108 | a site's own late move after a click is left alone; the hop off the site is still undone | branch `fix/same-site-late-move` | OPEN — not run |
 | AI-109 | #898 a form in a frame that takes the tab late is undone; ordinary embedded forms still work | branch `fix/898-child-form-rollback` | OPEN — not run |
 | AI-110 | "Proceed" on an undone move is remembered for that pair of sites, both ways | branch `feat/remember-proceed` | OPEN — not run |
+| AI-111 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -510,6 +511,13 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   and click **Delayed redirect**. Heedline brings the tab back. Read the message: is it clear that "Proceed" is
   remembered? Press **Proceed**, go back, wait ten seconds and click **Delayed redirect** again: this time the tab stays
   on `127.0.0.1`. Options, Allowlist shows the pair; remove it there and the move is undone again.
+
+- **AI-111 (non-English suffixes):** run `py -m http.server 8080 --directory gym`, quit Chrome fully and relaunch the
+  profile that has the unpacked build with
+  `--host-resolver-rules="MAP *.xn--55qx5d.cn 127.0.0.1"`. Open `http://owner-a.xn--55qx5d.cn:8080/` and then
+  `http://owner-b.xn--55qx5d.cn:8080/`: the popup names the site `owner-a.xn--55qx5d.cn` and then
+  `owner-b.xn--55qx5d.cn`, not `xn--55qx5d.cn` for both. Relaunch Chrome normally afterwards. A failure gets a revert PR
+  for the merge.
 
 - **WAIVED, nothing to do. AI-97 (#1245):** with the Gym served (`npm run gym:serve`), on `http://localhost:5173/rw-fullscreen-benign.html`
   run the AI-83 DevTools line (a delayed inert command copy, then the shadow-root lure a second later) and click the
