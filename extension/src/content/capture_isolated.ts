@@ -738,8 +738,11 @@ function notifySubmit(own = false): void {
   const now = performance.now();
   const sinceClick = now - frameClickAt;
   const byPerson = own || (sinceClick < FRAME_CLICK_MS && Math.max(1, sinceClick));
-  if (!byPerson && now - submitNotifiedAt < 250) return;
-  submitNotifiedAt = now;
+  // One submit can arrive twice. The worker itself drops the echo of a person's submit.
+  if (!byPerson) {
+    if (now - submitNotifiedAt < 250) return;
+    submitNotifiedAt = now;
+  }
   try {
     chrome.runtime.sendMessage({ type: "ns-submit", own: byPerson });
   } catch {
