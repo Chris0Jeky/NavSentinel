@@ -26,8 +26,12 @@ export const COMPANY_SITES: readonly (readonly string[])[] = [
   countries("airbnb", "com co.uk de fr es it ca com.au co.in nl ie pt pl se at ch be com.br mx"),
 ];
 
-/** Whether both hosts are listed main sites of the same company. */
+/**
+ * Whether a page of a company sends the person to one of its listed main sites. The page may
+ * be on any address under a listed one, also where a stranger can publish (outlook.live.com):
+ * only the place the person lands on has to be the company's own.
+ */
 export function isSameCompany(from: string, to: string): boolean {
   const [a, b] = [from, to].map((host) => host.toLowerCase().replace(/^www\./, "")) as [string, string];
-  return COMPANY_SITES.some((sites) => sites.includes(a) && sites.includes(b));
+  return COMPANY_SITES.some((sites) => sites.includes(b) && sites.some((site) => `.${a}`.endsWith(`.${site}`)));
 }

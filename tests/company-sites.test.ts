@@ -19,17 +19,24 @@ describe("main sites of one company", () => {
   ])("%s and %s belong together", (a, b) => expect(isSameCompany(a, b)).toBe(true));
 
   it.each([
+    ["outlook.live.com", "www.microsoft.com"],
+    ["sites.google.com", "www.google.de"],
+    ["forms.office.com", "www.microsoft.com"],
+    ["outlook.office.com", "www.microsoft.com"],
+    ["www.abc123.myfritz.net", "sso.myfritz.net"],
+  ])("lets %s, where a stranger can publish, send people to %s but not the other way", (from, to) => {
+    expect(isSameCompany(from, to)).toBe(true);
+    expect(isSameCompany(to, from)).toBe(false);
+  });
+
+  it.each([
     ["another company", "www.bbc.com", "www.microsoft.com"],
     ["a site that is not listed", "www.bbc.com", "bbc.example"],
     ["two sites that are not listed", "a.example", "b.example"],
     ["a name that only looks alike", "www.bbc.com", "www.bbc.co.uk.example"],
-    ["where anyone can publish", "www.google.de", "sites.google.com"],
-    ["where anyone can publish a form", "www.microsoft.com", "forms.office.com"],
     ["where anyone can share a document", "www.apple.com", "www.icloud.com"],
-    ["where anyone can put a booking form", "www.microsoft.com", "outlook.office.com"],
-    ["a subdomain nobody listed", "www.microsoft.com", "www.live.com.microsoft.com"],
-    ["a customer's router", "www.myfritz.net", "abc123.myfritz.net"],
-    ["a customer's router named like the company's", "sso.myfritz.net", "www.abc123.myfritz.net"],
+    ["a name that only ends alike", "www.microsoft.com", "notlive.com"],
+    ["a company name in front of a stranger's", "www.microsoft.com", "www.live.com.example"],
     ["an empty name", "", ""],
   ])("does not join %s", (_label, a, b) => {
     expect(isSameCompany(a, b)).toBe(false);

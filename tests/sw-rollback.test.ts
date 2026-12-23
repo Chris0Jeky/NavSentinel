@@ -545,8 +545,12 @@ describe("service worker rollback gating", () => {
   it.each([
     ["on within a listed company site", "https://www.bbc.co.uk/a", "https://news.bbc.co.uk/b", false],
     ["on within a stranger's site", "https://elsewhere.test/a", "https://www.elsewhere.test/b", true],
-    ["to another country from a page anyone can publish", "https://www.google.com/", "https://www.google.de/", true,
-      "https://sites.google.com/a"]
+    ["from a page anyone can publish to a main site", "https://www.google.com/", "https://www.google.de/", false,
+      "https://sites.google.com/a"],
+    ["from Microsoft to a page anyone can publish", "https://www.office.com/", "https://outlook.live.com/a", true,
+      "https://www.microsoft.com/"],
+    ["from Outlook to its product page", "https://outlook.live.com/mail/", "https://www.microsoft.com/outlook", false,
+      "https://outlook.live.com/"]
   ])("judges a move %s", async (_label, first, second, undone, start = "https://www.bbc.com/") => {
     const mock = createChromeMock();
     vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);

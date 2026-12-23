@@ -41,7 +41,7 @@ npm run measure:fp -- --resume --out tests/fp-results/report-PREVIOUS.csv
 | `rank`            | Tranco ranking (1 = most popular)                     |
 | `domain`          | Domain name from the Tranco list                      |
 | `url_visited`     | Actual URL visited (after redirects)                  |
-| `action`          | `none`, `false_positive`, `expected`, `error`, `harness_error` |
+| `action`          | `none`, `false_positive`, `initial_load_fp`, `expected`, `error`, `harness_error` |
 | `ns_event_kind`   | NavSentinel event kind (e.g. `nav_blank_prompt`)      |
 | `ns_event_site`   | Site field from the event                             |
 | `ns_event_score`  | CDS score from the event                              |
@@ -75,6 +75,9 @@ form.
 - **`action=false_positive`**: NavSentinel triggered on a legitimate site. These
   need investigation — check the `ns_event_kind` and `ns_event_reasons` columns
   to understand why.
+- **`action=initial_load_fp`**: the same, but during the page load, before any
+  click. Counts as a false positive since 2026-12-23. Filter on
+  `is_false_positive=yes` to get both kinds.
 - **`action=error`**: Site was unreachable or timed out. These are excluded from
   the FP rate calculation.
 - **`action=expected`**: NavSentinel fired but the event kind is not one that
