@@ -211,6 +211,11 @@ slow sites are not interrupted. A page that moves the tab within those 5 s is no
 A click Heedline holds or blocks ends the time an earlier click gave. "Proceed" and the return
 after an undo still give 1.5 s.
 
+One click pays for one move. When a click opens a tab, the old tab's allowance ends, so a page
+cannot open what the person wanted and send the old tab to an ad. The worker compares the time of
+the click with the time the tab opened, because the two reports arrive in either order. A site that
+honestly sends the old tab to another company is undone once; "Proceed" is remembered.
+
 The accurate summary is therefore: **a top-frame script redirect is rolled back
 after it commits when it crosses to a different registrable domain, no allowance
 covers it and none of the suppression windows above is open.** A redirect that
