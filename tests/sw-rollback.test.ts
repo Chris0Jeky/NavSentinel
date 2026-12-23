@@ -300,6 +300,7 @@ describe("service worker rollback gating", () => {
     ["leaves a move that an earlier click began", ["click", "move", "click2", "tab2"], false],
     ["leaves the click's move when the person middle-clicks a link", ["click", "own", "tab"], false],
     ["leaves a slow form after such a middle click", ["click", "own", "tab", "late", "form"], false],
+    ["undoes it when the middle click came after the new tab", ["click", "ownAfter", "tab"], true],
     ["undoes it when a middle click opened nothing and the tab came later", ["click", "own", "laterTab"], true],
     ["leaves the second click's move when the first click is reported late", ["click2", "click", "tab"], false],
     ["leaves the move after a second click", ["click", "tab", "click2"], false],
@@ -327,6 +328,7 @@ describe("service worker rollback gating", () => {
       own: () => { mock.dispatchRuntimeMessage({ type: "ns-own-tab", ts: start + 10 }, sender); },
       move: () => { vi.setSystemTime(start + 30); mock.emitBeforeNavigate({ tabId: 7, frameId: 0, url: ad }); vi.setSystemTime(start + 60); },
       form: () => { transitionType = "form_submit"; },
+      ownAfter: () => { mock.dispatchRuntimeMessage({ type: "ns-own-tab", ts: start + 55 }, sender); },
       late: () => { vi.setSystemTime(start + 5_010); },
       laterTab: () => {
         vi.setSystemTime(start + 1_500);
@@ -339,7 +341,8 @@ describe("service worker rollback gating", () => {
       }),
       approve: () => { mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url: ad }, sender); },
     };
-    vi.setSystemTime(start + 60);
+    // The slow form must outlast the allowance, so its click is reported at once.
+    vi.setSystemTime(events.includes("late") ? start : start + 60);
     for (const event of events) report[event]!();
     if (!events.includes("move")) mock.emitBeforeNavigate({ tabId: 7, frameId: 0, url: ad });
     mock.emitCommitted({

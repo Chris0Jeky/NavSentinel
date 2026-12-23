@@ -128,6 +128,7 @@ const ownTabAtByTab = new Map<number, number>();
 const moveBeganAtByTab = new Map<number, number>();
 const SPENT_CLICK_MS = 5_000;
 const OWN_TAB_MS = 1_000;
+const CLOCK_SLACK_MS = 20;
 /** True when this click already opened a tab; otherwise remembers it as the latest one. */
 function isSpentClick(tabId: number, ts: unknown): boolean {
   if (typeof ts !== "number") return false;
@@ -145,7 +146,7 @@ function isSpentMove(tabId: number): boolean {
 function spendClick(tabId: number, openedAt: number): void {
   const clickAt = clickAtByTab.get(tabId) ?? 0;
   const ownTabAt = ownTabAtByTab.get(tabId) ?? 0;
-  const isOwnTab = ownTabAt > clickAt && openedAt - ownTabAt < OWN_TAB_MS;
+  const isOwnTab = ownTabAt > clickAt && ownTabAt <= openedAt + CLOCK_SLACK_MS && openedAt - ownTabAt < OWN_TAB_MS;
   if (!isOwnTab) clickSpentAtByTab.set(tabId, openedAt);
   if (clickAt > openedAt) return;
   typedOriginByTab.delete(tabId);
