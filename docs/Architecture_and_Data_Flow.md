@@ -202,7 +202,7 @@ using a plain `location.assign(...)`.
 6. **A previous top-frame URL is known** — `lastUrlByTab` has a `prevUrl` for
    the tab. Without one there is no rollback destination, so nothing is queued
    (this covers a tab's first commit and state lost before the commit).
-7. **Not a same-registrable-domain hop, nor one between listed main sites of one company** — see the subsection below.
+7. **Not a same-registrable-domain hop, nor one from a listed company's address to one of its main sites** — see the subsection below.
 8. **Not inside the rollback-suppress window** — `ROLLBACK_SUPPRESS_MS` (6 s)
    after the previous rollback queued for that tab.
 
@@ -227,8 +227,8 @@ click times live in memory only, so a worker restart between click and move forg
 The accurate summary is therefore: **a top-frame script redirect is rolled back
 after it commits when it crosses to a different registrable domain, no allowance
 covers it and none of the suppression windows above is open.** A redirect that
-stays on the same registrable domain, or goes between two listed main sites of one
-company (`extension/src/shared/company_sites.ts`), is never rolled back. A move is judged
+stays on the same registrable domain, or goes from any address of a listed company to one of
+its main sites (`extension/src/shared/company_sites.ts`), is never rolled back. A move is judged
 from the page its journey started on, not from the last stop on the way; only a listed
 company site reached on the way may also move on within its own site.
 
@@ -239,9 +239,12 @@ The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
 ##### The same-registrable-domain exclusion is deliberate
 
 Condition 7 is `if (isSameSiteNavigation(prevUrl, details.url)) return;`. It also covers
-the listed main sites of one company (D-2026-12-23-B), matched by exact address. The
-"same content in place" reasoning below does not hold for those: the site behind the move is
-trusted because the company owns both. A frame inside a listed site can use that too.
+moves to a listed main site of the same company (D-2026-12-23-B). The destination must be on
+the list by exact address; the source may be any address at or under a listed one, also where a
+stranger can publish, such as `outlook.live.com` or a router's name under `myfritz.net`. The
+"same content in place" reasoning below does not hold for those: the move is trusted because the
+person lands on the company's own site. A stranger's page can therefore send people there without
+an undo, but not on to another company.
 Concretely, on `example.com`:
 
 ```js
