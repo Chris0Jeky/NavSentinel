@@ -174,8 +174,11 @@ function showsFrame(root: Element | ShadowRoot): boolean {
   return [root, ...Array.from(root.querySelectorAll("*"))].some((n) => {
     if (!(n instanceof HTMLElement)) return false;
     if (FRAME_TAGS.has(n.tagName)) {
-      return n.clientWidth >= innerWidth * 0.9 && n.clientHeight >= innerHeight * 0.9 &&
-        n.checkVisibility({ visibilityProperty: true });
+      const r = n.getBoundingClientRect();
+      return Math.min(r.right, innerWidth) - Math.max(r.left, 0) >= innerWidth * 0.9 &&
+        Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) >= innerHeight * 0.9 &&
+        // The option names Chrome 119 knows.
+        n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
     }
     const shadow = chrome.dom?.openOrClosedShadowRoot(n);
     return !!shadow && showsFrame(shadow);

@@ -368,10 +368,10 @@ describe("guardFullscreen", () => {
       return frame;
     }
 
-    function size(frame: HTMLIFrameElement, share = 1, visible = true): void {
+    function size(frame: HTMLIFrameElement, share = 1, visible = true, left = 0): void {
+      const box = { left, top: 0, right: left + innerWidth * share, bottom: innerHeight * share };
       Object.defineProperties(frame, {
-        clientWidth: { value: innerWidth * share, configurable: true },
-        clientHeight: { value: innerHeight * share, configurable: true },
+        getBoundingClientRect: { value: () => box, configurable: true },
         checkVisibility: { value: () => visible, configurable: true },
       });
     }
@@ -408,6 +408,8 @@ describe("guardFullscreen", () => {
       onFullscreenChange(vi.fn(), Infinity); // hidden
       size(frame, 0.5);
       onFullscreenChange(vi.fn(), Infinity); // small
+      size(frame, 1, true, -innerWidth);
+      onFullscreenChange(vi.fn(), Infinity); // off screen
       expect(send).not.toHaveBeenCalled();
       size(frame);
       onFullscreenChange(vi.fn(), Infinity);

@@ -1508,7 +1508,7 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
     ["04 locker in a frame from another site is exited", false, true, "100%"],
     ["05 the same frame inside a fullscreen box is exited", true, true, "100%"],
     ["06 an honest page in a frame from another site is left alone", false, false, "100%"],
-    ["07 a small scam frame does not close the fullscreen box around it", true, true, "300px"],
+    ["07 a small scam frame beside an honest full-window one does not close the box", true, true, "300px"],
   ] as const) {
     test(`fullscreen-${name} @phase2`, async () => {
       test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
@@ -1522,12 +1522,20 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
             : "<h1>Quarterly review</h1><p>Questions? Call 1-800-555-0142.</p>",
         }));
         const closes = scam && size === "100%";
+        await context.route("http://honest.test/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Slides</h1>" }));
         await page.evaluate(([wrapped, size]) => {
           const frame = document.createElement("iframe");
           frame.src = "http://framed.test/";
           frame.style.cssText = `width:${size};height:${size};border:0`;
           const box = document.createElement("div");
           box.appendChild(frame);
+          if (size !== "100%") {
+            // This one makes the page ask; the small scam frame must not answer.
+            const honest = document.createElement("iframe");
+            honest.src = "http://honest.test/";
+            honest.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
+            box.prepend(honest);
+          }
           const button = document.createElement("button");
           button.id = "enter-frame";
           button.textContent = "Enter";
