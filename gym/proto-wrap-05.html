@@ -92,7 +92,9 @@
     };
     results.windowOpen = "ok";
 
-    const origProtoOpen = Window.prototype.open;
+    // Chrome keeps `open` on the window only, so a page adding the prototype
+    // slot has to reach the window's own function.
+    const origProtoOpen = Window.prototype.open ?? origOpen;
     Window.prototype.open = function (...args) {
       recordWrapperCall("windowProtoOpen");
       return origProtoOpen.apply(this, args);
@@ -182,13 +184,15 @@
         const child = document.getElementById("receiverFrame").contentWindow;
         if (!child) throw new Error("missing child window");
         const popup = origOpen.call(child, "about:blank", "proto-wrap-child-open");
-        document.body.dataset.crossRealmOpen = popup?.opener === child
-          ? "child"
-          : popup?.opener === window
-            ? "top"
-            : popup
-              ? "other"
-              : "blocked";
+        // The popup sees its opener through Heedline's proxy, so compare by frame, not identity.
+        const frame = popup?.opener?.frameElement;
+        document.body.dataset.crossRealmOpen = !popup
+          ? "blocked"
+          : frame?.id === "receiverFrame"
+            ? "child"
+            : frame === null
+              ? "top"
+              : "other";
         popup?.close();
       } catch (error) {
         document.body.dataset.crossRealmOpen =

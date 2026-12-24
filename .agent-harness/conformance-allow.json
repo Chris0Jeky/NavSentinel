@@ -1,0 +1,18 @@
+{
+  "allow": [
+    {
+      "rule": "merge-route",
+      "path": "docs/agentic/POST_MERGE_MANUAL_VERIFICATION.md",
+      "match": "gh pr merge 249 --merge --delete-branch",
+      "reason": "An owner instruction, not an agent route: the line tells the human who runs the manual Chrome Gate-3 check how to merge #249 by hand, or to tell the agent to merge. The section is historical, since #249 merged 2026-06-19.",
+      "decided": "2026-12-18"
+    },
+    {
+      "rule": "retired-model",
+      "path": "docs/agentic/HANDOFF.md",
+      "match": "Luna xhigh handled paved implementation",
+      "reason": "A historical record under the dated heading '2026-09-08 issue wave': it says which models did that wave's work. Renaming the model would falsify the record, and nothing in the line selects a model today.",
+      "decided": "2026-12-18"
+    }
+  ]
+}

@@ -477,6 +477,115 @@ test.describe("ClickFix", () => {
     }
   });
 
+  // Filler ahead of the instructions must not keep them out of the scan (#1234).
+  for (const [name, filler, shape, warns] of [
+    ["10 behind hidden filler", "display:none", "", true],
+    ["11 behind see-through filler", "opacity:0;position:absolute;pointer-events:none", "", true],
+    ["12 behind filler off the screen", "position:absolute;left:-9999px;width:600px", "", true],
+    ["13 in a closed web component", "", "closed", true],
+    ["14 control: same words far below the window stay quiet", "height:5000px;overflow:hidden", "", false],
+    ["15 behind filler squeezed into a box without height", "height:0;overflow:hidden", "", true],
+    ["16 behind blank lines in the same text", "", "blank", true],
+    ["17 in a form with a field named like a built-in, over the page", "", "form", true],
+    ["18 beside images named like parts of the document", "display:none", "named", true],
+    ["19 control: same words in a closed section stay quiet", "display:none", "folded", false],
+    ["20 control: same words far down one long text stay quiet", "", "long", false],
+    ["21 in a form without a box, with fields named like built-ins", "display:none", "odd-form", true],
+    ["22 shown inside a hidden box", "display:none", "shown", true],
+    ["23 control: same words in the cut-off part of a box stay quiet", "display:none", "cut", false],
+    ["24 drawn by a component outside its own flat box", "display:none", "slotted", true],
+    ["25 the same in a component without a box", "display:none", "slotted-contents", true],
+    ["26 control: same words in a component inside a closed section stay quiet", "display:none", "slotted-folded", false],
+    ["27 in a component with an SVG element named slot", "display:none", "svg-slot", true],
+  ] as const) {
+    test(`clickfix-${name} @phase2`, async () => {
+      test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
+      const { page, context, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");
+      try {
+        await context.grantPermissions(["clipboard-write", "clipboard-read"]);
+        await page.evaluate(([filler, shape]) => {
+          const lure = document.createElement("p");
+          lure.textContent = "Verify you are human: press Win + R, paste with Ctrl + V and press Enter.";
+          const host = document.createElement("div");
+          const fox = "The quick brown fox jumps over the lazy dog. ".repeat(500);
+          const { body } = document;
+          let afterFiller: Node[] = [lure];
+          if (shape === "closed") host.attachShadow({ mode: "closed" }).append(lure);
+          else if (shape === "blank") lure.textContent = "\n".repeat(20_000) + lure.textContent;
+          else if (shape === "form") {
+            const form = document.createElement("form");
+            form.style.cssText = "position:fixed;inset:0;z-index:999;background:#fff";
+            for (const name of ["ownerDocument", "getBoundingClientRect", "nodeType", "id"]) {
+              const field = document.createElement("input");
+              field.name = name;
+              form.append(field);
+            }
+            form.append(lure);
+            body.append(form);
+          } else if (shape === "long") lure.textContent = `${fox}${lure.textContent}`;
+          if (shape === "odd-form") {
+            const form = document.createElement("form");
+            form.style.display = "contents";
+            form.innerHTML = '<input name="parentElement"><input name="parentNode"><input name="getRootNode">';
+            form.append(lure.textContent!);
+            afterFiller = [form];
+          } else if (shape === "svg-slot") {
+            const card = document.createElement("div");
+            card.attachShadow({ mode: "closed" }).innerHTML = '<svg width="1" height="1"><slot></slot></svg><p><slot></slot></p>';
+            card.append(lure.textContent!);
+            afterFiller = [card];
+          } else if (shape === "shown") {
+            const words = document.createElement("span");
+            words.style.cssText = "display:contents;visibility:visible";
+            words.textContent = lure.textContent;
+            lure.textContent = "";
+            lure.style.visibility = "hidden";
+            lure.append(words);
+          } else if (shape.startsWith("slotted")) {
+            const card = document.createElement("div");
+            const folded = shape === "slotted-folded";
+            card.attachShadow({ mode: "closed" }).innerHTML =
+              `<div style="${folded ? "" : "position:fixed;top:0;left:0;background:#fff"}"><slot></slot></div>`;
+            if (shape === "slotted-contents") card.style.display = "contents";
+            host.style.cssText = "height:0;overflow:hidden";
+            card.append(lure);
+            afterFiller = [card];
+          } else if (shape === "cut") {
+            lure.style.cssText = "max-height:100px;overflow:hidden;white-space:pre";
+            lure.textContent = "\n".repeat(10) + lure.textContent;
+          }
+          if (shape === "folded") lure.style.cssText = "max-height:0;overflow:hidden";
+          if (shape !== "closed" && shape !== "form") {
+            const pad = document.createElement("div");
+            pad.style.cssText = filler;
+            pad.textContent = filler ? fox : "";
+            host.append(pad, ...afterFiller);
+          }
+          body.prepend(host);
+          if (shape === "named") {
+            for (const name of ["body", "head", "documentElement", "createTreeWalker"]) {
+              const image = document.createElement("img");
+              image.name = name;
+              host.append(image);
+            }
+          }
+        }, [filler, shape] as const);
+        if (warns) await page.mouse.click(200, 200);
+        await page.evaluate(() => navigator.clipboard.writeText("NAVSENTINEL_SENTINEL_DO_NOT_RUN base64"));
+        if (warns) {
+          await waitForToastMatch(page, /Run-box steps|Do NOT paste/i, 8000);
+          await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 5000 })
+            .toBe(CLIPBOARD_WARNING_TEXT);
+        } else {
+          await assertNoToastFor(page, 3500);
+          expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("DO_NOT_RUN");
+        }
+      } finally {
+        await cleanup();
+      }
+    });
+  }
+
   test("clickfix-09 a second command write cannot make the late neutralization stale (#1234) @phase2", async () => {
     test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
     const { page, context, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");
@@ -734,6 +843,98 @@ test.describe("Redirect Chains", () => {
       );
     } finally {
       await cleanup();
+    }
+  });
+
+  test("chain-06 redirects before a page do not block its honest link, but still count against an unnamed one @phase2", async () => {
+    test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
+
+    const redirectServer = await startRedirectChainServer();
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-chain-honest-"));
+    let context: import("@playwright/test").BrowserContext | null = null;
+    try {
+      context = await chromium.launchPersistentContext(userDataDir, {
+        headless: false,
+        timeout: 60_000,
+        args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      });
+      await updateNavigationSettings(context, { debug: true });
+      const away = `${redirectServer.baseUrl.replace("127.0.0.1", "localhost")}/start`;
+      const page = await context.newPage();
+      // Six hops, so the score passes the limit even when a slow click earns no "fast" points.
+      const arriveThroughRedirects = async (): Promise<void> => {
+        await page.goto(`${redirectServer.baseUrl}/start`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+        for (const step of [1, 2, 3, 1, 2, 3]) {
+          await Promise.all([
+            page.waitForURL(`${redirectServer.baseUrl}/redirect/landing-${step}`, { timeout: 10_000 }),
+            page.evaluate((next) => location.assign(`/go/${next}`), step),
+          ]);
+        }
+        await waitForNavSentinelBridge(page);
+        await page.evaluate((href) => {
+          for (const [id, text] of [["unnamed", ""], ["honest", "Go to our other site"]] as const) {
+            const link = Object.assign(document.createElement("a"), { id, href, textContent: text });
+            link.style.cssText = "display:block;width:200px;height:30px;margin:20px";
+            document.body.appendChild(link);
+          }
+          // An empty full-page link: the click lands on the plain box inside it.
+          (window as unknown as { cover: (kind: string) => void }).cover = (kind) => {
+            const link = Object.assign(document.createElement("a"), { id: "cover", href });
+            if (kind === "glass") {
+              // A see-through picture, small enough for a link, over a box the person can see.
+              const play = document.body.appendChild(document.createElement("div"));
+              play.style.cssText = "position:fixed;left:300px;top:200px;width:200px;height:100px;background:red";
+              link.style.cssText = "position:fixed;left:300px;top:200px;z-index:99999";
+              link.appendChild(Object.assign(document.createElement("img"), {
+                src: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+              })).style.cssText = "display:block;width:200px;height:100px";
+              document.body.appendChild(link);
+              return;
+            }
+            link.style.cssText = "position:fixed;inset:0;z-index:99999";
+            link.appendChild(document.createElement("div")).style.cssText = "width:100%;height:100%";
+            document.body.appendChild(link);
+          };
+        }, away);
+        // The page learns of the redirects from the worker a moment after it loads.
+        await expect.poll(() => clickRedirectChainDebugProbe(page), { timeout: 5_000 }).toContain("nrs_redirect_chain_depth");
+      };
+
+      // The redirects count for 15 s only, so a slow PC may need a second journey.
+      await expect(arriveThroughRedirects).toPass({ timeout: 45_000 });
+      await page.locator("#honest").click();
+      await page.waitForURL(away, { timeout: 10_000, waitUntil: "commit" });
+      // The allowed click must stay out of the site's record: a few high scores there would
+      // block the same link again. Arriving once more gives a late write time to land.
+      await expect(arriveThroughRedirects).toPass({ timeout: 30_000 });
+      const sw = await getServiceWorker(context);
+      const record = await sw.evaluate(async () =>
+        JSON.stringify((await chrome.storage.local.get("sentinelsuite:domain_profiles_v1"))["sentinelsuite:domain_profiles_v1"] ?? null));
+      expect(record, "the page's own probe clicks are recorded").toContain('"maxNRS"');
+      const numbers = (key: string): number[] => [...record.matchAll(new RegExp(`"${key}":([\\d.]+)`, "g"))].map((match) => Number(match[1]));
+      expect(Math.max(...numbers("triggerCount"))).toBe(0);
+      expect(Math.max(...numbers("maxNRS"))).toBeLessThan(70);
+
+      const blocks = async (): Promise<number> => (await extractEventLog(context!)).filter((entry) =>
+        entry.kind === "nav_click_block" && entry.reasons?.includes("nrs_redirect_via_known_redirector")).length;
+      for (const kind of ["cover", "glass", "unnamed"]) {
+        await expect(async () => {
+          await arriveThroughRedirects();
+          const before = await blocks();
+          if (kind !== "unnamed") await page.evaluate((k) => (window as unknown as { cover: (kind: string) => void }).cover(k), kind);
+          await page.locator(kind === "unnamed" ? "#unnamed" : "#cover > *").click({ noWaitAfter: true });
+          await expect.poll(blocks, { timeout: 4_000 }).toBe(before + 1);
+          expect(page.url(), kind).toContain("/redirect/landing-3");
+        }).toPass({ timeout: 30_000 });
+      }
+    } finally {
+      if (context) await context.close();
+      await redirectServer.close();
+      try {
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        // On a busy PC Chrome can hold its profile after close; that is not a test result.
+      }
     }
   });
 
@@ -1410,6 +1611,76 @@ test.describe("Tech-support-scam fullscreen locker (#1171)", () => {
       await cleanup();
     }
   });
+
+  // The page cannot read a frame from another site, so the frame judges its own text (#1221).
+  for (const [name, wrapped, scam, size] of [
+    ["04 locker in a frame from another site is exited", false, true, "100%"],
+    ["05 the same frame inside a fullscreen box is exited", true, true, "100%"],
+    ["06 an honest page in a frame from another site is left alone", false, false, "100%"],
+    ["07 a small scam frame beside an honest full-window one does not close the box", true, true, "300px"],
+  ] as const) {
+    test(`fullscreen-${name} @phase2`, async () => {
+      test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
+      const { page, context, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");
+      try {
+        await context.route("http://framed.test/**", (route) => route.fulfill({
+          contentType: "text/html",
+          body: scam
+            ? "<p>WARNING! Your computer has been locked. Virus detected. Do not close this window. " +
+              "Call Microsoft Support now at 1-800-555-0142.</p>"
+            : "<h1>Quarterly review</h1><p>Questions? Call 1-800-555-0142.</p>",
+        }));
+        const closes = scam && size === "100%";
+        await context.route("http://honest.test/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Slides</h1>" }));
+        await page.evaluate(([wrapped, size]) => {
+          const frame = document.createElement("iframe");
+          frame.src = "http://framed.test/";
+          frame.style.cssText = `width:${size};height:${size};border:0`;
+          const box = document.createElement("div");
+          box.appendChild(frame);
+          if (size !== "100%") {
+            // This one makes the page ask; the small scam frame must not answer.
+            const honest = document.createElement("iframe");
+            honest.src = "http://honest.test/";
+            honest.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
+            box.style.position = "relative"; // keeps it off the button until fullscreen
+            box.prepend(honest);
+          }
+          const button = document.createElement("button");
+          button.id = "enter-frame";
+          button.textContent = "Enter";
+          button.addEventListener("click", () => { void (wrapped ? box : frame).requestFullscreen(); });
+          document.body.append(button, box);
+        }, [wrapped, size] as const);
+        await expect(page.frameLocator("iframe[src='http://framed.test/']").locator("html[data-navsentinel-capture-ready='1'] p")).toBeVisible({ timeout: 20_000 });
+        await page.click("#enter-frame");
+        if (closes) {
+          // The guard looks again after about 1.5, 4.5 and 10.5 s.
+          await waitForToastMatch(page, /closed a full-screen warning page/i, 14_000);
+          await expect.poll(() => page.evaluate(() => document.fullscreenElement === null), { timeout: 5000 }).toBe(true);
+        } else {
+          await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null), { timeout: 5000 }).toBe(true);
+          await assertNoToastFor(page, 2500);
+          expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+        }
+        if (size !== "100%") {
+          // Ask as the worker does. The scam frame answers for a window of its own size, so it
+          // is ready; for the full window nobody answers.
+          const ask = (w: number, h: number) => context.serviceWorkers()[0]!.evaluate(async ([w, h]) => {
+            const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+            return Promise.race([
+              chrome.tabs.sendMessage(tab!.id!, { type: "ns-fullscreen", w, h }),
+              new Promise((done) => setTimeout(done, 3000, "silent")),
+            ]);
+          }, [w, h] as const);
+          await expect.poll(() => ask(300, 300), { timeout: 20_000 }).toContain("fullscreen_scare_text");
+          expect(await ask(1280, 720)).toBe("silent");
+        }
+      } finally {
+        await cleanup();
+      }
+    });
+  }
 
   test("fullscreen-02 benign fullscreen: left alone, no toast @phase2", async () => {
     test.skip(!fs.existsSync(extensionPath), "Build the extension first.");

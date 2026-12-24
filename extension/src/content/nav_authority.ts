@@ -28,7 +28,7 @@ export function resolveDeclaredFormActionUrl(
  *
  * A trusted click mints two TAB-WIDE service-worker windows — `ns-nav-gesture`
  * and `ns-allow-nav` — that suppress the delayed page-initiated redirect
- * rollback for the next ~1.5 s. The content script runs in every frame, so
+ * rollback for the next 5 s, 1.5 s in Strict. The content script runs in every frame, so
  * before #593 ANY trusted click in ANY frame minted them, including a click on
  * a bare element inside a hidden child frame that then called
  * `top.location.assign(...)`. Chrome commits that top navigation as
@@ -44,7 +44,8 @@ export function resolveDeclaredFormActionUrl(
  * destination exists only in script the extension cannot see. A child-frame
  * click with no such in-frame navigation intent therefore grants no tab-wide
  * authority, and any top-frame navigation that follows is evaluated by the
- * EXISTING rollback path rather than being silently allowed.
+ * EXISTING rollback path rather than being silently allowed. (That path leaves
+ * moves within the tab's own site alone, whichever frame made them.)
  *
  * This never blocks a navigation and adds no new UI: the worst case for a
  * misjudged benign click is the existing "rolled back a suspicious redirect"

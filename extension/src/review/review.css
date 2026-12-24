@@ -1,0 +1,23 @@
+/* Colours from shared/design_tokens.css, copied: importing it here moves that file into
+   another chunk and costs the popup its size budget. */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; font: 13px/1.45 system-ui, sans-serif; color: #f6efe1; background: #08070a; }
+main { flex: 1; overflow: auto; padding: 20px; outline: none; }
+h1 { margin: 0; font-size: 17px; font-weight: 600; }
+#subtitle { margin: 8px 0 18px; color: #c4b69c; }
+dl { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; margin: 0; }
+dt { color: #c4b69c; }
+dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+#signals { margin-top: 18px; padding-top: 14px; border-top: 1px solid #2a2530; }
+h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+ul { margin: 0; padding-left: 18px; color: #c4b69c; }
+li { margin-bottom: 6px; }
+#status { min-height: 19px; margin: 0; padding: 0 20px 8px; color: #f6efe1; }
+footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid #2a2530; background: #110f13; }
+button { max-width: 100%; overflow-wrap: anywhere; padding: 8px 14px; border: 1px solid #2a2530; border-radius: 7px; background: transparent; color: #f6efe1; font: inherit; font-weight: 500; cursor: pointer; }
+button:hover { background: rgba(255, 255, 255, 0.08); }
+button:focus-visible { outline: 2px solid #f5a623; outline-offset: 2px; }
+button.primary { border-color: #7ab787; color: #7ab787; }
+button.danger { border-color: #e2604c; color: #ee7a68; }

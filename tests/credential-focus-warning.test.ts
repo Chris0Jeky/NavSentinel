@@ -10,10 +10,11 @@ vi.mock("../extension/src/shared/storage", () => ({
   addTrustedDomain: vi.fn(),
   appendEvent: vi.fn(),
   appendPromptOutcome: vi.fn(),
-  onSuiteSettingsChange: vi.fn(),
+  consentWithdrawn: vi.fn(() => false),
+  onGuardSettingsChange: vi.fn(),
 }));
 vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
-vi.mock("../extension/src/content/credential_modal", () => ({ showCredentialModal: vi.fn() }));
+vi.mock("../extension/src/content/review_prompt", () => ({ askInReviewWindow: vi.fn() }));
 
 import { appendEvent, getCredentialSettings, getTrustedDomains, type CredentialSettings } from "../extension/src/shared/storage";
 import { showToast } from "../extension/src/content/ui_toast";
@@ -41,6 +42,11 @@ describe("focusWarningReason (#1170)", () => {
     expect(code("https://[2001:db8::1]/signin")).toBe("IP_HOST");
     expect(code("https://paypa1.com/signin", ["paypal.com"])).toBe("LOOKALIKE_DOMAIN");
     expect(code("https://paypal.login.billing-example.com/")).toBe("SUBDOMAIN_STUFFING");
+    expect(code("https://paypal.vercel.app/")).toBe("SUBDOMAIN_STUFFING");
+    expect(code("https://paypal.surge.sh/")).toBe("SUBDOMAIN_STUFFING");
+    expect(code("https://paypal.co.uk/")).toBeNull();
+    expect(code("https://paypal.com.au/")).toBeNull();
+    expect(code("https://microsoft.github.io/")).toBeNull();
     expect(code("https://gooogle.com/", ["google.com"])).toBe("LOOKALIKE_DOMAIN");
   });
 

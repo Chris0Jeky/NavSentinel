@@ -1,20 +1,22 @@
 import type { CredentialSettings } from "./storage";
-import { PSL_TRIE } from "./psl_trie";
+import { PSL_TRIE, PSL_WORDS } from "./psl_trie";
 
-type TrieNode = { [label: string]: TrieNode | 1 };
+/** 1: a rule from the list's ICANN section (co.uk). 2: from its PRIVATE section (vercel.app). */
+type TrieNode = { [label: string]: TrieNode | 1 | 2 };
 
 /**
  * Decode the text trie written by scripts/update-psl.mjs (encodeTrie): entries are
  * comma-separated, a leaf is its bare label, a node is label{children}, prefixed
- * with "+" when the node itself is a public suffix. Nodes have no prototype, so
- * no label can reach Object.prototype.
+ * with "+" when the node itself is a public suffix. A bare "-" makes every later
+ * entry of its node, at any depth, a PRIVATE one. Nodes have no prototype, so no
+ * label can reach Object.prototype.
  */
 export function decodePslTrie(text: string): TrieNode {
   const root: TrieNode = Object.create(null);
-  const stack: TrieNode[] = [root];
+  const stack: [TrieNode, 1 | 2][] = [];
   let top = root;
+  let mark: 1 | 2 = 1;
   // Labels sit at even indexes, each followed by its delimiter (",", "{" or "}").
-  // Native split keeps the cold decode near JSON.parse speed (~8 ms for the full PSL).
   const parts = text.split(/([,{}])/);
   for (let k = 0; k < parts.length; k += 2) {
     let label = parts[k] as string;
@@ -23,23 +25,43 @@ export function decodePslTrie(text: string): TrieNode {
       const child: TrieNode = Object.create(null);
       if (label[0] === "+") {
         label = label.slice(1);
-        child[""] = 1;
+        child[""] = mark;
       }
       top[label] = child;
-      stack.push(child);
+      stack.push([top, mark]);
       top = child;
     } else {
-      if (label) top[label] = 1;
-      if (delimiter === "}") {
-        stack.pop();
-        top = stack[stack.length - 1] as TrieNode;
-      }
+      if (label === "-") mark = 2;
+      else if (label) top[label] = mark;
+      if (delimiter === "}") [top, mark] = stack.pop() as [TrieNode, 1 | 2];
     }
   }
   return root;
 }
 
-let pslRoot: TrieNode | undefined;
+/** Expand one line written by packTrie (scripts/update-psl.mjs) to text decodePslTrie reads. */
+export function unpackPslLine(line: string, words: string): string {
+  // A word may use the symbols of earlier words, so the last one is expanded first.
+  for (const word of words.split(" ").reverse()) line = line.replaceAll(word[0] as string, word.slice(1));
+  return `${line}}`;
+}
+
+const NO_RULES: TrieNode = Object.create(null);
+let pslLines: Map<string, string> | undefined;
+const pslRoots = new Map<string, TrieNode>();
+
+/** The trie below one top-level label: a page needs a handful of them, never all 300. */
+function pslRootFor(topLabel: string): TrieNode {
+  let root = pslRoots.get(topLabel);
+  if (!root) {
+    pslLines ??= new Map(PSL_TRIE.split("\n").map((line) => [line.slice(line[0] === "+" ? 1 : 0, line.indexOf("{")), line]));
+    const line = pslLines.get(topLabel);
+    if (!line) return NO_RULES;
+    root = decodePslTrie(unpackPslLine(line, PSL_WORDS));
+    pslRoots.set(topLabel, root);
+  }
+  return root;
+}
 
 export function normalizeHost(host: string): string {
   if (!host) return "";
@@ -143,7 +165,9 @@ function splitLabels(host: string): string[] {
 /**
  * Count how many labels from the right form the public suffix for this host,
  * using the PSL trie.  Returns the number of labels in the public suffix,
- * or 0 if no rule matches (fallback: treat TLD as the public suffix).
+ * or 0 if no rule matches (fallback: treat TLD as the public suffix), and how
+ * many of them name a hosting service (vercel.app: 2). That is 0 for an ICANN
+ * suffix (co.uk), and leaves out a wildcard label, which the customer picks.
  *
  * Algorithm (per https://wiki.mozilla.org/Public_Suffix_List/Algorithm):
  *   Walk labels right-to-left. At each level check:
@@ -153,10 +177,11 @@ function splitLabels(host: string): string[] {
  *     3. Else if a wildcard ("*") child exists, use that.
  *     4. Else stop — the trie has no deeper rule.
  */
-function pslSuffixLength(labels: string[]): number {
-  let node: TrieNode = (pslRoot ??= decodePslTrie(PSL_TRIE));
+function pslSuffix(labels: string[]): [length: number, hosting: number] {
+  let node: TrieNode = pslRootFor(labels[labels.length - 1] as string);
   let depth = 0;
   let confirmedSuffix = 0;
+  let hosting = 0;
 
   for (let i = labels.length - 1; i >= 0; i--) {
     const label = labels[i] as string;
@@ -167,36 +192,37 @@ function pslSuffixLength(labels: string[]): number {
     // a label, so the detour can only waste cycles today; the walk must still
     // never leave the trie.
     const exactChild = Object.hasOwn(node, label) ? node[label] : undefined;
-    if (exactChild === 1) {
+    if (typeof exactChild === "number") {
       // Compact PSL leaf: this label is a public suffix and has no children.
-      return depth + 1;
+      return [depth + 1, exactChild === 2 ? depth + 1 : 0];
     }
-    if (exactChild !== undefined && typeof exactChild === "object") {
+    if (exactChild !== undefined) {
       // Check exception marker on the matched child
-      if ((exactChild as TrieNode)["!"] === 1) {
+      if (exactChild["!"]) {
         // This label is an exception to a wildcard rule.
         // The public suffix is everything traversed so far (depth),
         // because the exception implies the parent path is a valid suffix.
         confirmedSuffix = depth;
         break;
       }
-      node = exactChild as TrieNode;
+      node = exactChild;
       depth++;
       // Only confirm this depth if the node is a valid suffix endpoint
-      if (node[""] === 1) {
+      if (node[""]) {
         confirmedSuffix = depth;
+        hosting = node[""] === 2 ? depth : 0;
       }
       continue;
     }
 
     // Check for wildcard
     const wildChild = node["*"];
-    if (wildChild === 1) {
+    if (typeof wildChild === "number") {
       // Compact wildcard leaf: any matching label is a public suffix.
-      return depth + 1;
+      return [depth + 1, wildChild === 2 ? depth : 0];
     }
-    if (wildChild !== undefined && typeof wildChild === "object") {
-      node = wildChild as TrieNode;
+    if (wildChild !== undefined) {
+      node = wildChild;
       depth++;
       // Wildcard matches always confirm the suffix
       confirmedSuffix = depth;
@@ -207,7 +233,7 @@ function pslSuffixLength(labels: string[]): number {
     break;
   }
 
-  return confirmedSuffix;
+  return [confirmedSuffix, hosting];
 }
 
 export function getRegistrableDomain(host: string): string {
@@ -218,7 +244,7 @@ export function getRegistrableDomain(host: string): string {
   const labels = splitLabels(h);
   if (labels.length === 0) return "";
 
-  const suffixLen = pslSuffixLength(labels);
+  const [suffixLen] = pslSuffix(labels);
 
   // If PSL matched nothing, fall back to treating the TLD as the suffix
   const effectiveSuffix = suffixLen > 0 ? suffixLen : 1;
@@ -510,6 +536,17 @@ export function computeCredentialRisk(params: {
     });
   }
 
+  // An IP-literal form destination is as unusual as an IP-literal page, so
+  // it carries the same weight. Skipped when the page host is already an IP
+  // literal: that case already scored IP_HOST above and must not change.
+  if (actionHost && isIPAddress(actionHost) && !(pageHost && isIPAddress(pageHost))) {
+    score += 35;
+    reasons.push({
+      code: "IP_ACTION_HOST",
+      label: "Form action hostname is an IP address (unusual for real login destinations)."
+    });
+  }
+
   if (pageHost && containsPunycode(pageHost)) {
     score += 25;
     reasons.push({
@@ -605,7 +642,7 @@ export function computeCredentialRisk(params: {
       score += 35;
       reasons.push({
         code: "SUBDOMAIN_STUFFING",
-        label: `Subdomain contains brand name "${enhanced.subdomainStuffing.brand}" but registrable domain is unrelated (impersonating ${enhanced.subdomainStuffing.canonicalDomain}).`
+        label: `Brand name "${enhanced.subdomainStuffing.brand}" is placed in front of an unrelated domain (impersonating ${enhanced.subdomainStuffing.canonicalDomain}).`
       });
     }
   }
@@ -716,6 +753,11 @@ const BRAND_LIST: ReadonlyArray<readonly [brand: string, domain: string]> = [
  * and record that evidence inline. Every entry below was DNS/RDAP-swept on
  * 2026-08-07; all resolve with brand-consistent nameservers.
  *
+ * The "<brand>.github.io" entries: GitHub serves that name only to the account
+ * of the same name, and on 2026-12-23 api.github.com/orgs/<brand> reported
+ * is_verified (GitHub checked the organization's domain) for each one listed.
+ * Brands without that mark (paypal, netflix, facebook, ...) are left out.
+ *
  * @internal Exported only so tests can assert the registrable-domain invariant
  * (see tests/psl-domain.test.ts). This is the live singleton consulted by
  * `isBrandAlias`; the `ReadonlyMap`/`ReadonlySet` types are compile-time only,
@@ -728,10 +770,11 @@ export const BRAND_KNOWN_ALIASES: ReadonlyMap<string, ReadonlySet<string>> = new
     "googletagmanager.com", "googlesyndication.com", "googleadservices.com",
     "googleads.com", "googlechrome.com", "googleanalytics.com",
     "googlemail.com", "googledomains.com", "google-analytics.com",
+    "google.github.io",
   ])],
   ["microsoft", new Set([
     "microsoftonline.com", "microsoft365.com", "microsoftstream.com",
-    "microsoftedge.com",
+    "microsoftedge.com", "microsoft.github.io",
   ])],
   ["amazon", new Set([
     // "amazonws.com" (no 'a') is NOT a typosquat of amazonaws.com -- it is
@@ -745,12 +788,12 @@ export const BRAND_KNOWN_ALIASES: ReadonlyMap<string, ReadonlySet<string>> = new
     "amazonaws.com", "amazonws.com", "amazontrust.com",
     "amazonpay.com", "amazoncognito.com",
   ])],
-  ["discord", new Set(["discordapp.com"])],
-  ["reddit", new Set(["redditmedia.com", "redditinc.com", "redditstatic.com"])],
-  ["shopify", new Set(["shopifycloud.com", "shopifysvc.com"])],
-  ["github", new Set(["githubusercontent.com", "githubassets.com"])],
+  ["discord", new Set(["discordapp.com", "discord.github.io"])],
+  ["reddit", new Set(["redditmedia.com", "redditinc.com", "redditstatic.com", "reddit.github.io"])],
+  ["shopify", new Set(["shopifycloud.com", "shopifysvc.com", "shopify.github.io"])],
+  ["github", new Set(["githubusercontent.com", "githubassets.com", "github.github.io"])],
   ["gitlab", new Set(["gitlab.io"])],
-  ["apple", new Set(["apple-dns.net"])],
+  ["apple", new Set(["apple-dns.net", "apple.github.io"])],
   ["facebook", new Set(["facebookcorewwwi.onion", "facebookmail.com"])],
   // No "instagram" entry. The former "instagramstatic.com" alias was removed in
   // #320: the domain is UNREGISTERED (2026-08-07 --
@@ -765,6 +808,13 @@ export const BRAND_KNOWN_ALIASES: ReadonlyMap<string, ReadonlySet<string>> = new
   ["stripe", new Set(["stripecdn.com"])],
   ["yahoo", new Set(["yahooapis.com", "yahoodns.net"])],
   ["coinbase", new Set(["coinbasecloud.com"])],
+  ["linkedin", new Set(["linkedin.github.io"])],
+  ["dropbox", new Set(["dropbox.github.io"])],
+  ["adobe", new Set(["adobe.github.io"])],
+  ["hsbc", new Set(["hsbc.github.io"])],
+  ["binance", new Set(["binance.github.io"])],
+  ["blockchain", new Set(["blockchain.github.io"])],
+  ["docusign", new Set(["docusign.github.io"])],
 ]);
 
 /**
@@ -1035,22 +1085,26 @@ export function detectBrandInDomain(
  * Example: "paypal.login.example.com" -- "paypal" appears as a subdomain
  * but the registrable domain is "example.com", not "paypal.com".
  *
+ * On a hosting service anyone can pick the name in front of the suffix, so there
+ * the customer's own label counts too, when it is exactly the brand:
+ * "paypal.vercel.app", not "paypal.co.uk" (a country suffix).
+ *
  * Returns the matched brand info or null.
  */
 export function detectSubdomainStuffing(
   fullHost: string
 ): BrandMatch | null {
   const h = normalizeHost(fullHost);
-  if (!h) return null;
+  if (!h || isIPAddress(h)) return null;
 
   const reg = getRegistrableDomain(h);
-  if (!reg || h === reg) return null; // No subdomains to check
-
-  // Extract the subdomain portion (everything before the registrable domain)
-  const subdomainPart = h.slice(0, h.length - reg.length - 1); // -1 for the dot
-  if (!subdomainPart) return null;
-
-  const subLabels = subdomainPart.split(".");
+  const labels = splitLabels(h);
+  const subCount = labels.length - splitLabels(reg).length;
+  const [, hosting] = pslSuffix(labels);
+  // Labels before subCount are subdomains; the rest are the customer's name on a hosting service.
+  const names = labels
+    .slice(0, hosting ? labels.length - hosting : subCount)
+    .map((label) => stripSeparators(normalizeHomoglyphs(label)));
 
   for (const [brand, canonical] of BRAND_LIST) {
     const canonicalReg = getBrandRegDomain(canonical);
@@ -1059,14 +1113,9 @@ export function detectSubdomainStuffing(
     // Skip known legitimate brand-owned aliases
     if (isBrandAlias(brand, reg)) continue;
 
-    for (const sub of subLabels) {
-      const normalizedSub = normalizeHomoglyphs(sub);
-      const strippedSub = stripSeparators(normalizedSub);
-      // Match if the subdomain label equals the brand or contains it
-      // For subdomain stuffing, exact match is the primary signal
-      if (strippedSub === brand || brandKeywordMatch(strippedSub, brand)) {
-        return { brand, canonicalDomain: canonicalReg };
-      }
+    // For subdomain stuffing, exact match is the primary signal
+    if (names.some((name, i) => name === brand || (i < subCount && brandKeywordMatch(name, brand)))) {
+      return { brand, canonicalDomain: canonicalReg };
     }
   }
 

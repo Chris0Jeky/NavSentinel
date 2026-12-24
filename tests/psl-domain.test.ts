@@ -124,12 +124,31 @@ describe("PSL-based getRegistrableDomain", () => {
   });
 
   describe("intermediate trie nodes (not public suffixes themselves)", () => {
-    it("bytemark.co.uk is not a public suffix, co.uk is", () => {
-      expect(getRegistrableDomain("example.bytemark.co.uk")).toBe("bytemark.co.uk");
+    it("layershift.co.uk is not a public suffix, co.uk is", () => {
+      expect(getRegistrableDomain("example.layershift.co.uk")).toBe("layershift.co.uk");
     });
 
-    it("dh.bytemark.co.uk IS a public suffix", () => {
-      expect(getRegistrableDomain("site.dh.bytemark.co.uk")).toBe("site.dh.bytemark.co.uk");
+    it("j.layershift.co.uk IS a public suffix", () => {
+      expect(getRegistrableDomain("site.j.layershift.co.uk")).toBe("site.j.layershift.co.uk");
+    });
+  });
+
+  describe("rules changed by the list of 2026-12-23", () => {
+    it("a suffix the list dropped is one site again", () => {
+      expect(getRegistrableDomain("owner-a.sinaapp.com")).toBe("sinaapp.com");
+      expect(getRegistrableDomain("owner-a.deta.dev")).toBe("deta.dev");
+    });
+
+    it("replit.dev and aivencloud.com moved to a wildcard, so owners stay separate", () => {
+      expect(getRegistrableDomain("owner-a.replit.dev")).toBe("owner-a.replit.dev");
+      expect(getRegistrableDomain("app.owner-a.picard.replit.dev")).toBe("owner-a.picard.replit.dev");
+      expect(getRegistrableDomain("app.owner-a.replit.dev")).toBe("app.owner-a.replit.dev");
+      expect(getRegistrableDomain("app.owner-a.aivencloud.com")).toBe("app.owner-a.aivencloud.com");
+    });
+
+    it("a hosting domain the list added separates its owners", () => {
+      expect(getRegistrableDomain("www.owner-a.surge.sh")).toBe("owner-a.surge.sh");
+      expect(getRegistrableDomain("www.owner-a.co.fo")).toBe("owner-a.co.fo");
     });
   });
 

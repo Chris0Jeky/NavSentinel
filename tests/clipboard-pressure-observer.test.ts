@@ -17,14 +17,13 @@ import {
 
 const source = fs.readFileSync("extension/src/content/main_guard.ts", "utf8");
 const file = ts.createSourceFile("main_guard.ts", source, ts.ScriptTarget.Latest, true);
-const functions = new Set(["postToIsolated", "flushPendingOutbound", "clearBridgeHandshakeTimer", "failBridgeHandshake", "patchClipboard"]);
-const variables = new Set(["bridgePort", "bridgeSession", "bridgeVerified", "bridgeChallenge", "bridgeHandshakeTimer", "pendingOutbound"]);
+const functions = new Set(["postToIsolated", "flushPendingOutbound", "openBridge", "patchClipboard"]);
+const variables = new Set(["bridgePort", "bridgeSession", "bridgeOpen", "pendingOutbound", "stopped"]);
 const declarations = file.statements.filter((node) =>
   (ts.isFunctionDeclaration(node) && node.name && functions.has(node.name.text)) ||
   (ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) =>
-    ts.isIdentifier(declaration.name) && variables.has(declaration.name.text))) ||
-  (ts.isExpressionStatement(node) && node.getText(file).startsWith("natives.on(window,") && node.getText(file).includes("ns-challenge-response")));
-if (declarations.length !== functions.size + variables.size + 1) throw new Error("Expected the actual queue, clipboard and challenge declarations");
+    ts.isIdentifier(declaration.name) && variables.has(declaration.name.text))));
+if (declarations.length !== functions.size + variables.size) throw new Error("Expected the actual queue, clipboard and bridge declarations");
 const compiled = ts.transpileModule(declarations.map((node) => node.getText(file)).join("\n"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
@@ -32,7 +31,6 @@ const compiled = ts.transpileModule(declarations.map((node) => node.getText(file
 type BridgeRow = { type: string; looksLikeCommand?: boolean; dropped?: number };
 /** Execute the actual production declarations with a modeled native clipboard and MessagePort. */
 function boot(regressed = false, observed = true, nativeWrite: (value: string) => Promise<void> = () => Promise.resolve()) {
-  let init: (event: unknown) => void = () => { throw new Error("No actual bridge init listener"); };
   // The guard wraps Clipboard.prototype (#1166), so model an instance that inherits it.
   class Clipboard {
     writeText(value: string) { return nativeWrite(value); }
@@ -40,7 +38,7 @@ function boot(regressed = false, observed = true, nativeWrite: (value: string) =
   const clipboard = new Clipboard();
   const rows: BridgeRow[] = [];
   const readySnapshots: ClipboardQueueEvidence[] = [];
-  const evidence = () => context[PRESSURE_OBSERVER_PROPERTY] as ClipboardQueueEvidence;
+  const evidence = () => (window as Record<string, unknown>)[PRESSURE_OBSERVER_PROPERTY] as ClipboardQueueEvidence;
   class MessagePort {
     onmessage: ((event: { data: unknown }) => void) | null = null;
     postMessage(message: BridgeRow) {
@@ -50,42 +48,37 @@ function boot(regressed = false, observed = true, nativeWrite: (value: string) =
     start() {}
     close() {}
   }
-  const window = {
-    addEventListener: (_name: string, callback: (event: unknown) => void) => { init = callback; },
-    setTimeout: () => 1,
-  };
+  const window: Record<string, unknown> = { dispatchEvent: () => true };
+  const guardPort = new MessagePort();
   const context = vm.createContext({
-    window, navigator: { clipboard }, Clipboard, MessagePort, OutboundQueue,
+    window, navigator: { clipboard }, Clipboard, OutboundQueue,
+    MessageChannel: class { port1 = guardPort; port2 = new MessagePort(); },
+    MessageEvent: class {},
     coalesceKeyForMainGuardMessage: regressed ? () => undefined : coalesceKeyForMainGuardMessage,
     isMainGuardAlertType, isFloodableAlertType, looksLikeCommand,
     MAX_PENDING_OUTBOUND: 32, RESERVED_SCARCE_OUTBOUND_SLOTS: 8,
-    NS_SOURCE: "__navsentinel__", PROTOCOL_VERSION: 1, BRIDGE_INIT_TYPE: "ns-port-init",
-    BRIDGE_HANDSHAKE_TIMEOUT_MS: 3000, clearTimeout: () => undefined,
-    generateChallenge: () => "actual-challenge", handleBridgeMessage: () => undefined,
+    NS_SOURCE: "__navsentinel__", PROTOCOL_VERSION: 1, BRIDGE_EVENT: "ns-main-port", handleBridgeMessage: () => undefined,
     nativeClipboardWriteText: clipboard.writeText, nativeClipboardWrite: null,
+    softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; },
     nativeApply: Reflect.apply, nowMs: () => 105, debug: false,
     // Modeled document-start natives (#1141): the same port and event surface.
     natives: {
       define: Reflect.defineProperty, setHas: (set: Set<string>, value: string) => set.has(value),
       starts: (text: string, prefix: string) => text.startsWith(prefix),
-      on: (target: typeof window, name: string, callback: (event: unknown) => void) => target.addEventListener(name, callback),
-      source: (event: { source: unknown }) => event.source, data: (event: { data: unknown }) => event.data,
-      ports: (event: { ports: unknown }) => event.ports, stop: () => undefined,
+      data: (event: { data: unknown }) => event.data,
       post: (port: MessagePort, message: BridgeRow) => port.postMessage(message),
       listen: (port: MessagePort, callback: (event: { data: unknown }) => void) => { port.onmessage = callback; },
-      start: (port: MessagePort) => port.start(), close: (port: MessagePort) => port.close(),
+      start: (port: MessagePort) => port.start(),
     },
   });
   vm.runInContext(observed ? instrumentClipboardQueue(compiled, "test-artifact") : compiled, context);
   vm.runInContext('patchClipboard();postToIsolated("ns-main-guard-ready");', context);
   const begin = () => {
-    const port = new MessagePort();
-    init({ source: window, data: { source: "__navsentinel__", v: 1, type: "ns-port-init", session: "same-document-session" },
-      ports: [port], stopImmediatePropagation() {}, stopPropagation() {} });
-    return port;
+    vm.runInContext("openBridge();", context);
+    return guardPort;
   };
   const verify = (port: MessagePort) => port.onmessage?.({ data: {
-    source: "__navsentinel__", type: "ns-challenge-response", challenge: "actual-challenge",
+    source: "__navsentinel__", type: "ns-bridge-open", session: "same-document-session",
   } });
   const burst = async (attack = true) => {
     const values = Array.from({ length: 40 }, (_, index) => `CF06-FLOOD-${1000 + index}`);
@@ -110,7 +103,7 @@ describe("synchronous diagnostic observation of the actual MAIN queue", () => {
     expect(h.rows.filter((row) => row.type === "ns-clipboard-write")).toHaveLength(2);
     expect(h.rows.some((row) => row.type === "ns-clipboard-write" && row.looksLikeCommand)).toBe(true);
     expect(h.rows.some((row) => row.type === "ns-bridge-overflow")).toBe(false);
-    expect(JSON.stringify(h.evidence())).not.toMatch(/CF06|SENTINEL|actual-challenge|same-document-session/u);
+    expect(JSON.stringify(h.evidence())).not.toMatch(/CF06|SENTINEL|same-document-session/u);
   });
 
   it("does not count post-verification receipts or flushed receipts as queue entries", async () => {
@@ -131,16 +124,6 @@ describe("synchronous diagnostic observation of the actual MAIN queue", () => {
     await pending;
     expect(h.evidence().firstVerification?.clipboardEnqueueCalls).toBe(0);
     expect(h.rows.filter((row) => row.type === "ns-clipboard-write")).toHaveLength(1);
-  });
-
-  it("does not substitute later retry counts for the first accepted verification", async () => {
-    const h = boot();
-    h.verify(h.begin());
-    const retry = h.begin();
-    await h.burst();
-    h.verify(retry);
-    expect(h.evidence()).toMatchObject({ verificationCount: 2, queuedAfterVerification: 41,
-      firstVerification: { clipboardEnqueueCalls: 0, other: 0, commandLike: 0 } });
   });
 
   it("keeps the same direct witness valid on the #599 regression while behavior still fails", async () => {
@@ -192,8 +175,8 @@ describe("synchronous diagnostic observation of the actual MAIN queue", () => {
 
   it("fails closed on duplicate or missing queue/verification anchors", () => {
     expect(() => instrumentClipboardQueue(compiled.replace("pendingOutbound.enqueue(", "otherQueue.submit("), "x")).toThrow("TEST_INVALID");
-    expect(() => instrumentClipboardQueue(`${compiled}\nbridgeVerified = true;`, "x")).toThrow("TEST_INVALID");
-    expect(() => instrumentClipboardQueue(compiled.replace("bridgeVerified = true;", "bridgeVerified = false;"), "x")).toThrow("TEST_INVALID");
+    expect(() => instrumentClipboardQueue(`${compiled}\nbridgeOpen = true;`, "x")).toThrow("TEST_INVALID");
+    expect(() => instrumentClipboardQueue(compiled.replace("bridgeOpen = true;", "bridgeOpen = false;"), "x")).toThrow("TEST_INVALID");
     expect(() => instrumentClipboardQueue(instrumentClipboardQueue(compiled, "x"), "y")).toThrow("already has a queue observer");
     expect(() => instrumentClipboardQueue(`${compiled}\npendingOutbound.drain();`, "x")).toThrow("TEST_INVALID");
     expect(() => instrumentClipboardQueue(compiled.replace("pendingOutbound.drain()", "otherQueue.drain()"), "x")).toThrow("TEST_INVALID");

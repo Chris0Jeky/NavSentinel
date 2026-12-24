@@ -11,10 +11,10 @@ import {
   EARLY_MAIN_CLOSEST,
   EARLY_MAIN_GET_ATTRIBUTE,
   EARLY_MAIN_PRELUDE,
-  installEarlyMainClockText,
+  composeMainGuardScript,
 } from "../scripts/content-loader-contract.mjs";
 
-const GENERATED = "(function(){'use strict';(async()=>{await import(chrome.runtime.getURL(\"assets/main_guard.js\"))})().catch(console.error)})();\n";
+const BUNDLE = "(function(){window.guardRan=(window.guardRan||0)+1;})();";
 
 describe("readCapturedAttribute (#1061)", () => {
   it("reads the content attribute after the live getAttribute is replaced", () => {
@@ -63,8 +63,12 @@ describe("form action and method use the captured reader (#1061)", () => {
     return found;
   }
 
-  it("resolveFormAction and isGetForm call readCapturedAttribute and not getAttribute", () => {
+  it("resolveFormAction and isGetForm read through submitAttribute, which uses the captured reader", () => {
     for (const fn of ["resolveFormAction", "isGetForm"]) {
+      expect(callsNamed(fn, "submitAttribute")).toHaveLength(1);
+      expect(callsNamed(fn, "getAttribute")).toHaveLength(0);
+    }
+    for (const fn of ["submitAttribute", "effectiveFormTarget"]) {
       const reads = callsNamed(fn, "readCapturedAttribute");
       expect(reads.length).toBeGreaterThan(0);
       for (const call of reads) {
@@ -72,6 +76,8 @@ describe("form action and method use the captured reader (#1061)", () => {
         expect(reader && ts.isIdentifier(reader) && reader.text === "nativeGetAttribute").toBe(true);
       }
       expect(callsNamed(fn, "getAttribute")).toHaveLength(0);
+    }
+    for (const fn of ["resolveFormAction", "isGetForm", "submitAttribute", "effectiveFormTarget"]) {
       const decl = source.statements.find((node): node is ts.FunctionDeclaration =>
         ts.isFunctionDeclaration(node) && node.name?.text === fn);
       const text = decl!.getText(source);
@@ -90,7 +96,7 @@ describe("form action and method use the captured reader (#1061)", () => {
     expect(bindingStatements).toHaveLength(2);
     const binding = bindingStatements.map((node) => node.getText(source)).join("\n");
     expect(binding).toContain("__navsentinelMainGetAttribute");
-    const functions = ["resolveFormAction", "isGetForm"].map((name) => source.statements.find(
+    const functions = ["submitAttribute", "resolveFormAction", "isGetForm"].map((name) => source.statements.find(
       (node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === name,
     )!.getText(source)).join("\n");
     const context = vm.createContext({ readCapturedAttribute });
@@ -120,12 +126,12 @@ describe("document-start getAttribute capture (#1061)", () => {
     expect(readCapturedAttribute(element, "method", invoker)).toBe("post");
   });
 
-  it("installs the capture after the form-target capture and before the async import", () => {
-    const loader = installEarlyMainClockText(GENERATED);
+  it("installs the capture after the form-target capture and before the guard", () => {
+    const loader = composeMainGuardScript(BUNDLE);
     expect(loader.indexOf(EARLY_MAIN_FORM_TARGET)).toBeLessThan(loader.indexOf(EARLY_MAIN_GET_ATTRIBUTE));
-    expect(loader.indexOf(EARLY_MAIN_GET_ATTRIBUTE)).toBeLessThan(loader.indexOf("await import("));
+    expect(loader.indexOf(EARLY_MAIN_GET_ATTRIBUTE)).toBeLessThan(loader.indexOf(BUNDLE));
     expect(EARLY_MAIN_PRELUDE).toContain(`${EARLY_MAIN_GET_ATTRIBUTE}${EARLY_MAIN_CLOSEST}`);
-    expect(EARLY_MAIN_GET_ATTRIBUTE).toContain("value:Function.prototype.call.bind(getAttribute),writable:false,configurable:false");
+    expect(EARLY_MAIN_GET_ATTRIBUTE).toContain("value:Function.prototype.call.bind(getAttribute)})");
     expect(() => assertEarlyMainPrelude(loader)).not.toThrow();
   });
 

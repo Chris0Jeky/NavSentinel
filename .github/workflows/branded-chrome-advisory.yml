@@ -3,8 +3,10 @@ name: Branded Chrome Advisory
 # This lane records real Google Chrome behaviour for scheduled/manual runs and
 # explicitly labelled same-repository PRs. It complements bundled-Chromium CI.
 on:
+  # Weekly: main often does not change for days, and Chrome stable moves about
+  # once a week. Dispatch it by hand, or label a PR gate:browser, before a release.
   schedule:
-    - cron: "15 1 * * *"
+    - cron: "15 1 * * 1"
   workflow_dispatch:
   pull_request:
     types: [labeled, synchronize, reopened, ready_for_review]
@@ -23,10 +25,11 @@ jobs:
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'gate:browser'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       NAVSENTINEL_REALISTIC_CHROME: "1"
+      NAVSENTINEL_HEADED: "1" # a display is there, so the tests that need window focus run too
       NAVSENTINEL_LIVE: "0"
       NAVSENTINEL_BRANDED_RECORD: test-results/branded-chrome-launches.jsonl
       NAVSENTINEL_ACCEPTANCE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -93,9 +96,10 @@ jobs:
         timeout-minutes: 45
         run: |
           set -euo pipefail
-          # Preserve the existing smoke -> regression -> phase2 ordering and
-          # fail-fast result while recording which project makes the full
+          # Run every project even after a failure, so one broken spec cannot hide
+          # the projects behind it, and record which project makes the full
           # checkout shallow on pull_request runners (#948).
+          result=0
           for project in smoke regression phase2; do
             status=0
             xvfb-run -a npx playwright test -c playwright.branded.config.ts --project="$project" || status=$?
@@ -103,13 +107,11 @@ jobs:
             node scripts/retain-branded-project-evidence.mjs "$project" || retention_status=$?
             node scripts/record-git-reachability.mjs --phase "after-$project"
             test -s "test-results/git-reachability-after-$project.txt"
-            if [ "$status" -ne 0 ]; then
-              exit "$status"
-            fi
-            if [ "$retention_status" -ne 0 ]; then
-              exit "$retention_status"
+            if [ "$status" -ne 0 ] || [ "$retention_status" -ne 0 ]; then
+              result=1
             fi
           done
+          exit "$result"
 
       - name: Record Git reachability after browser run
         if: ${{ always() }}

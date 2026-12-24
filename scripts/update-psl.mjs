@@ -9,17 +9,29 @@
  *   A child key of "*" means "any label matches here" (wildcard rule).
  *   A child key of "!" means "exception — this label is NOT a public suffix despite a
  *     wildcard at the same level".  Exception nodes store their concrete labels as keys.
+ *   A rule from the list's PRIVATE section (hosting services such as vercel.app) has the
+ *   value 2 in place of 1; the ICANN section (co.uk) keeps 1.
  *
  * Text form (encodeTrie): entries are comma-separated; a leaf is its bare label; a node
  * is label{children}, prefixed with "+" when the node itself is a public suffix ("":1).
- * It carries the same trie as the former JSON in about half the bundle bytes.
+ * Plain top-level suffixes ("yoga") are left out: see dropDefaultSuffixes.
+ * A bare "-" entry says that every later entry of that node, at any depth, is PRIVATE.
  *
- * Usage:  node scripts/update-psl.mjs
+ * Packed form (packTrie): one line per top-level suffix, without its closing "}", in which
+ * a symbol no label can contain stands for a repeated run of text. PSL_WORDS lists the
+ * runs, space-separated, each behind its symbol; a run may use the symbols listed before it.
+ * domain.ts unpacks only the line of the top-level suffix it is asked about.
+ *
+ * Non-ASCII labels are stored in punycode, the form browsers report hosts in.
+ *
+ * Usage:  node scripts/update-psl.mjs [revision]
+ *   revision: a full commit hash of github.com/publicsuffix/list, to rebuild the table
+ *   from the list as it was then; the current list when left out.
  */
 
 import { writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { domainToASCII, fileURLToPath, pathToFileURL } from "node:url";
 
 const PSL_URL = "https://publicsuffix.org/list/public_suffix_list.dat";
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -46,19 +58,39 @@ export function assertEnoughRules(rules) {
   }
 }
 
-async function fetchPSL() {
-  const res = await fetch(PSL_URL);
+async function fetchPSL(revision) {
+  if (revision !== undefined && !/^[0-9a-f]{40}$/.test(revision)) {
+    throw new Error(`Not a full commit hash: ${revision}`);
+  }
+  const res = await fetch(
+    revision ? `https://raw.githubusercontent.com/publicsuffix/list/${revision}/public_suffix_list.dat` : PSL_URL,
+  );
   if (!res.ok) {
     throw new Error(`Failed to fetch PSL: ${res.status} ${res.statusText}`);
   }
   return res.text();
 }
 
+/**
+ * A label as browsers report it in a host: punycode when it is not ASCII. Throws when the
+ * URL parser rejects the label or folds it to anything but one xn-- label.
+ */
+function toBrowserLabel(label) {
+  if (/^[\x21-\x7e]+$/.test(label)) return label;
+  const ascii = domainToASCII(label);
+  if (!/^xn--[a-z0-9-]+$/.test(ascii)) {
+    throw new Error(`PSL label has no punycode form: ${JSON.stringify(label)}`);
+  }
+  return ascii;
+}
+
 export function parsePSL(text) {
   const rules = [];
+  let hosted = false;
 
   for (const raw of text.split("\n")) {
     const line = raw.trim();
+    if (line.includes("===BEGIN PRIVATE DOMAINS===")) hosted = true;
     // Skip blanks and comments
     if (!line || line.startsWith("//")) continue;
 
@@ -66,10 +98,10 @@ export function parsePSL(text) {
     // on the line is an annotation. Truncating here is spec-correct AND turns a
     // stray-whitespace line like "a. .b" into "a." — an empty label the guard below
     // rejects. We deliberately do NOT charset-filter labels: the real PSL lists IDN
-    // rules in UNICODE form (e.g. 公司, امارات, みんな — see the ~1k non-ASCII labels in
-    // psl_trie.ts), so an ASCII-only [a-z0-9-] filter would reject thousands of valid
-    // rules and break update:psl. The reserved-key/empty-label guard below catches the
-    // labels that actually corrupt the trie. (#322 / #18)
+    // rules in UNICODE form (e.g. 公司, امارات, みんな), so an ASCII-only [a-z0-9-]
+    // filter would reject hundreds of valid rules and break update:psl. toBrowserLabel
+    // encodes them below. The reserved-key/empty-label guard catches the labels that
+    // actually corrupt the trie. (#322 / #18)
     const firstToken = line.split(/\s/)[0];
 
     let type = "exact";
@@ -94,15 +126,16 @@ export function parsePSL(text) {
     // registrable-domain computation (and therefore same-site / phishing decisions).
     // The real PSL never contains these; a feed that does is an anomaly we must not
     // ship, so we throw before buildTrie/write rather than emit a poisoned trie. (#322 / #18)
+    // A bare "-" is the text form's PRIVATE marker, so it is refused too.
     for (const label of labels) {
-      if (label === "" || label === "*" || label === "!") {
+      if (label === "" || label === "*" || label === "!" || label === "-") {
         throw new Error(
           `Malformed PSL rule (reserved or empty label ${JSON.stringify(label)}): ${JSON.stringify(line)}`,
         );
       }
     }
 
-    rules.push({ type, labels });
+    rules.push({ type, labels: labels.map(toBrowserLabel), ...(hosted && { hosted }) });
   }
 
   return rules;
@@ -111,7 +144,8 @@ export function parsePSL(text) {
 export function buildTrie(rules) {
   const root = {};
 
-  for (const { type, labels } of rules) {
+  for (const { type, labels, hosted } of rules) {
+    const mark = hosted ? 2 : 1;
     let node = root;
 
     for (const label of labels) {
@@ -123,13 +157,13 @@ export function buildTrie(rules) {
 
     if (type === "exact") {
       // Mark this node as a public suffix endpoint
-      node[""] = 1;
+      node[""] = mark;
     } else if (type === "wildcard") {
       // Add a wildcard child: any label at the next level is a public suffix
       if (node["*"] === undefined) {
         node["*"] = {};
       }
-      node["*"][""] = 1;
+      node["*"][""] = mark;
     } else if (type === "exception") {
       // Exception: the last label in `labels` is the exception label.
       // We mark it by adding a "!" entry on the *parent* of the excepted label.
@@ -137,7 +171,7 @@ export function buildTrie(rules) {
       // we need to navigate to "ck" then mark "www" as an exception.
       // The loop already navigated to the deepest node (the "www" node under "ck").
       // We mark this deepest node with a special "!" flag.
-      node["!"] = 1;
+      node["!"] = mark;
     }
   }
 
@@ -149,58 +183,133 @@ function compactTrie(node) {
   for (const [label, child] of Object.entries(node)) {
     if (child && typeof child === "object") node[label] = compactTrie(child);
   }
-  return Object.keys(node).length === 1 && node[""] === 1 ? 1 : node;
+  return Object.keys(node).length === 1 && node[""] ? node[""] : node;
 }
 
-/** Restore repeated service fragments before the unchanged domain decoder reads the string. */
-export function renderTrieModule(encoded) {
-  let packed = encoded, restore = "";
-  for (const [marker, fragment] of [
-    ["~", "execute-api,emrappui-prod,emrnotebooks-prod,emrstudio-prod,dualstack{s3,s3-accesspoint"],
-    ["^", "airflow{*},lambda-url,transfer-webapp"],
-    ["@", "webview-assets"],
-  ]) {
-    // A future PSL may contain the marker literally; never reinterpret that text.
-    if (encoded.includes(marker) || !packed.includes(fragment)) continue;
-    packed = packed.replaceAll(fragment, marker);
-    restore += `marker===${JSON.stringify(marker)}?${JSON.stringify(fragment)}:`;
+/**
+ * Drop top-level suffixes that have no rules below them. getRegistrableDomain already
+ * treats the last label of an unlisted host as its public suffix (the list's own
+ * default rule), so listing them changes no answer and costs about 8 KB.
+ */
+export function dropDefaultSuffixes(trie) {
+  return Object.fromEntries(Object.entries(trie).filter(([, child]) => child !== 1));
+}
+
+/** The generated module domain.ts imports: plain TS strings, so every loader (Vite, Playwright, Node) reads it. */
+export function renderTrieModule({ words, lines }) {
+  return "// Generated by scripts/update-psl.mjs (packTrie). Do not edit by hand.\n" +
+    `export const PSL_WORDS = ${JSON.stringify(words)};\nexport const PSL_TRIE = ${JSON.stringify(lines)};\n`;
+}
+
+// Never part of a label or of the text form; quotes, backslash, backtick and "$" would need care in a JS string.
+const PACK_SYMBOLS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#%&()./:;<=>?@[]^_|~"];
+const MAX_RUN = 40;
+
+/** The run of text whose replacement by one symbol saves the most characters, or "" when none pays for itself. */
+function bestRun(text) {
+  let best = "";
+  let bestGain = 0;
+  let starts = Array.from(text, (_, index) => index);
+  for (let length = 2; length <= MAX_RUN && starts.length > 0; length++) {
+    const seen = new Map();
+    for (const start of starts) {
+      const run = text.slice(start, start + length);
+      if (run.length < length || run.includes("\n")) continue;
+      const entry = seen.get(run) ?? { count: 0, end: 0, starts: [] };
+      entry.starts.push(start);
+      if (start >= entry.end) {
+        entry.count++;
+        entry.end = start + length;
+      }
+      seen.set(run, entry);
+    }
+    starts = [];
+    for (const [run, entry] of seen) {
+      if (entry.starts.length < 2) continue;
+      for (const start of entry.starts) starts.push(start);
+      const gain = (length - 1) * entry.count - length - 2;
+      if (gain > bestGain) [best, bestGain] = [run, gain];
+    }
+    starts.sort((a, b) => a - b);
   }
-  // A callback keeps the minifier from folding the packed text back into the full string.
-  const plain = JSON.stringify(encoded), compact = `${JSON.stringify(packed)}.replace(/[~^@]/g,marker=>${restore}marker)`;
-  const expression = Buffer.byteLength(compact) < Buffer.byteLength(plain) ? compact : plain;
-  return `// Generated by scripts/update-psl.mjs (encodeTrie). Do not edit by hand.\nexport const PSL_TRIE = ${expression};\n`;
+  return best;
+}
+
+/** Pack a trie whose top level holds only nodes (dropDefaultSuffixes) into the form unpackPslLine (domain.ts) reads. */
+export function packTrie(trie) {
+  const heads = [];
+  const bodies = [];
+  for (const [label, child] of Object.entries(trie)) {
+    // The lookup goes by the last label of a host, so a rule that matches every one has no line to live on.
+    if (typeof child !== "object" || label === "*" || isHostedOnly(child)) throw new Error(`Top-level rule cannot be packed: ${JSON.stringify(label)}`);
+    const text = encodeTrie({ [label]: child });
+    const body = text.indexOf("{") + 1;
+    heads.push(text.slice(0, body));
+    bodies.push(text.slice(body, -1));
+  }
+  let packed = bodies.join("\n");
+  const plain = encodeTrie(trie);
+  // "$" would be read as a pattern by the replaceAll that unpacks.
+  const taken = [...PACK_SYMBOLS, "$"].find((symbol) => plain.includes(symbol));
+  if (taken) throw new Error(`PSL label contains the pack symbol ${taken}`);
+  const words = [];
+  for (const symbol of PACK_SYMBOLS) {
+    const run = bestRun(packed);
+    if (!run) break;
+    packed = packed.replaceAll(run, symbol);
+    words.push(symbol + run);
+  }
+  const lines = packed.split("\n").map((body, index) => heads[index] + body);
+  // Same steps as unpackPslLine (domain.ts): never write a table the extension would read differently.
+  const unpacked = lines.map((line) => `${[...words].reverse().reduce((text, word) => text.replaceAll(word[0], word.slice(1)), line)}}`);
+  if (words.length === 0 || unpacked.join(",") !== plain) throw new Error("Packed suffix table does not unpack to its source");
+  return { words: words.join(" "), lines: lines.join("\n") };
+}
+
+/** True when every rule at or below this node is from the PRIVATE section. */
+function isHostedOnly(node) {
+  return typeof node === "object" ? Object.values(node).every(isHostedOnly) : node === 2;
 }
 
 /** Serialise a compacted trie to the text form decodePslTrie (domain.ts) reads. */
-export function encodeTrie(node) {
-  return Object.entries(node)
-    .filter(([label]) => label !== "")
-    .map(([label, child]) => {
-      if (!/^[^,{}+\s]+$/.test(label)) {
-        throw new Error(`PSL label cannot be encoded: ${JSON.stringify(label)}`);
-      }
-      if (child === 1) return label;
-      return `${child[""] === 1 ? "+" : ""}${label}{${encodeTrie(child)}}`;
-    })
-    .join(",");
+export function encodeTrie(node, hosted = false) {
+  const entries = Object.entries(node).filter(([label]) => label !== "");
+  const encode = ([label, child], inHosted) => {
+    if (!/^[^,{}+\s]+$/.test(label)) {
+      throw new Error(`PSL label cannot be encoded: ${JSON.stringify(label)}`);
+    }
+    if (typeof child !== "object") return label;
+    // The marker covers whole branches, so a PRIVATE suffix cannot hold an ICANN one.
+    if (child[""] === 2 && !inHosted) throw new Error(`ICANN rule below PRIVATE suffix: ${JSON.stringify(label)}`);
+    return `${child[""] ? "+" : ""}${label}{${encodeTrie(child, inHosted)}}`;
+  };
+  if (hosted) return entries.map((entry) => encode(entry, true)).join(",");
+  const later = entries.filter(([, child]) => isHostedOnly(child));
+  return [
+    ...entries.filter((entry) => !later.includes(entry)).map((entry) => encode(entry, false)),
+    ...(later.length > 0 ? ["-"] : []),
+    ...later.map((entry) => encode(entry, true)),
+  ].join(",");
 }
 
 async function main() {
   console.log("Fetching Public Suffix List...");
-  const text = await fetchPSL();
+  const text = await fetchPSL(process.argv[2]);
   console.log("Parsing rules...");
   const rules = parsePSL(text);
   console.log(`Parsed ${rules.length} rules.`);
 
   // Fail closed before touching the committed file (see assertEnoughRules / #322).
   assertEnoughRules(rules);
+  // Without the section header every hosting suffix would read as a country one.
+  if (!rules.some((rule) => rule.hosted)) throw new Error("PSL has no PRIVATE section");
 
   console.log("Building trie...");
-  const trie = buildTrie(rules);
+  const trie = dropDefaultSuffixes(buildTrie(rules));
 
-  const encoded = encodeTrie(trie);
-  writeFileSync(OUT_PATH, renderTrieModule(encoded), "utf-8");
-  const sizeKB = (Buffer.byteLength(encoded, "utf-8") / 1024).toFixed(1);
+  const moduleText = renderTrieModule(packTrie(trie));
+  writeFileSync(OUT_PATH, moduleText, "utf-8");
+  const sizeKB = (Buffer.byteLength(moduleText, "utf-8") / 1024).toFixed(1);
   console.log(`Wrote ${OUT_PATH} (${sizeKB} KB)`);
 }
 

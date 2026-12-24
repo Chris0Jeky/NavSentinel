@@ -63,11 +63,14 @@ describe("readCapturedFormTarget (#1055)", () => {
 describe("dispatchFormSubmit self-exemption (#1055)", () => {
   const guard = readFileSync(resolve("extension/src/content/main_guard.ts"), "utf8");
 
-  it("passes the startup-captured target getter into the self-exemption", () => {
+  it("decides the self-exemption from the effective target, read by the startup-captured getter", () => {
     const source = ts.createSourceFile("main_guard.ts", guard, ts.ScriptTarget.Latest, true);
-    const dispatch = source.statements.find((node): node is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(node) && node.name?.text === "dispatchFormSubmit");
+    const declared = (name: string) => source.statements.find((node): node is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(node) && node.name?.text === name);
+    const dispatch = declared("dispatchFormSubmit");
+    const effective = declared("effectiveFormTarget");
     expect(dispatch).toBeDefined();
+    expect(effective).toBeDefined();
 
     const selfChecks: ts.CallExpression[] = [];
     const reads: ts.CallExpression[] = [];
@@ -79,10 +82,12 @@ describe("dispatchFormSubmit self-exemption (#1055)", () => {
       ts.forEachChild(node, visit);
     };
     visit(dispatch!);
+    visit(effective!);
 
     expect(selfChecks).toHaveLength(1);
     const argument = selfChecks[0]!.arguments[0];
-    expect(argument && ts.isIdentifier(argument) && argument.text === "capturedFormTarget").toBe(true);
+    expect(argument && ts.isIdentifier(argument) && argument.text === "target").toBe(true);
+    expect(dispatch!.getText(source)).toContain("const target = effectiveFormTarget(form, submitter);");
     expect(reads).toHaveLength(1);
     expect(reads[0]!.arguments.map((arg) => ts.isIdentifier(arg) ? arg.text : "")).toEqual([
       "form",

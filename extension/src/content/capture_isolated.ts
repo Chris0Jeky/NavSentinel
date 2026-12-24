@@ -1,5 +1,5 @@
 import { computeCDS } from "../shared/scoring";
-import { appendEvent, appendPromptOutcome, getPromptOutcomes, getNavSettings, onNavSettingsChange, buildNavOutcomeFeatures, type EventLogEntry, type NavSettings, type NavOutcomeFeatures } from "../shared/storage";
+import { consentWithdrawn, appendEvent, appendPromptOutcome, getPromptOutcomes, getNavSettings, onNavSettingsChange, buildNavOutcomeFeatures, type EventLogEntry, type NavSettings, type NavOutcomeFeatures } from "../shared/storage";
 import { ADAPTIVE_SCORES_KEY, getEffectiveThresholdAdjustment, resolveThresholdAdjustment } from "../shared/adaptive_scoring";
 import {
   analyzeOutcomesForPair,
@@ -18,6 +18,7 @@ import {
 } from "../shared/allowlist";
 import { getRegistrableDomain } from "../shared/domain";
 import { areSameOrganization } from "../shared/domain_groups";
+import { isHonestLinkClick } from "./honest_link";
 import { computeNRS, getTierAdjustedBlockThreshold, NRS_BLOCK_THRESHOLD, NRS_STRICT_BLOCK_THRESHOLD } from "../shared/nrs";
 import type { NavigationContext } from "../shared/nrs";
 import { resolveFrameNavigationTrustTier } from "../shared/top_sites";
@@ -87,6 +88,7 @@ import {
   handlePushStateBridgeMessage,
   isPushStateAbuseActive,
 } from "./pushstate_guard";
+import { addPersistentListener } from "./persistent_listener";
 import { correlatesShadowGuardPrompt } from "./shadow_guard_correlation";
 import type { CSPAnalysis } from "./csp_analyzer";
 import { getDomainRisk, recordNavigation } from "../shared/domain_profile";
@@ -105,15 +107,11 @@ import { isStaleDelivery } from "./rollback_staleness";
 
 const CDS_SMART_BLOCK_THRESHOLD = 70;
 const NS_SOURCE = "__navsentinel__";
-const BRIDGE_INIT_TYPE = "ns-port-init";
 const PROTOCOL_VERSION = 1;
 const NAV_ALLOW_TTL_MS = 1500;
 const NAV_GESTURE_TTL_MS = 1500;
 const NAV_TARGET_ALLOW_TTL_MS = 10000;
 const MAX_PENDING_BRIDGE_MESSAGES = 32;
-const BRIDGE_RETRY_MS = 100;
-const MAX_BRIDGE_RETRY_MS = 1000;
-const MAX_BRIDGE_INIT_MS = 10000;
 const SHADOW_GUARD_ARRIVAL_MS = 1500;
 const RISKY_BLANK_REASONS = new Set([
   "intent_mismatch_under_interactive",
@@ -188,6 +186,11 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
+declare global {
+  /** Set by this script's document_start loader, in the extension's own world only. */
+  var nsMainPort: MessagePort | undefined;
+}
+
 let bridgePort: MessagePort | null = null;
 let bridgeReady = false;
 const bridgeSession = makeBridgeSession();
@@ -207,10 +210,7 @@ let mainGuard: "unknown" | "yes" | "no" = "unknown";
 let lastNav: { kind: string; url: string; status: "allowed" | "blocked"; target?: string } | null = null;
 let lastDebug: Omit<DebugInfo, "mainGuard" | "lastNav"> | null = null;
 let rollbackShownAt = 0;
-let bridgeRetryTimer = 0;
-let bridgeRetryDelayMs = BRIDGE_RETRY_MS;
-let bridgeInitStartedAt = 0;
-let bridgeAttemptGen = 0;
+let undoStarted = false;
 let forwardCheckInFlight = false;
 let forwardCheckTimer = 0;
 let previousMode = "";
@@ -241,13 +241,6 @@ function sendIconUpdate(state: TabRiskState, blockCount?: number): void {
 }
 
 function markMainGuardReady(): void {
-  if (bridgeRetryTimer) {
-    window.clearTimeout(bridgeRetryTimer);
-    bridgeRetryTimer = 0;
-  }
-  bridgeAttemptGen++;
-  bridgeRetryDelayMs = BRIDGE_RETRY_MS;
-  bridgeInitStartedAt = 0;
   bridgeReady = true;
   document.documentElement.setAttribute("data-navsentinel-bridge-ready", "1");
   mainGuard = "yes";
@@ -292,13 +285,14 @@ function isTopFrame(): boolean {
 }
 
 async function initSettings() {
-  ensureBridge();
   try {
     settings = await getNavSettings();
     allowlist = await getAllowlist();
   } catch (err) {
     console.warn("[NavSentinel] Failed to load settings, using defaults", err);
   }
+  // Not before: popups held while this page loaded are judged on arrival.
+  ensureBridge();
   try {
     adaptiveAdjustment = await getEffectiveThresholdAdjustment(siteKeyFromLocation());
   } catch (err) {
@@ -373,7 +367,7 @@ onNavSettingsChange((s) => {
   }
   stopChildOverlayMonitorIfInactive();
   setDebugEnabled(s.debug);
-  postToMain("ns-config", { mode: s.defaultMode, debug: s.debug });
+  postToMain("ns-config", { mode: s.defaultMode, debug: s.debug, stop: consentWithdrawn() });
   if (s.defaultMode !== previousMode) {
     previousMode = s.defaultMode;
     const newState: TabRiskState = s.defaultMode === "off" ? "gray" : "green";
@@ -412,7 +406,6 @@ function postToMain(type: string, payload?: Record<string, unknown>): void {
       payload !== undefined ? { type, payload } : { type },
       PRIORITY_BRIDGE_TYPES.has(type)
     );
-    ensureBridge();
     return;
   }
   sendBridgeMessageToMain({ source: NS_SOURCE, type, v: PROTOCOL_VERSION, ...(payload ?? {}) });
@@ -452,7 +445,6 @@ function handleBridgeMessage(message: unknown): void {
     source?: string;
     type?: string;
     session?: string;
-    challenge?: string;
     id?: string;
     kind?: string;
     url?: string;
@@ -475,17 +467,6 @@ function handleBridgeMessage(message: unknown): void {
     dropped?: number;
   };
   if (!data || data.source !== NS_SOURCE || data.v !== PROTOCOL_VERSION) return;
-
-  if (data.type === "ns-challenge" && data.session === bridgeSession && data.challenge) {
-    bridgePort?.postMessage({
-      source: NS_SOURCE,
-      type: "ns-challenge-response",
-      v: PROTOCOL_VERSION,
-      session: bridgeSession,
-      challenge: data.challenge
-    });
-    return;
-  }
 
   if (data.session !== bridgeSession) return;
   const receivedAtMs = Date.now();
@@ -584,6 +565,8 @@ function handleBridgeMessage(message: unknown): void {
       ...(typeof data.target === "string" ? { target: data.target } : {})
     };
     refreshDebug();
+    // form.submit() fires no submit event, and one in a shadow tree stays inside it.
+    if (data.kind === "form_submit" || data.kind === "form_request_submit") notifySubmit();
     if (data.kind === "window_open" && isImmediateWindowOpenTarget(data.target) && lastDebug?.decision === "allow") {
       const parsed = parseDestination(data.url);
       appendImmediateSilentNav(buildSilentNavEvent({
@@ -622,7 +605,7 @@ function handleBridgeMessage(message: unknown): void {
         url,
         ttlMs,
         silentEvent ?? undefined,
-        { matchQueryPrefix: data.matchQueryPrefix === true }
+        { matchQueryPrefix: data.matchQueryPrefix === true, byPage: true }
       );
     }
     return;
@@ -687,63 +670,24 @@ function handleBridgeMessage(message: unknown): void {
   }
 }
 
+/**
+ * Open the private channel the MAIN guard handed to the loader before any page
+ * script ran (#186). No port means the guard never ran in this document.
+ */
 function ensureBridge(): void {
-  if (bridgeReady || mainGuard === "no" || bridgeRetryTimer) return;
-
-  if (!bridgeInitStartedAt) {
-    bridgeInitStartedAt = Date.now();
+  if (bridgePort || mainGuard === "no") return;
+  const port = globalThis.nsMainPort;
+  if (!port) {
+    console.warn("[NavSentinel] MAIN world guard is missing in this document");
+    mainGuard = "no";
+    pendingBridgeMessages.drain();
+    refreshDebug();
+    return;
   }
-
-  const attempt = () => {
-    bridgeRetryTimer = 0;
-    if (bridgeReady || mainGuard === "no") return;
-    if (Date.now() - bridgeInitStartedAt >= MAX_BRIDGE_INIT_MS) {
-      console.warn("[NavSentinel] Bridge init timed out — MAIN world guard disabled");
-      bridgePort?.close();
-      bridgePort = null;
-      bridgeReady = false;
-      mainGuard = "no";
-      bridgeRetryDelayMs = BRIDGE_RETRY_MS;
-      bridgeInitStartedAt = 0;
-      pendingBridgeMessages.drain(); // discard buffered messages; guard is disabled
-      refreshDebug();
-      return;
-    }
-
-    const prevPort = bridgePort;
-    bridgeAttemptGen++;
-    const thisGen = bridgeAttemptGen;
-
-    prevPort?.close();
-
-    const channel = new MessageChannel();
-    bridgePort = channel.port1;
-    bridgePort.onmessage = (event) => handleBridgeMessage(event.data);
-    bridgePort.start?.();
-    channel.port2.start?.();
-
-    window.postMessage(
-      {
-        source: NS_SOURCE,
-        type: BRIDGE_INIT_TYPE,
-        v: PROTOCOL_VERSION,
-        session: bridgeSession
-      },
-      "*",
-      [channel.port2]
-    );
-
-    if (!bridgeReady && mainGuard === "unknown") {
-      bridgeRetryTimer = window.setTimeout(() => {
-        bridgeRetryTimer = 0;
-        if (bridgeAttemptGen !== thisGen) return;
-        attempt();
-      }, bridgeRetryDelayMs);
-      bridgeRetryDelayMs = Math.min(bridgeRetryDelayMs * 2, MAX_BRIDGE_RETRY_MS);
-    }
-  };
-
-  attempt();
+  bridgePort = port;
+  port.onmessage = (event) => handleBridgeMessage(event.data);
+  port.start?.();
+  port.postMessage({ source: NS_SOURCE, type: "ns-bridge-open", v: PROTOCOL_VERSION, session: bridgeSession });
 }
 
 function appendEventSafely(
@@ -762,17 +706,17 @@ function appendOutcomeSafely(
   });
 }
 
-function notifyNavAllow(ttlMs = NAV_ALLOW_TTL_MS): void {
+function notifyNavAllow(ttlMs = NAV_ALLOW_TTL_MS, ts = Date.now()): void {
   try {
-    chrome.runtime.sendMessage({ type: "ns-allow-nav", ttlMs });
+    chrome.runtime.sendMessage({ type: "ns-allow-nav", ttlMs, ts });
   } catch {
     // ignore
   }
 }
 
-function notifyNavGesture(ttlMs = NAV_GESTURE_TTL_MS): void {
+function notifyNavGesture(ts: number, ttlMs = NAV_GESTURE_TTL_MS): void {
   try {
-    chrome.runtime.sendMessage({ type: "ns-nav-gesture", ttlMs, url: location.href });
+    chrome.runtime.sendMessage({ type: "ns-nav-gesture", ttlMs, ts, url: location.href });
   } catch {
     // ignore
   }
@@ -786,11 +730,34 @@ function notifyNavContext(): void {
   }
 }
 
+let submitNotifiedAt = -Infinity;
+// Slow sites and embedded payment forms act a few seconds after the click (owner decision
+// 2026-12-23). Strict keeps the short window. The same time is in main_guard.ts.
+const CLICK_MS = 5000;
+const clickMs = () => settings.defaultMode === "strict" ? NAV_ALLOW_TTL_MS : CLICK_MS;
+let frameClickAt = -Infinity;
+
+/** Tell the worker which frame submits, so a form that then takes the tab can be undone (#898). */
+function notifySubmit(own = false): void {
+  const now = performance.now();
+  const byPerson = own || (now - frameClickAt < clickMs() && CLICK_MS);
+  // One submit can arrive twice. The worker itself drops the echo of a person's submit.
+  if (!byPerson) {
+    if (now - submitNotifiedAt < 250) return;
+    submitNotifiedAt = now;
+  }
+  try {
+    chrome.runtime.sendMessage({ type: "ns-submit", own: byPerson });
+  } catch {
+    // ignore
+  }
+}
+
 function notifyAllowedTarget(
   url: string,
   ttlMs = NAV_TARGET_ALLOW_TTL_MS,
   silentEvent?: EventLogEntry,
-  options?: { matchQueryPrefix?: boolean }
+  options?: { matchQueryPrefix?: boolean; byPage?: boolean }
 ): void {
   if (!url) return;
   try {
@@ -799,6 +766,7 @@ function notifyAllowedTarget(
       url,
       ttlMs,
       ...(options?.matchQueryPrefix ? { matchQueryPrefix: true } : {}),
+      ...(options?.byPage ? { byPage: true } : {}),
       ...(silentEvent ? { silentEvent } : {})
     });
   } catch {
@@ -971,7 +939,8 @@ function checkDeviceCodeLure(length: number): void {
 }
 
 // Instructions shown after the copy (#1218): an undetected command write is
-// rescanned at 1.5, 5 and 15 s (inside the 30 s write window), one chain at a time.
+// rescanned at 1.5, 3, 4.5 and 15 s (inside the 30 s write window), one chain at a time.
+// The first three fall inside the 5 s after a click in which Chrome allows the overwrite.
 // A late detection may also neutralize the clipboard (#1234), but only in a chain
 // started by the command write itself, and only while no copy, cut or page write
 // has happened since and the page never lost focus (the user may have copied in
@@ -994,9 +963,9 @@ function rescanClickFix(step: number, generation: number, chain = ++clickFixResc
     if (chain !== clickFixRescanChain) return;
     clickFixRescanPending = false;
     // The 15 s look only warns: it is the one most likely to follow an away-and-back.
-    const sameCopy = step < 2 && generation === clipboardGeneration && document.hasFocus();
-    if (!handleClickFixScan(sameCopy, true) && step < 2) rescanClickFix(step + 1, generation, chain);
-  }, [1500, 3500, 10000][step]);
+    const sameCopy = step < 3 && generation === clipboardGeneration && document.hasFocus();
+    if (!handleClickFixScan(sameCopy, true) && step < 3) rescanClickFix(step + 1, generation, chain);
+  }, [1500, 1500, 1500, 10500][step]);
 }
 
 function handleClickFixScan(command = false, rescan = false): boolean {
@@ -1075,6 +1044,18 @@ document.addEventListener("fullscreenchange", () => {
     import("./fullscreen_guard").then((guard) => guard.onFullscreenChange(() => sendIconUpdate("red")), () => {});
   }
 }, true);
+// A frame shown full screen by a page that cannot read it judges its own text (#1221).
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+  if (
+    message?.type !== "ns-fullscreen" || settings.defaultMode === "off" || document.fullscreenElement ||
+    innerWidth < message.w * 0.9 || innerHeight < message.h * 0.9
+  ) return;
+  import("./fullscreen_guard").then((guard) => {
+    const { scare, reasons } = guard.isScarewareFullscreen(document.body);
+    if (scare) reply(reasons);
+  }).catch(() => {});
+  return true;
+});
 
 // --- Mutation monitor ---
 
@@ -1342,10 +1323,14 @@ function showRollbackPrompt(url: string): void {
       return url || "destination";
     }
   })();
+  // Without a page to go back to, this shows on the destination: there is no pair to remember.
+  const here = siteKeyFromLocation();
+  const pair = !!here && here !== host;
   sendIconUpdate("yellow");
   appendEventSafely({ kind: "nav_rollback", site: siteKeyFromLocation(), url, destHost: host });
   showToast({
-    message: `Heedline rolled back a suspicious redirect to ${host}`,
+    message: `Heedline rolled back a suspicious redirect to ${host}` +
+      (pair ? `. If you proceed, moves between ${here} and ${host} will be allowed from now on.` : ""),
     actions: [
       {
         label: "Proceed",
@@ -1353,6 +1338,11 @@ function showRollbackPrompt(url: string): void {
           try {
             if (/^https?:\/\//i.test(url)) {
               notifyNavAllow();
+              if (pair) {
+                // Both go to the worker before this page goes away; waiting for the save would lose the log entry.
+                addAllowlistEntry(here, host).catch(() => {});
+                appendEventSafely({ kind: "nav_allowlist_add", site: here, destHost: host });
+              }
               location.assign(url);
             }
           } catch {
@@ -1386,7 +1376,9 @@ function currentCommittedHref(): string {
 function handleRollback(url: string, prevUrl?: string): void {
   if (settings.defaultMode === "off") return;
   if (!isTopFrame()) return;
-  if (!url) return;
+  // The push and the poll both ask for the same undo. Leaving twice aborts the first return
+  // when it has just committed, and the worker then drops the offer to continue.
+  if (!url || undoStarted) return;
   // Staleness guard (#774): a rollback queued for a previous page must not
   // execute after the tab moved on (stale in-flight delivery double-navigates
   // and strands the tab with its forward offer lost). Fragment-stripped, so a
@@ -1406,6 +1398,7 @@ function handleRollback(url: string, prevUrl?: string): void {
   const target = prevUrl && prevUrl !== url ? prevUrl : referrerTarget;
   if (target && /^https?:\/\//i.test(target)) {
     try {
+      undoStarted = true;
       chrome.runtime.sendMessage({ type: "ns-begin-rollback", returnUrl: target });
       chrome.runtime.sendMessage({ type: "ns-store-forward", url, returnUrl: target });
       notifyNavAllow();
@@ -1851,7 +1844,31 @@ if (chrome?.runtime?.sendMessage && isTopFrame()) {
   }
 }
 
-window.addEventListener(
+// Enter in a form without a submit button makes no click, but is as much the person's own act.
+let enterForm: { form: unknown; ts: number } | null = null;
+addPersistentListener(window, "keydown", (e) => {
+  if (!e.isTrusted || (e as KeyboardEvent).key !== "Enter") return;
+  enterForm = { form: (e.composedPath()[0] as HTMLInputElement).form, ts: performance.now() };
+});
+addPersistentListener(window, "submit", (e) => {
+  if (!e.isTrusted) return;
+  const byEnter = enterForm?.form === e.target && performance.now() - enterForm.ts < 1000;
+  enterForm = null;
+  notifySubmit(byEnter);
+});
+
+// A middle click opens a tab for the person: that spends no earlier click (see sw.ts).
+addPersistentListener(window, "auxclick", (e) => {
+  if (!e.isTrusted || (e as MouseEvent).button !== 1) return;
+  try {
+    chrome.runtime.sendMessage({ type: "ns-own-tab", ts: Date.now() });
+  } catch {
+    // ignore
+  }
+});
+
+addPersistentListener(
+  window,
   "pointerdown",
   (e) => {
     if (!(e instanceof PointerEvent)) return;
@@ -1882,11 +1899,11 @@ window.addEventListener(
       reasonCodes: []
     });
     setActiveToken(token);
-  },
-  true
+  }
 );
 
-window.addEventListener(
+addPersistentListener(
+  window,
   "click",
   (e) => {
     if (!(e instanceof MouseEvent)) return;
@@ -1900,6 +1917,8 @@ window.addEventListener(
       !isKeyboardActivation && lastDown && performance.now() - lastDown.ts < 1500
         ? lastDown
         : null;
+    // The press, not the click: the page's clock may run a little ahead of the browser's (see sw.ts).
+    const pressedAt = Date.now() - (downForClick ? performance.now() - downForClick.ts : 0);
 
     const ctx = (() => {
       if (isKeyboardActivation) {
@@ -2101,11 +2120,23 @@ window.addEventListener(
       trustTier,
     });
 
+    const honestLink = nrs >= blockThreshold && isHonestLinkClick({
+      mode,
+      isTopFrame: topFrame,
+      isTrusted: e.isTrusted,
+      isSameTabAnchor,
+      anchor,
+      target: e.target,
+      at: isKeyboardActivation ? null : { x: e.clientX, y: e.clientY },
+      cdsReasons,
+      nrsFactors,
+    });
+
     if (mode !== "off") {
       const hasClickfix = cfScore > 0;
       const interceptBlank = isBlankAnchor && !isAllowed && !explicitNewTab &&
         !smartAllowsBlank && !smartSuppressesBlankPrompt;
-      const blockSameTab = !isBlankAnchor && nrs >= blockThreshold;
+      const blockSameTab = !isBlankAnchor && nrs >= blockThreshold && !honestLink;
       if (interceptBlank || blockSameTab) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2210,6 +2241,20 @@ window.addEventListener(
       sendIconUpdate("yellow");
     }
 
+    // A click on Heedline's own sign-in prompt, Cancel included, gives a frame nothing
+    // and the page no longer time.
+    const ownPrompt = (e.target as Element).id === "__sentinelsuite_cred_modal_host__";
+    if (e.isTrusted && !topFrame) {
+      frameClickAt = decision === "allow" && !ownPrompt
+        ? performance.now()
+        : -Infinity;
+    }
+    // A held click ends what an earlier click allowed: five seconds is long enough to click
+    // twice. So does answering our own prompt: Cancel is a no, and an approval grants its own.
+    if (e.isTrusted && (ownPrompt || decision !== "allow")) {
+      notifyNavAllow(0, pressedAt);
+      postToMain("ns-allow", {});
+    }
     if (decision === "allow") {
       const silentNavEvent = e.isTrusted
         ? buildSilentNavEvent({
@@ -2254,8 +2299,8 @@ window.addEventListener(
           isDocumentNavigationHref(parsed?.href, destHost, location.href) ||
           declaredFormAction !== null
       })) {
-        notifyNavGesture();
-        notifyNavAllow();
+        notifyNavGesture(pressedAt);
+        notifyNavAllow(ownPrompt ? NAV_ALLOW_TTL_MS : clickMs(), pressedAt);
       }
       if (e.isTrusted || mode === "off") {
         postToMain("ns-allow", {
@@ -2268,7 +2313,7 @@ window.addEventListener(
           ...(declaredFormAction ? { redirectTarget: declaredFormAction } : {}),
           // Lets the MAIN world recognise this as the follow-up for the click it
           // armed in the click's own task, so the gesture keeps one budget (#864).
-          gestureTs: e.timeStamp
+          ...(ownPrompt ? {} : { gestureTs: e.timeStamp })
         });
       }
 
@@ -2315,7 +2360,9 @@ window.addEventListener(
     // Filter out the repeat-offender factor to prevent feedback loop:
     // recording it would bake +10 into totalNRS, inflating avgNRS and
     // making the domain a permanent repeat offender.
-    if (mode !== "off") {
+    // A link let through for its honest look is left out: its score would make the site a
+    // repeat offender, and the same link would be blocked after a few visits.
+    if (mode !== "off" && !honestLink) {
       const site = siteKeyFromLocation();
       const baseReasons = reasonCodes.filter(r => r !== "nrs_domain_repeat_offender");
       const baseNrs = Math.max(0, cachedDomainRepeatOffender ? nrs - 10 : nrs);
@@ -2372,6 +2419,5 @@ window.addEventListener(
         }
       })();
     }
-  },
-  true
+  }
 );

@@ -25,9 +25,9 @@ current development paths are not production-capable:
 
 - RI-01 remains incomplete. The #601 first vertical moves **Proceed once** for a
   suspicious isolated `_blank` navigation to the extension popup, leaving the
-  injected toast warning/Dismiss-only for that path. Other navigation,
-  credential, trust, resume, and security-relevant Undo paths still authorize
-  through page-injected UI. AI-39 retains the real-Chrome activation gate.
+  injected toast warning/Dismiss-only for that path. A risky sign-in is now
+  approved in Heedline's own window (below). Other navigation, paste-warning trust,
+  resume, and security-relevant Undo paths still authorize through page-injected UI. AI-39 retains the real-Chrome activation gate.
 - RI-02 removes the non-functional visual-sim viewport-capture path, its
   public asset, scoring hook, and persisted state. Local artifact proof is
   green; the required human Gate-3 remains before this beta blocker can close.
@@ -63,7 +63,8 @@ This is the main user-facing navigation decision surface.
 
 `extension/src/content/main_guard.ts` runs in the page's main world so it can patch browser-facing primitives that isolated-world code cannot safely override:
 
-- `window.open` and `Window.prototype.open`
+- `window.open`
+- `HTMLElement.prototype.click` and `EventTarget.prototype.dispatchEvent` (only clicks on links outside the document that would open a window)
 - `HTMLFormElement.prototype.submit`
 - `HTMLFormElement.prototype.requestSubmit`
 - `History.prototype.pushState` / `History.prototype.replaceState` (observational only)
@@ -75,11 +76,21 @@ It captures blocked or replayable navigation attempts, clipboard write metadata,
 
 #### Form-submit gate
 
+A click the page itself sends (`button.click()` or a dispatched click) can also
+submit a form. When that submit would open a window, the guard judges it at the
+form's submit event by the `requestSubmit()` rule, after the click handlers ran.
+Same-tab forms submitted this way are left to the worker.
+
 `form.submit()` and `form.requestSubmit()` pass without a prompt in two cases:
 
-- **Off mode, or a subframe submitting to itself.**
+- **Off mode, or a subframe submitting to itself.** "Itself" is judged on the
+  target the browser will use (#688): the submitter's `formtarget`, else the
+  form's `target`, and `<base target>` when that value is missing or empty. A
+  child form aimed at the top page by any of these needs an allowance. An
+  approved prompt replays only while action, target, method and encoding are
+  unchanged.
 - **A redirect allowance.** The isolated world grants it after it allows a
-  trusted click (`ns-allow`, 1.5 s, two submissions per click; a child frame may
+  trusted click (`ns-allow`, 5 s or 1.5 s in Strict, two submissions per click; a child frame may
   only spend it on the action its clicked submit control declares). That grant
   crosses the MessagePort a task late, so in the top frame the MAIN world also
   arms the same allowance for the click's own task (#864). It does so from a `document`
@@ -93,7 +104,7 @@ It captures blocked or replayable navigation attempts, clipboard write metadata,
 
   The in-task arm is unrestricted, like the top-frame grant, and shares the
   grant's per-click budget. It is cleared by the next timer tick (`setTimeout(0)`). A delayed
-  timer can keep it alive longer, but never past the 1.5 s grant lifetime. The
+  timer can keep it alive longer, but never past 1.5 s. The
   grant carries the click's `event.timeStamp` so the MAIN world can recognise
   its own follow-up. `change` and `submit` events arm nothing because page
   script can make them trusted. A keyboard-only selection that auto-submits
@@ -125,7 +136,9 @@ Retargeting, name theft, replacement, re-entry, unsupported state, or failed
 revalidation remains blocked through the existing prompt path. `requestSubmit()`
 does not get this exemption: preserving its native trusted-submit cancellation
 semantics needs a separate design. The broader MAIN-world prototype/early-loader
-boundary remains tracked in #896; self-target callback escapes remain #898.
+boundary remains tracked in #896. A frame's `submit` listener can still point a
+self-target form at the tab after the guard judged it. The guard cannot stop that,
+so the worker undoes the move after it commits (#898, below).
 
 #### `location.assign` / `location.replace` are deliberately NOT patched (#458)
 
@@ -163,9 +176,17 @@ using a plain `location.assign(...)`.
 
 1. **Top frame only** — `details.frameId === 0`. Sub-frame navigations are
    never rolled back.
-2. **Redirect or link transition** — `transitionQualifiers` contains
-   `client_redirect` or `server_redirect`, or `transitionType` is `link`.
-   Anything else returns early (`if (!isRedirect && !isLinkish) return`).
+2. **Redirect or link transition, or a frame's form** — `transitionQualifiers`
+   contains `client_redirect` or `server_redirect`, or `transitionType` is `link`.
+   A `form_submit` counts only when the last form submitted in the tab, within the
+   last minute, was submitted by a sub-frame without a person's Enter or approval,
+   or an allowed click in that same sub-frame less than 5 s (1.5 s in Strict) before the submit
+   (#898; owner decision 2026-12-23). Each frame reports its submits with `ns-submit`, and the worker uses the
+   frame id Chrome supplies. A page that posts its own form, as sign-in and payment
+   pages do, keeps its place until that navigation commits or fails, or for 5 s if
+   none starts, so a frame's submit meanwhile does not count. A frame's own submit is not
+   held like that: a later submit from another frame replaces it. Chrome 159 commits a cross-site GET form as
+   `link` and a POST form as `form_submit`. Anything else returns early.
    Chromium tags a script-driven `location` navigation `client_redirect`.
 3. **Not user address entry** — `transitionType` is neither `typed` nor
    `auto_bookmark`, and the qualifiers do not include `from_address_bar`.
@@ -173,13 +194,15 @@ using a plain `location.assign(...)`.
    within the last `TYPED_ORIGIN_TTL_MS` (5 s) that is also still inside its
    `TYPED_ORIGIN_MAX_MS` (15 s) deadline.
 5. **No allowance covers the commit** — the tab's `ns-allow-nav` window has
-   expired, `onBeforeNavigate` did not record this exact URL as started under an
-   allowance, and no matching `ns-allow-target-nav` target allowance applies.
+   expired, `onBeforeNavigate` did not record this move as started under an
+   allowance (the same URL, or any URL the server redirected it to), no matching `ns-allow-target-nav` target allowance applies, and the
+   navigation allowlist does not hold this pair of hosts in either direction. The
+   journey's starting page counts as the source. "Proceed" on an undone move adds
+   the pair, so a slow shop-to-payment hop and its return are interrupted once.
 6. **A previous top-frame URL is known** — `lastUrlByTab` has a `prevUrl` for
    the tab. Without one there is no rollback destination, so nothing is queued
    (this covers a tab's first commit and state lost before the commit).
-7. **Not a same-registrable-domain hop without recent user-navigation context**
-   — see the subsection below.
+7. **Not a same-registrable-domain hop, nor one from a listed company's address to one of its main sites** — see the subsection below.
 8. **Not inside the rollback-suppress window** — `ROLLBACK_SUPPRESS_MS` (6 s)
    after the previous rollback queued for that tab.
 
@@ -188,24 +211,41 @@ running on the destination page (otherwise the entry stays queued in
 `pendingRollbackByTab` and is retried on the next `onUpdated` / `ns-ready`), and
 `defaultMode` must not be `off`.
 
-The accurate summary is therefore: **a top-frame script redirect is rolled back
-after it commits when it crosses to a different registrable domain, or when it
-stays on the same registrable domain but follows recent user-navigation context
-— and in both cases only if no allowance covers it and none of the suppression
-windows above is open.** A same-registrable-domain redirect with no recent user
-navigation is not rolled back at all.
+An allowed click gives the tab 5 s, and 1.5 s in Strict (owner decision 2026-12-23), so
+slow sites are not interrupted. A page that moves the tab within those 5 s is not undone.
+A click Heedline holds or blocks ends the time an earlier click gave. "Proceed" and the return
+after an undo still give 1.5 s.
 
-The second half of that is the `@rollback` lane's own case: gym Level 10's
-delayed redirect is same-origin (`localhost`), but the user clicked ~2 s
-earlier, so the 1.5 s gesture allowance has expired (no longer allowed at
-commit) while the 10 s user-navigation context is still open (so the same-domain
-exclusion does not apply) and the rollback fires.
+One click pays for one move. When a click opens a tab, the old tab's allowance ends, so a page
+cannot open what the person wanted and send the old tab to an ad. The worker compares the time of
+the click with the time the tab opened, because the two reports arrive in either order. A site that
+honestly sends the old tab to another company is undone once; "Proceed" is remembered.
+A top-page form sent within 5 s of the new tab is judged the same way, after it commits. A tab the
+person opens with a middle click leaves an earlier click's allowance alone. The
+click times live in memory only, so a worker restart between click and move forgets them.
+
+The accurate summary is therefore: **a top-frame script redirect is rolled back
+after it commits when it crosses to a different registrable domain, no allowance
+covers it and none of the suppression windows above is open.** A redirect that
+stays on the same registrable domain, or goes from any address of a listed company to one of
+its main sites (`extension/src/shared/company_sites.ts`), is never rolled back. A move is judged
+from the page its journey started on, not from the last stop on the way; only a listed
+company site reached on the way may also move on within its own site.
+
+The `@rollback` lane's gym Level 10 is the cross-site case: the user clicks, the
+5 s click allowance expires, and at 6 s the page moves the tab from
+`127.0.0.1` to `localhost` (or the reverse), which is rolled back.
 
 ##### The same-registrable-domain exclusion is deliberate
 
-Condition 7 is
-`if (!recentUserNavigationContext && isSameRegistrableNavigation(prevUrl, details.url)) return;`.
-Concretely, on `example.com` with no user interaction:
+Condition 7 is `if (isSameSiteNavigation(prevUrl, details.url)) return;`. It also covers
+moves to a listed main site of the same company (D-2026-12-23-B). The destination must be on
+the list by exact address; the source may be any address at or under a listed one, also where a
+stranger can publish, such as `outlook.live.com` or a router's name under `myfritz.net`. The
+"same content in place" reasoning below does not hold for those: the move is trusted because the
+person lands on the company's own site. A stranger's page can therefore send people there without
+an undo, but not on to another company.
+Concretely, on `example.com`:
 
 ```js
 setTimeout(() => location.assign("https://example.com/phish"), 5000);
@@ -213,8 +253,12 @@ setTimeout(() => location.assign("https://example.com/phish"), 5000);
 
 commits and is **not** rolled back: the destination shares `example.com`'s
 registrable domain (eTLD+1, PSL-derived, so `a.example.com` -> `b.example.com`
-counts as same-domain too) and the tab has had no user-navigation context — a
-gesture or an allowed commit — within `USER_NAV_CONTEXT_TTL_MS` (10 s).
+counts as same-domain too).
+
+Until 2026-12-22 such a hop was still rolled back within 10 s of a click or an
+allowed navigation. That undid ordinary slow pages, such as a checkout that
+answers two seconds after the button, and the reasoning below holds after a
+click just as it does without one.
 
 This is a deliberate false-positive trade, not an oversight. In-site script
 navigation is what ordinary sites do constantly: SPA bootstraps, auth handoffs,
@@ -226,7 +270,20 @@ is the **cross-site** one, where the user's origin, TLS identity, cookie jar,
 password-manager match, and address bar all change. NavSentinel accepts the
 same-site blind spot — which does include subdomain-to-subdomain movement within
 one registrable domain — to keep the cross-site rollback usable enough to leave
-enabled.
+enabled. A cross-origin child frame can also move the tab within the embedding
+site after a click inside it. It does not control that site, so the argument
+above does not cover it; this too is accepted, because the worker cannot tell
+which frame started a move.
+
+##### Several moves in a row
+
+Moves a page makes within 10 s of each other (`MOVE_JOURNEY_MS`) are one journey,
+judged from the page the person was on before the first (`moveStartByTab`). While every
+move so far stayed with that site or company, going on within the current site is left
+alone too: `bbc.com` to `bbc.co.uk` to `news.bbc.co.uk`. The page before the first move
+is also where a rollback returns, so an interstitial that sends the tab
+straight on is not where they end up. A click, an allowed, typed or form
+navigation, or Back/Forward starts afresh.
 
 The opener's `Location` is a different object, reached through NavSentinel's own
 `window.opener` accessor, so `patchOpenerLocation()` can and does proxy its
@@ -241,7 +298,9 @@ proxy is observational; it does not block.
 - overlay/modal presence (fixed/absolute element covering >= 25% viewport)
 - CAPTCHA/instruction text patterns ("verify you are human", "press Win+R", etc.)
 
-Detection triggers when at least 2 of 3 signals fire and the combined score reaches 25. Known legitimate CAPTCHA providers (reCAPTCHA, hCaptcha, Turnstile, Arkose Labs) suppress the scan.
+Detection triggers when at least 2 of 3 signals fire and the combined score reaches 25. A visible frame of a known CAPTCHA provider (reCAPTCHA, hCaptcha, Turnstile, Arkose Labs) only turns off the "verify you are human" signal.
+
+The text read is the overlay's first 2,000 characters and the page's first 5,000. When a command-like copy happens on a longer page without an overlay, up to 1,000,000 characters are searched for fake-verification and Run-box wording, and a match counts only if those words are drawn inside the window. So filler does not hide the instructions, and the same words elsewhere on a long page stay quiet (#1234). Open and closed web components are read; frames are not.
 
 ### Credential guard
 
@@ -254,11 +313,13 @@ It computes risk through `extension/src/shared/domain.ts` and uses `extension/sr
 
 ## Main/isolated bridge
 
-The main/isolated bridge is intentionally split into three phases:
+The bridge opens in three steps:
 
-1. isolated world generates a per-document bridge session nonce and transfers a `MessagePort` to the main world via `window.postMessage`
-2. main world sends a random challenge nonce back through the `MessagePort`; isolated world echoes it — only then is the bridge considered verified
-3. steady-state traffic flows over the verified `MessagePort`
+1. the isolated world's `document_start` loader listens once for `ns-main-port` on `window`
+2. the page guard, one synchronous `document_start` script that runs next, creates a `MessageChannel` and dispatches `ns-main-port` with one port. The event is delivered and finished before any page script exists
+3. `capture_isolated.ts` loads and sends `ns-bridge-open` with a random per-document session over that port. The guard answers `ns-bridge-ready` and sends what it had queued
+
+Until step 3 the guard holds popups and queues its messages. It keeps the first session for the life of the document.
 
 The implemented constraints are:
 
@@ -266,16 +327,17 @@ The implemented constraints are:
 - messages must match the current protocol version
 - messages must match the current per-document session nonce
 - only a narrow allowlist of bridge message types is accepted
-- the challenge-response handshake verifies liveness/possession of the selected port
-- a generation counter in the isolated world prevents stale retry timers from closing successfully-established connections
+- the guard has no window listener for a port, so a page cannot offer one, replace one or replay a session (#186)
+- the build fails unless the manifest lists the isolated loader before the page guard
+- a document without a guard is reported as unguarded; the isolated world never looks for a port in the page
 
-Steady-state traffic is narrower than the old page-visible `window.postMessage`
-fallback, but the setup/session material is page-visible and the challenge is
-echoable. The handshake does **not** authenticate an isolated-world identity
-against hostile same-page code. `document_start` ordering is a mitigation, not
-a security boundary. Issues #175/#186 are unlisted-beta gates; a fresh external
-review of the exact package remains a separate public-launch gate. Do not
-describe the bridge as unspoofable before they are resolved.
+The session is never visible to the page. The bridge rests on two browser
+properties: Chrome runs `document_start` scripts before page script, and the
+guard uses natives captured at that moment. A frame that is still loading has
+no extension script yet, so a page can take unguarded functions from it.
+Recovery after an extension reload (#175) is an unlisted-beta gate, and a fresh
+external review of the exact package is a separate public-launch gate. Do not
+describe the bridge as unspoofable.
 
 ## JavaScript behavior instrumentation (beta capability, off)
 
@@ -367,10 +429,8 @@ It also provides:
 outcomes, and adaptive scores. It does not include domain/category profiles,
 smart-default cooldowns, or session state. The Options → Analytics **Clear
 behavioural data** control resets the event log, prompt outcomes, adaptive
-scores, and domain profiles in one service-worker-owned pass. Navigation-
-category profiles and smart-default cooldowns remain outside that reset
-boundary, so RI-06/#474 remains open rather than claiming a complete reset of
-every behavioural store.
+scores, domain profiles, navigation-category counts, and smart-default
+cooldowns in one service-worker-owned pass. Session state is separate (#176).
 
 `extension/src/shared/allowlist.ts` manages the per-site navigation allowlist, including legacy key migration and normalization.
 
@@ -392,6 +452,10 @@ remains with #215.
 
 `extension/src/popup/popup.ts` is the fast per-tab control surface:
 
+- shows in the header whether protection is on, partly on, off, not running on this
+  page, or unknown (`protection_state.ts`: the stored modes plus a query the page's
+  content-script loader answers)
+- shows the reasons behind the current page's risk in plain words
 - shows the current registrable domain
 - shows whether that domain is trusted
 - allows trusting or untrusting the current domain
@@ -422,6 +486,13 @@ remains with #215.
 - redirect chain correlation with a latest-hop expiry and explicit user-navigation boundaries
 
 All 15 ephemeral Maps/Sets are backed by `chrome.storage.session` via a write-through cache (`extension/src/shared/session_state.ts`). In-memory Maps are the primary sync read path; every write is mirrored to session storage (fire-and-forget). On SW restart, `hydrate()` restores state from session storage before the first event is processed (handlers gate on a hydrate-ready promise). Session storage is cleared when the browser closes.
+
+**Consent gate (#455).** The source manifest lists the page scripts so the bundler can build them; `scripts/page-scripts.mjs` then moves that list out of the built manifest into `page-scripts.json`. `sw/consent_gate.ts` compares the stored answer (`shared/consent.ts`) with the browser on every worker start and every change:
+
+- yes: page scripts may use `storage.local`, and the three scripts are registered with `chrome.scripting` for this and later sessions. File names carry a hash, so an update replaces the old registrations.
+- no answer, or no: the scripts are unregistered, per-tab state is cleared, the badge shows "!", and after half a second `storage.local` is closed to page scripts. That half second lets open pages hear the change and switch their guards off.
+
+Every browser-event listener is wrapped by the gate: events wait for the first read of the answer, then run in order or are dropped. Messages from Heedline's own pages always pass.
 
 It listens to `chrome.webNavigation` events to decide when a committed navigation should be treated as legitimate, rolled back, or offered back to the user.
 
@@ -458,16 +529,23 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
    tab/frame/document delivery. The content client requires the current visible
    source document, clears its raw-URL slot before attempting one direct open,
    and rejects replay, expiry, navigation, malformed messages, or failed opens.
-6. MAIN action-ID, rollback/forward, Always-allow, credential, trust, resume,
+6. MAIN action-ID, rollback/forward, Always-allow, trust, resume,
    and security-relevant Undo paths are outside this first vertical and retain
    their existing behavior pending later RI-01 slices.
 
 ### Risky credential submit
 
-1. `credential_guard.ts` intercepts the form submit before it completes.
+1. `credential_guard.ts` intercepts the form submit before it completes. Its module loads a moment after the page
+   starts, so its `document_start` loader holds a password form sent before then and sends it again once the module
+   listens (`CREDENTIAL_SUBMIT_HOLD` in `scripts/content-loader-contract.mjs`). If the module cannot load, the form goes out.
+   A form the page itself removes in that moment is not sent, nor one whose button is gone and named its own destination or method.
 2. `domain.ts` computes score and reason codes.
 3. `credential_modal.ts` displays a blocking modal with the page domain, destination domain, score, and reasons.
-4. The user can cancel, proceed once, or trust a relevant domain.
+4. That prompt sits in the page, so it can only cancel or open Heedline's own window with **Review** (#601).
+   `sw.ts` opens `src/review/review.html` with the tab and document id. The window connects a port to exactly that
+   document, shows the same details, and only there can the user proceed once or trust a domain. `review_prompt.ts`
+   accepts a port only from that page of Heedline. The window approves after 800 ms focused and in view, never while a
+   Picture-in-Picture window of the tab is open. Closing it decides nothing; leaving the page or cancelling closes it.
 5. `storage.ts` records the event locally.
 
 ### Redirect rollback
@@ -475,7 +553,7 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
 1. `sw.ts` sees a redirect-like top-frame commit without a valid allowance.
 2. It stores rollback metadata for that tab and suppresses repeated loops briefly.
 3. `capture_isolated.ts` receives or polls the rollback state.
-4. The tab is returned to the previous page when possible and the user gets a proceed option for the original destination.
+4. The tab is returned to the previous page when possible and the user gets a proceed option for the original destination. "Proceed" also adds the pair of hosts to the navigation allowlist, which Options shows and can clear.
 
 ## OAuth consent flow monitoring
 
@@ -495,6 +573,12 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
 - Navigations within 10 seconds correlated as a chain, capped at 10 hops
 - Known redirector patterns (URL shorteners, ad networks) detected via `isKnownRedirector()`
 - NRS factors: `nrs_redirect_chain_depth` (+5/hop over threshold 2, cap 25) and `nrs_redirect_via_known_redirector` (+15/hop, cap 30)
+- In Smart mode these two, with or without a weak content policy, do not block a real click on
+  an ordinary same-tab link of the main page (`extension/src/content/honest_link.ts`): they say
+  how the person reached the page, not what the link does. The link must show text or a picture
+  cover at most a tenth of the window and lie on top of nothing else, and the click must show no sign of deception. Any
+  other warning factor brings the block back, and so does Strict. A click let through this way
+  is left out of the site's repeat-offender record.
 
 ## DOM mutation monitoring
 

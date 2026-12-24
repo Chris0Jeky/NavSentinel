@@ -129,6 +129,15 @@ export function isTopSiteReliefEligible(nrsFactors: readonly string[]): boolean 
   return nrsFactors.every((f) => BENIGN_STRUCTURAL_NRS_FACTORS.has(f));
 }
 
+/**
+ * True when, beyond ordinary navigation structure, only the redirects before this page and
+ * its content policy add to a score: how the person got here, not what the link does.
+ */
+export function isArrivalOnlyScore(nrsFactors: readonly string[]): boolean {
+  return nrsFactors.every((f) => BENIGN_STRUCTURAL_NRS_FACTORS.has(f) ||
+    f === "nrs_redirect_chain_depth" || f === "nrs_redirect_via_known_redirector" || f === "nrs_csp_weakness");
+}
+
 export function getTierAdjustedBlockThreshold(
   baseThreshold: number,
   trustTier?: NavigationTrustTier | undefined,

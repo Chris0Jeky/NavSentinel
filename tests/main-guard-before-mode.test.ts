@@ -1,0 +1,154 @@
+// @vitest-environment happy-dom
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { installMainWorldNatives, takeGuardPort } from "./helpers/main-world-natives";
+
+/**
+ * The real guard while the isolated world is still loading, then after the mode
+ * arrives. Tests run in order: the mode is unknown until the test that sends it.
+ * Dispatched click events are in popup-tricks.spec.ts: happy-dom events lack the
+ * prototype getters the guard reads.
+ */
+const SOURCE = "__navsentinel__";
+const SESSION = "before-mode";
+const AD = "https://ads.test/offer";
+const messages: Array<Record<string, unknown>> = [];
+let port: MessagePort;
+const open = vi.fn(() => null);
+const click = vi.fn();
+const requestSubmit = vi.fn();
+let clock = 1_000;
+
+const sync = async () => {
+  const before = messages.filter((message) => message.type === "ns-pong").length;
+  port.postMessage({ source: SOURCE, v: 1, session: SESSION, type: "ns-ping" });
+  await vi.waitFor(() => expect(messages.filter((message) => message.type === "ns-pong").length).toBe(before + 1));
+};
+const send = async (type: string, data: Record<string, unknown> = {}) => {
+  port.postMessage({ source: SOURCE, v: 1, session: SESSION, type, ...data });
+  await sync();
+};
+/** Everything held since the last call. */
+const held = async () => {
+  await sync();
+  const blocked = messages.filter((message) => message.type === "ns-nav-blocked");
+  messages.splice(0, messages.length, ...messages.filter((message) => message.type === "ns-pong"));
+  return blocked;
+};
+function link(target: string, attached: boolean): HTMLAnchorElement {
+  const anchor = document.createElement("a");
+  anchor.href = AD;
+  if (target) anchor.target = target;
+  if (attached) document.body.append(anchor);
+  return anchor;
+}
+
+beforeAll(async () => {
+  vi.spyOn(Date, "now").mockImplementation(() => clock);
+  vi.stubGlobal("__navsentinelMainDateNow", () => clock);
+  await installMainWorldNatives();
+  const bind = (fn: (...args: never[]) => unknown) => Function.prototype.call.bind(fn);
+  vi.stubGlobal("__navsentinelMainGetAttribute", bind(Element.prototype.getAttribute));
+  Object.defineProperty(window, "open", { value: open, writable: true, configurable: true });
+  HTMLElement.prototype.click = click;
+  HTMLFormElement.prototype.requestSubmit = requestSubmit;
+  if (typeof document.execCommand !== "function") {
+    (document as unknown as { execCommand: () => boolean }).execCommand = () => false;
+  }
+  port = await takeGuardPort(() => import("../extension/src/content/main_guard"));
+  port.onmessage = (event: MessageEvent) => messages.push(event.data as Record<string, unknown>);
+  port.start();
+  port.postMessage({ source: SOURCE, type: "ns-bridge-open", v: 1, session: SESSION });
+  await vi.waitFor(() => expect(messages.some((message) => message.type === "ns-bridge-ready")).toBe(true));
+});
+
+afterAll(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  port.close();
+});
+
+describe("before the mode is known", () => {
+  it("holds a plain new-tab link in the document, which nothing else judges yet", async () => {
+    link("_blank", true).click();
+    expect(click).not.toHaveBeenCalled();
+    expect(await held()).toEqual([expect.objectContaining({ kind: "window_open", url: AD })]);
+    link("", true).click();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(await held()).toEqual([]);
+  });
+
+  it("keeps a held popup until the mode arrives, then gives it five seconds", async () => {
+    window.open(`${AD}?1`);
+    window.open(`${AD}?2`);
+    const [first, second] = await held();
+    expect(open).not.toHaveBeenCalled();
+    clock += 60_000;
+    await send("ns-config", { mode: "smart" });
+    clock += 4_000;
+    await send("ns-allow-action", { id: first!.id });
+    expect(open).toHaveBeenCalledTimes(1);
+    clock += 2_000;
+    await send("ns-allow-action", { id: second!.id });
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("scripted clicks on links, with the mode known", () => {
+  it("leaves a plain new-tab link in the document to the isolated world", async () => {
+    click.mockClear();
+    link("_blank", true).click();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(await held()).toEqual([]);
+  });
+
+  it.each([
+    ["named window in the document", () => link("ad1", true).click()],
+    ["link outside the document", () => link("_blank", false).click()],
+    ["content of a web component inside a link", () => {
+      const host = document.createElement("div");
+      const inner = document.createElement("span");
+      host.attachShadow({ mode: "open" }).append(inner);
+      const anchor = link("_blank", false);
+      anchor.append(host);
+      inner.click();
+    }],
+  ])("holds a %s", async (_name, act) => {
+    click.mockClear();
+    act();
+    expect(click).not.toHaveBeenCalled();
+    expect(await held()).toEqual([expect.objectContaining({ kind: "window_open", url: AD })]);
+  });
+});
+
+describe("forms that open a window", () => {
+  function form(target: string): HTMLFormElement {
+    const element = document.createElement("form");
+    element.action = AD;
+    element.target = target;
+    document.body.append(element);
+    return element;
+  }
+
+  it("judges the submitter's target, not a frame the form itself names", async () => {
+    const frame = document.createElement("iframe");
+    frame.name = "player";
+    document.body.append(frame);
+    const element = form("player");
+    const button = document.createElement("button");
+    button.setAttribute("formtarget", "_blank");
+    element.append(button);
+    await send("ns-allow", { allowOpen: false, allowRedirect: true });
+    element.requestSubmit(button);
+    expect(requestSubmit).not.toHaveBeenCalled();
+    expect(await held()).toEqual([expect.objectContaining({ kind: "form_request_submit" })]);
+  });
+
+  it("does not believe a window name the page defined itself", async () => {
+    Object.defineProperty(window, "name", { value: "ad", configurable: true });
+    const element = form("ad");
+    await send("ns-allow", { allowOpen: false, allowRedirect: true });
+    element.requestSubmit();
+    expect(requestSubmit).not.toHaveBeenCalled();
+    expect(await held()).toHaveLength(1);
+  });
+});

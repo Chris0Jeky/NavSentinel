@@ -71,6 +71,21 @@ describe("ui_toast", () => {
     });
   }
 
+  it("says why a press was refused and keeps the notice open for another try", async () => {
+    const allow = vi.fn();
+    showToast({ message: "Blocked popup", actions: [{ label: "Allow once", onClick: allow }] });
+    vi.advanceTimersByTime(3900);
+    const { activateOwnedToastControl: press } = await import("../extension/src/content/ui_toast");
+    // No event: never approvable, whatever the timing.
+    expect(press(getHost(), [getButtons()[0]])).toBe(false);
+    expect(getWrap()!.querySelector(".body")!.textContent).toBe("Not ready yet, press again. Blocked popup");
+    vi.advanceTimersByTime(2500);
+    expect(getWrap(), "the refusal restarts the four seconds").not.toBeNull();
+    expect(allow).not.toHaveBeenCalled();
+    activateOwnedToastControl(getHost(), [getButtons()[0]]);
+    expect(allow).toHaveBeenCalledTimes(1);
+  });
+
   describe("host and shadow DOM setup", () => {
     it("reattaches a removed host when a new warning arrives", () => {
       showToast({ message: "First warning", timeoutMs: 0 });

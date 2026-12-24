@@ -82,11 +82,15 @@ const budgets = [
   },
   {
     label: "main_guard (MAIN world)",
-    glob: "assets/main_guard.ts-*.js",
+    glob: "assets/main_guard.ts-loader-*.js",
+    entryScript: true,
     // Bumped 20 -> 20.5 (#1086): main sat at 20.0KB (100%) and the bounded popup-name text walk adds ~0.1KB.
     // Bumped 20.5 -> 21 (#1060): main sat at 20,883 bytes after #1017/#1023 compaction and the document-start
     // form-target and baseURI invoker captures (page-tamper hardening) add ~0.2KB (~21.1KB). #1062/#1065 re-measure.
-    maxKB: 21,
+    // Re-based 21 -> 29 (#1219): the guard is now one synchronous script, so this line also measures what it
+    // always loaded but never counted: the early-capture prelude and bridge_outbound. Measured 27,759 bytes just
+    // before and 28,709 after the Chrome 159 popup fixes, so those fixes cost about 1KB.
+    maxKB: 29,
   },
   {
     label: "credential_guard (content script)",
@@ -108,7 +112,21 @@ const budgets = [
     // exempt sign-in/docs hosts, the blob: source and the pending-entry hook add ~1.25KB:
     // 26,460 -> 27,714 B on main's 26,624 B ceiling. The service worker is not per-frame,
     // so only this ceiling moves.
-    maxKB: 28,
+    // Lowered 28 -> 21 (#455): the tab-state and badge code (7.5KB) moved to the
+    // consent_gate file below, which has its own ceiling.
+    // Raised 21 -> 21.5: the slow-server rule adds 43 B to a file that had 6 B left. The
+    // owner allows up to 25KB (2026-12-23) before code has to move out.
+    // Raised 21.5 -> 22 (#1326): one click pays for one move.
+    // Raised 22 -> 23: the built-in list of companies' main sites, ~1KB (22.8KB measured).
+    // Raised 23 -> 24 (#1221): asking a tab's frames about a full-screen scam adds 85 B.
+    maxKB: 24,
+  },
+  {
+    label: "consent gate (worker)",
+    glob: "assets/consent_gate-*.js",
+    // 10.0KB measured: 7.5KB of tab-state and badge code that used to count
+    // against the worker entry, and 2.5KB for the gate itself.
+    maxKB: 10.5,
   },
   {
     label: "storage module",
@@ -188,7 +206,9 @@ const budgets = [
     // binds. Most of the total is the storage chunk's bundled public-suffix and
     // top-site data plus on-demand extension pages, which cost no page-load
     // time. This remains the aggregate growth guard.
-    maxKB: 540,
+    // The research profile never ships and carries its reputation fixture and runtime on top, so it gets 4KB
+    // more (#1219): the shipped profile stays inside the 540KB the owner kept on 2026-12-18.
+    maxKB: fs.existsSync(path.join(distDir, "reputation_data.bin")) ? 544 : 540,
     recursive: true,
   },
 ];
@@ -196,9 +216,9 @@ const budgets = [
 /**
  * Find files in `dir` matching a glob-style `pattern`.
  * Excludes Vite loader stubs (filenames containing "-loader-") so only the
- * real hashed bundle is measured. (C-01)
+ * real hashed bundle is measured (C-01), unless the entry is itself one script.
  */
-function findFiles(dir, pattern) {
+function findFiles(dir, pattern, entryScript = false) {
   const regex = new RegExp(
     "^" +
       pattern
@@ -209,7 +229,7 @@ function findFiles(dir, pattern) {
   try {
     return fs
       .readdirSync(dir)
-      .filter((f) => regex.test(f) && !f.includes("-loader-"))
+      .filter((f) => regex.test(f) && (entryScript || !f.includes("-loader-")))
       .map((f) => path.join(dir, f));
   } catch {
     return [];
@@ -274,7 +294,7 @@ for (const budget of budgets) {
   } else {
     const dir = path.dirname(path.join(distDir, budget.glob));
     const pattern = path.basename(budget.glob);
-    const files = findFiles(dir, pattern);
+    const files = findFiles(dir, pattern, budget.entryScript);
 
     if (files.length === 0) {
       // C-03: Missing chunks are a build failure — show in report table.

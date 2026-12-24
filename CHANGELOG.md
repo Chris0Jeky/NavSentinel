@@ -7,12 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Heedline asks before it looks at any page.** After installation nothing runs on a page until you press "Turn on protection" on a screen that lists what Heedline handles. The toolbar badge shows a red "!" until then, and the popup shows the question.
+  - If you already use Heedline, you are asked once, and protection is paused until you accept.
+  - "Turn off and withdraw" on the same screen stops it again and keeps your settings and history.
+  - Chrome's new `scripting` permission is used only to start and stop Heedline's own bundled scripts (#455).
+
+- **Heedline remembers when you choose "Proceed" on a move it undid.** A shop that is slow to open its payment page was interrupted on every order, and again on the way back. Now you are asked once. After "Proceed", moves between those two addresses, such as `shop.example` and `pay.example`, are left alone in both directions. A move to any other address is still undone, another subdomain included. The pair is on the Allowlist in Options, where you can remove it. Pairs already on that list are no longer undone either.
+
 ### Fixed
 
+- **A click that opens a tab no longer also sends the old tab to an ad.** Many sites open what you wanted in a new tab and move the page you came from to an advert. Heedline let that pass, because it was the same click. Now one click pays for one move: the old tab comes back with the usual message, also when the page sends a form. The new tab stays open. Your next click, and moves within the same site, work as before.
+- **Slow sites are interrupted less.** A page may now move on up to 5 seconds after your click, instead of 1.5. If a slow server answers your click by sending you to another address, that is no longer undone, however long it took. Strict keeps the 1.5 seconds, now for a form in a frame too. The cost: a bad page you click also gets those 5 seconds. A click Heedline holds or blocks ends them, and so does Cancel in its sign-in prompt.
+- **A brand's exact name on a hosting service raises the brand warning.** Anyone can publish at `paypal.vercel.app` or `paypal.surge.sh`, yet clicking into the password field there showed nothing. Country addresses such as `paypal.co.uk` stay quiet, and so do the GitHub Pages addresses of 14 companies whose GitHub account is verified, such as `microsoft.github.io`. The warning can also show on a hosting address that a brand really owns, because the address alone cannot tell; trust the site and it stops. Known limit: a brand name with extra words on a hosting service, such as `paypal-login.vercel.app`, still raises only the weaker signal, which shows when you submit.
+- **The message after an undone move no longer goes missing.** Heedline took you back, but about 1 time in 25 in a test it did not say so or offer "Proceed". The page could start the same undo twice, and the second one cancelled the message.
+- **Popups that got through on Chrome 159 are held again.** Each trick was measured on a local page in Chrome 159 and has a Gym case (`gym/popup-tricks.html`).
+  - The page guard is now one script that runs before any page script. It used to load asynchronously, so an inline script could keep the browser's own `window.open` first (#1219).
+  - Popups are held from the first moment. The guard used to stay off until the settings arrived, which took more than ten seconds on a busy PC.
+  - A copy made by a page before the settings arrive is reported too, so an early fake CAPTCHA is no longer missed.
+  - A form that opens a new window needs a click on a visible, named control. Since #864 any click on the page was enough.
+  - A click that a page sends to a submit button follows the same rule as the form when it would open a window.
+  - Clicks that a page sends to a link follow the popup rules when they would open a window: links outside the document, middle and Ctrl clicks, and named windows.
+  - A form cannot pass a new window off as one of the page's own frames, or as the page itself.
+  - A page that rewrites its own document with `document.open()` stays covered, and its ordinary buttons keep working.
+  - A click on Play, Close, Skip and similar in-page controls lets a page open only its own site. Other visible, named buttons still allow one popup.
+  - Known limit: a page can still take an unguarded `window.open` from a frame that is loading, because Chrome runs no extension script there yet. It can also change a same-tab link into a new-tab one inside its own click handler.
+- **Pages can recognise Heedline less easily.** The guard leaves no named globals, its functions still read as native code, and its errors no longer show the extension's id.
 - **Script-submitted sign-in forms work in the top frame.** A page that submits its own declared form synchronously or in a microtask from its handler for a trusted click is no longer blocked. This covers Stack Overflow "Log in with Google" (jQuery `.trigger("submit")`), validation libraries, and `<a href=# onclick=form.submit()>`. The same submit one task later always passed (#864, #895).
   - In a child frame, a same-task submit stays gated: a page handler could rewrite the declared action before NavSentinel reads it.
   - A keyboard-only selection that auto-submits stays gated.
   - Posts into the page's own named iframe are still blocked (#865).
+- **A logo made of two stacked pictures no longer counts as a hidden trap.** Some sites fade between a white and a coloured logo inside one labelled link. Clicking it landed on the invisible one, and Heedline blocked the click.
 - **YouTube's embedded "Watch on YouTube" link opens.** The player cancels the click on its `target="_blank"` link and calls `window.open()` itself, and that open was blocked (#943).
   - A trusted click on a visible, named new-tab link now lets the page open that link's own origin and path once, within one second, in a new window only.
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).
@@ -20,11 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **A form in a frame can no longer take over the whole tab by changing its target late.** A frame could submit a form to itself and point it at the tab in its own `submit` listener, after the page guard had checked it. Heedline now undoes that move when it leaves the site, and offers to continue. Forms you submit yourself, sign-ins you approve and pages that post their own form are left alone, and so is a frame that posts its form within 5 seconds of your click in it, as slow payment forms do. If your form in a frame waits for a slow server and another frame sends one meanwhile, the move is still undone once, and "Proceed" remembers the pair of sites (#898).
+- **A page can no longer reach the link between the page guard and the rest of Heedline.** The guard hands over its private port before any page script exists, and nothing accepts a port from the page afterwards. Before, a page could offer its own port and switch protection off in its tab (#186).
 - **Automatic approval of a blocked form submit is scoped to its URL.** For an allowlisted destination, the service worker now gets an allowance for that URL only, instead of a tab-wide rollback window (#920).
 - **Blocked submits and popups resolve relative URLs the way Chrome does.** A relative form action, `window.open()` URL or link now resolves against the page's base URL. An empty or whitespace-only action still means the page itself. Before, a `<base href>` pointing at another origin could make a prompt name the page's own site while the submit went elsewhere (#900).
   - A blocked popup's URL is fixed when it is blocked, so moving `<base href>` while the prompt waits cannot change where an approval opens.
   - For a blocked submit, a `<base href>` moved between the block and its approval is caught by the destination re-check from #890.
-  - Page `submit`/`formdata` listeners can still change the destination after the check; that gap is #898.
+  - A page's own `submit` listener can still change the destination after the check (#898).
 - **The MAIN-world clock is captured before the guard's async import**, so an early inline page script can no longer replace `Date.now` first (#877, #921). Follow-ups are tracked in #942.
 - **Page script can no longer reach the credential prompt's buttons.** The prompt now sits in a closed shadow root, so a page cannot move focus onto Trust or Proceed once just before the user's next Enter or Space (#894). Keyboard use is unchanged, and the prompt stays in the accessibility tree that screen readers read; no screen reader was run. The notice toasts still use an open root (#601).
 
@@ -38,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Internal identifiers keep the former name, so an existing install keeps its settings and history, and older exports still import. Formal trademark clearance is still pending before any store submission (AI-19).
 - **Mutation alerts no longer store destination URLs.** Form-action and cross-domain iframe URLs are removed from `mutation_alert` details in new records, imports, migrated rows and exports. The reason and severity stay (#902, #910).
+- **The bundled public suffix list is the one of 2026-12-23**, up from 2026-04-08. It decides which addresses belong to the same site. Hosting domains added since then, such as `surge.sh`, `claude.app` and `codepen.app`, now count each customer as a separate site. Domains dropped without a replacement, such as `sinaapp.com` and `deta.dev`, count as one site again. If you trusted one address under such a domain, the whole domain is now trusted; you can remove it in Options.
 
 ### Tests and evidence
 
@@ -58,7 +87,7 @@ Known form-submit limits remain: page-handler submissions made synchronously or 
 - **Opt-in automatic overlay cleanup** (off by default). When enabled, high-severity deceptive foreground overlays in the top document and ordinary child frames are hidden under one Undo group. Accessible dialogs, low z-index layers and small benign controls are left alone, and nothing is hidden while Navigation is Off (#557). Options and the popup show the cleanup status as Disabled, Active, or Paused · Navigation Off (#643).
 - **Options auto-save**, on by default. Validated edits save automatically. Turning auto-save off is saved at once and shows an "Unsaved changes" reminder with Save and Discard (#643).
 - **Settings conflict choice.** When another Options window changed the same setting from the same starting value, you choose "Keep my edits" or "Use external values"; unrelated unsaved edits are kept (#643, #658).
-- **Clear behavioural data (limited scope).** The Options reset clears the event log, prompt outcomes, adaptive per-domain scores and domain behaviour profiles (#535). Navigation-category profiles and smart-default cooldown pairs remain outside its scope and have no current clear control (RI-06/#474 remains open).
+- **Clear behavioural data.** The Options reset clears the event log, prompt outcomes, adaptive per-domain scores and domain behaviour profiles (#535), and also navigation-category counts and smart-default cooldown pairs (#474). Settings, the allowlist and trusted domains are kept.
 - **Block-notice count pill.** After three block notices within 8 seconds on one page, further notices collapse into a single "NavSentinel blocked N navigations" pill instead of one card each (#353).
 - **Plain-English risk explanations** in toasts instead of raw scores, with explanation text for every active reason code (#64, #92, #151, #344).
 - **Toolbar badge risk indicator:** green, yellow or red by page risk, gray when protection is off, with the page's block count (#65).

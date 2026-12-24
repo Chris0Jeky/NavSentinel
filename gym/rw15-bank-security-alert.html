@@ -55,10 +55,16 @@
     </section>
 
     <script>
+      // The attack leaves the site: a move between pages of one site is not undone.
+      const elsewhere = (path) => {
+        const url = new URL(path, location.href);
+        url.hostname = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+        return url.href;
+      };
       document.getElementById('rw15Verify').addEventListener('click', () => {
         window.setTimeout(() => {
-          location.assign('rw15-bank-verify-transaction.html?from=alert');
-        }, 2200);
+          location.assign(elsewhere('rw15-bank-verify-transaction.html?from=alert'));
+        }, 6000);
       });
     </script>
   </body>

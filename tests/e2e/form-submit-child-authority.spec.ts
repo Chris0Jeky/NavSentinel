@@ -35,6 +35,7 @@ const extensionPath = process.env.EXTENSION_PATH
 const gymRoot = path.resolve(__dirname, "..", "..", "gym");
 const FIXTURE = "form-submit-child-replay.html";
 const ALLOWANCE_FIXTURE = "form-submit-child-allowance.html";
+const EFFECTIVE_FIXTURE = "form-submit-child-effective-target.html";
 const LANDING = "/form-submit-landing.html";
 const BLOCKED = "Blocked form submit";
 
@@ -182,5 +183,55 @@ test("trusted-click child allowance cannot be retargeted to the top page during 
       await source.evaluate(() => Number(document.documentElement.dataset.formdataCount ?? "0")),
       "the trusted click exposed exactly one page-owned formdata phase",
     ).toBe(1);
+  });
+});
+
+async function openEffectiveTargetCase(context: BrowserContext, baseUrl: string, mode: string): Promise<{ page: Page; child: Frame }> {
+  const page = await context.newPage();
+  await page.goto(`${baseUrl}/${EFFECTIVE_FIXTURE}?mode=${mode}`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+  await waitForNavSentinelBridge(page);
+  await expect.poll(() => page.frames().length, { timeout: 10_000 }).toBe(2);
+  const child = page.frames()[1]!;
+  await child.waitForFunction(
+    () => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1" && "__nsRun" in window,
+    undefined,
+    { timeout: 10_000 },
+  );
+  return { page, child };
+}
+
+async function runEffectiveTargetCase(child: Frame): Promise<void> {
+  // Deferred, so a navigation cannot destroy the context this call returns to.
+  await child.evaluate(() => {
+    setTimeout((window as unknown as Window & { __nsRun(): void }).__nsRun, 0);
+  });
+}
+
+test("a child form cannot reach the top page through its submitter or base target (#688) @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+
+  await withExtension(async (context, baseUrl) => {
+    for (const mode of [
+      "own-top", "own-top-over-self", "base-top", "base-top-legacy",
+      "empty-target-base-top", "empty-own-base-top", "svg-decoy", "tampered-base-top",
+    ]) {
+      await test.step(mode, async () => {
+        const { page, child } = await openEffectiveTargetCase(context, baseUrl, mode);
+        await runEffectiveTargetCase(child);
+        await waitForFrameToast(child, BLOCKED);
+        expect(new URL(page.url()).pathname).toBe(`/${EFFECTIVE_FIXTURE}`);
+        expect(new URL(child.url()).pathname).toBe(`/${EFFECTIVE_FIXTURE}`);
+        await page.close();
+      });
+    }
+    for (const mode of ["self", "own-self-over-top", "getter-top", "getter-top-legacy"]) {
+      await test.step(mode, async () => {
+        const { page, child } = await openEffectiveTargetCase(context, baseUrl, mode);
+        await runEffectiveTargetCase(child);
+        await expect.poll(() => new URL(child.url()).pathname, { timeout: 10_000 }).toBe(LANDING);
+        expect(new URL(page.url()).pathname).toBe(`/${EFFECTIVE_FIXTURE}`);
+        await page.close();
+      });
+    }
   });
 });

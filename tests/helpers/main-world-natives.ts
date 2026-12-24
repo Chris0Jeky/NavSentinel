@@ -28,3 +28,26 @@ export async function installMainWorldNatives(): Promise<void> {
   channel.port2.close();
   if (!globalThis.__navsentinelMainNatives) throw new Error("Test early native capture failed");
 }
+
+/**
+ * Run `load` (the guard import) and return the isolated world's end of the
+ * channel the guard created. happy-dom drops MessageEvent ports, so the port is
+ * taken from the channel itself instead of from the handover event.
+ */
+export async function takeGuardPort(load: () => Promise<unknown>): Promise<MessagePort> {
+  const Native = globalThis.MessageChannel;
+  const channels: MessageChannel[] = [];
+  globalThis.MessageChannel = class extends Native {
+    constructor() {
+      super();
+      channels.push(this);
+    }
+  };
+  try {
+    await load();
+  } finally {
+    globalThis.MessageChannel = Native;
+  }
+  if (channels.length !== 1) throw new Error(`Expected the guard to open one channel, saw ${channels.length}`);
+  return channels[0]!.port2;
+}

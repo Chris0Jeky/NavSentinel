@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeNRS,
   getTierAdjustedBlockThreshold,
+  isArrivalOnlyScore,
   isTopSiteReliefEligible,
   NRS_BLOCK_THRESHOLD,
   NRS_STRICT_BLOCK_THRESHOLD,
@@ -488,6 +489,18 @@ describe("computeNRS", () => {
         expect(isTopSiteReliefEligible(["nrs_clickfix_active"])).toBe(false);
       });
     });
+  });
+
+  describe("isArrivalOnlyScore", () => {
+    const arrival = ["nrs_cross_site", "nrs_fast_attempt", "nrs_user_activation_active",
+      "nrs_redirect_chain_depth", "nrs_redirect_via_known_redirector", "nrs_csp_weakness"];
+    it("is true when only the way to the page adds to the score", () => {
+      expect(isArrivalOnlyScore(arrival)).toBe(true);
+    });
+    it.each(["nrs_known_bad_domain", "nrs_double_click_hijack", "nrs_clickfix_active", "nrs_pushstate_abuse",
+      "nrs_js_behavior_suspicious", "nrs_domain_repeat_offender", "nrs_multiple_attempts", "nrs_oauth_redirect_mismatch",
+      "nrs_oauth_opener_manipulation", "nrs_nav_anomaly"])(
+      "is false once %s adds to it", (factor) => expect(isArrivalOnlyScore([...arrival, factor])).toBe(false));
   });
 
   describe("redirectChainDepth", () => {

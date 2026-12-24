@@ -1,3 +1,4 @@
+import { expect, test } from "@playwright/test";
 import fs from "fs";
 import * as http from "node:http";
 import path from "path";
@@ -7,6 +8,7 @@ import {
   assertContentAddressedLoader,
   assertUiGuardRevision,
 } from "../../scripts/content-loader-contract.mjs";
+import { pageScriptFile } from "../../scripts/page-scripts.mjs";
 
 type GymServerHandle = { baseUrl: string; close: () => Promise<void> };
 const SAFE_GYM_PORT_START = 46000;
@@ -19,13 +21,7 @@ export function readBuiltUiGuardRevision(): string {
   const dist = process.env.EXTENSION_PATH
     ? path.resolve(process.env.EXTENSION_PATH)
     : path.resolve(process.cwd(), "extension", "dist");
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(dist, "manifest.json"), "utf8"),
-  ) as { content_scripts?: Array<{ world?: string; js?: string[] }> };
-  const captureScript = manifest.content_scripts
-    ?.find((entry) => entry.world === "ISOLATED" && /capture_isolated/.test(entry.js?.[0] ?? ""))
-    ?.js?.[0];
-  if (!captureScript) throw new Error("Built isolated-world capture content-script loader is missing");
+  const captureScript = pageScriptFile(dist, "capture_isolated");
   const loader = fs.readFileSync(path.join(dist, captureScript), "utf8");
   assertContentAddressedLoader(captureScript, loader);
   builtUiGuardRevision = assertUiGuardRevision(loader);
@@ -372,7 +368,7 @@ export async function frameViewportOffset(frame: Frame): Promise<{ x: number; y:
   return { x, y };
 }
 
-export async function clickToastButton(target: Page | Frame, label: string): Promise<void> {
+export async function clickToastButton(target: Page | Frame, label: string, repeat = true): Promise<void> {
   // Trusted activation only (#783): extension-owned controls ignore
   // page-synthesized clicks, so resolve the button's viewport coordinates
   // and drive a real (trusted) mouse click at that point — the same pattern
@@ -382,6 +378,17 @@ export async function clickToastButton(target: Page | Frame, label: string): Pro
   const point = await toastButtonPoint(target, label);
   const offset = await frameViewportOffset(frame);
   await frame.page().mouse.click(point.x + offset.x, point.y + offset.y);
+  if (label === "Dismiss") return; // Never gated.
+  // On a stalled machine the gate refuses a press by design and the card asks for
+  // another. Do what it asks once, and name a second refusal. A press that worked may
+  // have navigated the page away, so a failed read means it was not refused. A brief
+  // Undo card can still run out before the second press on a very slow machine.
+  const refused = await evaluateInToast(frame, (roots) =>
+    roots.some((root) => root.querySelector(".body")?.textContent?.startsWith("Not ready yet, press again"))).catch(() => false);
+  if (!refused) return;
+  if (!repeat) throw new Error(`Toast button "${label}" refused two presses as not ready`);
+  console.log(`[toast] "${label}" press refused as not ready; pressing again`);
+  await clickToastButton(target, label, false);
 }
 
 /** Focus a toast button and activate it with a real key press. */
@@ -484,12 +491,43 @@ export async function waitForCredentialModal(
   }
 }
 
+/** Heedline's own review window, opened by Review in a sign-in prompt (#601). */
+export async function waitForReviewWindow(page: Page): Promise<Page> {
+  const find = () => page.context().pages().find((p) => p.url().includes("/src/review/review.html"));
+  await expect.poll(() => !!find(), { timeout: 10_000, message: "the review window opens" }).toBe(true).catch(async (error: unknown) => {
+    const note = await evaluateInCredentialModal(page, function (this: ShadowRoot) { return this.querySelector(".wait")?.textContent ?? "none"; });
+    throw new Error(`${String(error)}
+The prompt's note: ${note}`);
+  });
+  const review = find()!;
+  await expect(review.locator("#title")).toHaveText("Credential submit blocked", { timeout: 10_000 });
+  return review;
+}
+
+/** How many review windows are open: 1 means a press of Review was accepted. */
+export function reviewWindows(context: BrowserContext): number {
+  return context.pages().filter((p) => p.url().includes("/src/review/review.html")).length;
+}
+
+/** Approves in the review window that is already open. */
+export async function decideInReviewWindow(page: Page, label: string): Promise<void> {
+  const review = await waitForReviewWindow(page);
+  if (label !== "Cancel") await review.waitForTimeout(DBLCLICK_WINDOW_MS + 300);
+  // The window closes itself on the answer, which can end the click call early.
+  await review.getByRole("button", { name: label, exact: true }).click({ noWaitAfter: true })
+    .catch((error: unknown) => { if (!review.isClosed()) throw error; });
+}
+
+/** Answers the prompt: Cancel in the page, anything else through the review window. */
 export async function clickModalButton(page: Page, label: string): Promise<void> {
-  // waitForCredentialModal already proved the host. A locator wait would also wait
-  // on the held submit's pending navigation, so only allow the arming window here.
-  // Arming starts once the prompt is painted still: its open animation and the
-  // IntersectionObserver v2 report delay add about 300 ms to the 800 ms window (#1142).
-  if (label !== "Cancel") await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
+  if (label === "Cancel" || label === "Review") return pressModalButton(page, label);
+  await pressModalButton(page, "Review");
+  await decideInReviewWindow(page, label);
+}
+
+async function pressModalButton(page: Page, label: string): Promise<void> {
+  // waitForCredentialModal already proved the host; let its 200 ms open animation end.
+  await page.waitForTimeout(300);
   // Trusted activation only (#783): see clickToastButton.
   const point = await evaluateInCredentialModal(
     page,
@@ -647,4 +685,9 @@ export async function getGymBaseUrl(
 
   const gym = await startGymServer(gymRoot);
   return { baseUrl: gym.baseUrl, gym };
+}
+
+/** Chrome without windows has no real window focus or stacking; CI runs these with a display. */
+export function skipWithoutWindows(): void {
+  test.skip(process.env.NAVSENTINEL_HEADLESS === "1", "needs a real window: set NAVSENTINEL_HEADED=1");
 }

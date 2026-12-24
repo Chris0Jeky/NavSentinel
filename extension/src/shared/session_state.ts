@@ -15,6 +15,7 @@
  * lifetime for ephemeral tab state.
  */
 
+import { withoutSecrets } from "./url_secrets";
 import type { OAuthFlowState } from "../content/oauth_monitor";
 import type { RedirectChain } from "./redirect_chain";
 import type { EventLogEntry } from "./storage";
@@ -117,7 +118,7 @@ const isValidPendingRollback = (v: unknown): boolean =>
   isString(v.url) &&
   isStringArray(v.qualifiers) &&
   // prevUrl is optional; a corrupt truthy non-string flows into the content-script
-  // rollback message and isSameRegistrableNavigation's URL parse — keep it string-or-absent.
+  // rollback message and isSameSiteNavigation's URL parse — keep it string-or-absent.
   (v.prevUrl === undefined || isString(v.prevUrl));
 const isValidPendingForward = (v: unknown): boolean =>
   isRecord(v) &&
@@ -179,9 +180,10 @@ const KEYS = {
   gestureUntil: `${PREFIX}gestureUntil`,
   allowStarted: `${PREFIX}allowStarted`,
   allowTarget: `${PREFIX}allowTarget`,
-  userNavContextUntil: `${PREFIX}userNavContextUntil`,
   suppressUntil: `${PREFIX}suppressUntil`,
   typedOrigin: `${PREFIX}typedOrigin`,
+  moveStart: `${PREFIX}moveStart`,
+  lastSubmit: `${PREFIX}lastSubmit`,
   readyTabs: `${PREFIX}readyTabs`,
   pendingRollback: `${PREFIX}pendingRollback`,
   pendingForward: `${PREFIX}pendingForward`,
@@ -204,7 +206,9 @@ function mapToObj<V>(map: Map<number, V>): Record<string, V> {
   for (const [k, v] of map) {
     obj[String(k)] = v;
   }
-  return obj;
+  // Sign-in codes and tokens stay in memory and are never written (#455).
+  return JSON.parse(JSON.stringify(obj, (_key, value: unknown) =>
+    typeof value === "string" ? withoutSecrets(value) : value)) as Record<string, V>;
 }
 
 function objToMap<V>(obj: unknown): Map<number, V> {
@@ -253,9 +257,18 @@ export class SessionStateManager {
   readonly gestureUntilByTab = new Map<number, number>();
   readonly allowStartedByTab = new Map<number, string>();
   readonly allowTargetByTab = new Map<number, AllowTargetEntry>();
-  readonly userNavContextUntilByTab = new Map<number, number>();
   readonly suppressUntilByTab = new Map<number, number>();
   readonly typedOriginByTab = new Map<number, TypedOriginEntry>();
+  /**
+   * The page the person was on before the page's own scripts started moving the tab.
+   * `at` is where the tab is now, while every move so far stayed with that site or company.
+   */
+  readonly moveStartByTab = new Map<number, { url: string; ts: number; at?: string }>();
+  /**
+   * Who submitted a form last (#898): 0 for the page itself, a frame's id for that frame's
+   * scripts, and minus that id for the person acting in that frame.
+   */
+  readonly lastSubmitByTab = new Map<number, { by: number; ts: number }>();
   readonly readyTabs = new Set<number>();
   readonly pendingRollbackByTab = new Map<number, PendingRollbackEntry>();
   readonly pendingForwardByTab = new Map<number, PendingForwardEntry>();
@@ -268,6 +281,18 @@ export class SessionStateManager {
 
   // Redirect chain data (separate because RedirectChainTracker has its own class)
   readonly redirectChainData = new Map<number, RedirectChain>();
+
+  /** Text read back at start-up: its addresses have lost their sign-in secrets. */
+  private readonly restoredText = new Set<string>();
+
+  /**
+   * Whether a remembered address is this one. Only an address whose text was read back
+   * after a restart may differ, and only in its secrets; any other must match exactly.
+   */
+  isRemembered(remembered: string | undefined, url: string): boolean {
+    return remembered === url || (remembered !== undefined &&
+      this.restoredText.has(remembered) && remembered === withoutSecrets(url));
+  }
 
   private _hydrated = false;
   private _canPersist = false;
@@ -325,13 +350,19 @@ export class SessionStateManager {
       return;
     }
 
+    JSON.stringify(data, (_key, value: unknown) => {
+      if (typeof value === "string") this.restoredText.add(value);
+      return value;
+    });
     this._restoreMap(this.allowUntilByTab, data[KEYS.allowUntil], isFiniteNumber);
     this._restoreMap(this.gestureUntilByTab, data[KEYS.gestureUntil], isFiniteNumber);
     this._restoreMap(this.allowStartedByTab, data[KEYS.allowStarted], isString);
     this._restoreMap(this.allowTargetByTab, data[KEYS.allowTarget], isValidAllowTarget);
-    this._restoreMap(this.userNavContextUntilByTab, data[KEYS.userNavContextUntil], isFiniteNumber);
     this._restoreMap(this.suppressUntilByTab, data[KEYS.suppressUntil], isFiniteNumber);
     this._restoreMap(this.typedOriginByTab, data[KEYS.typedOrigin], isValidTypedOrigin);
+    // Same shape as a forward offer without its optional returnUrl; a bad `at` matches no site.
+    this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], isValidPendingForward);
+    this._restoreMap(this.lastSubmitByTab, data[KEYS.lastSubmit], (v) => isRecord(v) && isFiniteNumber(v.ts));
     this._restoreSet(this.readyTabs, data[KEYS.readyTabs]);
     this._restoreMap(this.pendingRollbackByTab, data[KEYS.pendingRollback], isValidPendingRollback);
     this._restoreMap(this.pendingForwardByTab, data[KEYS.pendingForward], isValidPendingForward);
@@ -352,32 +383,32 @@ export class SessionStateManager {
 
   /** Persist a single Map to session storage. Suppressed until a successful hydrate (#228.2). */
   persistMap<V>(map: Map<number, V>, key: keyof typeof KEYS): void {
-    if (!this._canPersist) return;
-    const storageKey = KEYS[key];
-    void chrome.storage.session.set({ [storageKey]: mapToObj(map) }).catch((err) => {
-      console.warn("[NavSentinel] session persist failed:", err);
-    });
+    this.write(() => ({ [KEYS[key]]: mapToObj(map) }));
   }
 
   /** Persist the readyTabs Set to session storage. Suppressed until a successful hydrate (#228.2). */
   persistReadyTabs(): void {
-    if (!this._canPersist) return;
-    void chrome.storage.session.set({ [KEYS.readyTabs]: setToArray(this.readyTabs) }).catch((err) => {
+    this.write(() => ({ [KEYS.readyTabs]: setToArray(this.readyTabs) }));
+  }
+
+  private write(data: () => Record<string, unknown>): void {
+    if (!this._canPersist || this.silenced) return;
+    void chrome.storage.session.set(data()).catch((err) => {
       console.warn("[NavSentinel] session persist failed:", err);
     });
   }
 
   /** Persist all state in a single batch write. Suppressed until a successful hydrate (#228.2). */
   persistAll(): void {
-    if (!this._canPersist) return;
-    const data: Record<string, unknown> = {
+    this.write(() => ({
       [KEYS.allowUntil]: mapToObj(this.allowUntilByTab),
       [KEYS.gestureUntil]: mapToObj(this.gestureUntilByTab),
       [KEYS.allowStarted]: mapToObj(this.allowStartedByTab),
       [KEYS.allowTarget]: mapToObj(this.allowTargetByTab),
-      [KEYS.userNavContextUntil]: mapToObj(this.userNavContextUntilByTab),
       [KEYS.suppressUntil]: mapToObj(this.suppressUntilByTab),
       [KEYS.typedOrigin]: mapToObj(this.typedOriginByTab),
+      [KEYS.moveStart]: mapToObj(this.moveStartByTab),
+      [KEYS.lastSubmit]: mapToObj(this.lastSubmitByTab),
       [KEYS.readyTabs]: setToArray(this.readyTabs),
       [KEYS.pendingRollback]: mapToObj(this.pendingRollbackByTab),
       [KEYS.pendingForward]: mapToObj(this.pendingForwardByTab),
@@ -388,10 +419,7 @@ export class SessionStateManager {
       [KEYS.tabnabPending]: mapToObj(this.tabnabPendingByTab),
       [KEYS.oauthFlow]: mapToObj(this.oauthFlowByTab),
       [KEYS.redirectChains]: mapToObj(this.redirectChainData),
-    };
-    void chrome.storage.session.set(data).catch((err) => {
-      console.warn("[NavSentinel] session persistAll failed:", err);
-    });
+    }));
   }
 
   // -----------------------------------------------------------------------
@@ -399,23 +427,7 @@ export class SessionStateManager {
   // -----------------------------------------------------------------------
 
   deleteTab(tabId: number): void {
-    this.allowUntilByTab.delete(tabId);
-    this.gestureUntilByTab.delete(tabId);
-    this.allowStartedByTab.delete(tabId);
-    this.allowTargetByTab.delete(tabId);
-    this.userNavContextUntilByTab.delete(tabId);
-    this.suppressUntilByTab.delete(tabId);
-    this.typedOriginByTab.delete(tabId);
-    this.readyTabs.delete(tabId);
-    this.pendingRollbackByTab.delete(tabId);
-    this.pendingForwardByTab.delete(tabId);
-    this.rollbackReturnByTab.delete(tabId);
-    this.lastUrlByTab.delete(tabId);
-    this.lastCommittedByTab.delete(tabId);
-    this.childWindowByTab.delete(tabId);
-    this.tabnabPendingByTab.delete(tabId);
-    this.oauthFlowByTab.delete(tabId);
-    this.redirectChainData.delete(tabId);
+    for (const store of this.stores()) store.delete(tabId);
     // Batch persist after bulk delete
     this.persistAll();
   }
@@ -480,6 +492,33 @@ export class SessionStateManager {
         `[NavSentinel] session restore: skipped ${skipped} malformed redirect-chain entr${skipped === 1 ? "y" : "ies"}`,
       );
     }
+  }
+
+  /**
+   * Consent withdrawn (#455): drop every tab's state, and all of session storage,
+   * which also holds the pending decisions. Work still in flight writes none of this state back.
+   */
+  async forgetAll(): Promise<void> {
+    this.silenced = true;
+    this.clearMaps();
+    await chrome.storage.session.clear();
+  }
+
+  /** Consent given again: start empty, without what late work left in memory. */
+  resume(): void {
+    if (this.silenced) this.clearMaps();
+    this.silenced = false;
+  }
+
+  private silenced = false;
+
+  private clearMaps(): void {
+    for (const store of this.stores()) store.clear();
+  }
+
+  /** Every store. All are keyed by tab id but restoredText, which no tab id can match. */
+  private stores(): (Map<number, unknown> | Set<number>)[] {
+    return Object.values(this).filter((value) => value instanceof Map || value instanceof Set);
   }
 
   private _restoreSet(set: Set<number>, raw: unknown): void {

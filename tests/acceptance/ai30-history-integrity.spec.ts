@@ -144,7 +144,7 @@ test("AI-30: cross-site Back/Forward keeps every history entry; a later page red
       const before = Date.now();
       await trustedClick(level10, "#delayed");
       await expect.poll(() => l10Observer.commitsSince(before).some((commit) => /level4-visual-mimicry\.html/.test(commit.url)), {
-        timeout: 8000, message: "the delayed redirect must commit Level 4 first",
+        timeout: 15_000, message: "the delayed redirect must commit Level 4 first",
       }).toBe(true);
       const level4At = l10Observer.commitsSince(before).find((commit) => /level4-visual-mimicry\.html/.test(commit.url))!.at;
       await expect.poll(() => l10Observer.commitsSince(level4At).some((commit) => /level10-redirects-and-forms\.html/.test(commit.url)), {

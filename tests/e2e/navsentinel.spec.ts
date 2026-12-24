@@ -70,6 +70,8 @@ test("Level 1 blocks new tabs @smoke", async () => {
       });
 
       await waitForNavSentinelBridge(page);
+      // Chrome 159 drops a click made before a new page's first paint; see toast-input-fence.spec.ts.
+      await page.waitForFunction(() => performance.getEntriesByType("paint").length > 0);
 
       const serviceWorker = await getServiceWorker(context);
       await serviceWorker.evaluate(async (eventLogKey) => {
@@ -378,8 +380,7 @@ test("Level 10 delayed form submit prompts @regression", async () => {
         return {
           ownWritable: own?.writable === true,
           ownConfigurable: own?.configurable === true,
-          protoWritable: proto?.writable === true,
-          protoConfigurable: proto?.configurable === true,
+          addedProtoSlot: proto !== undefined,
         };
       });
       expect(
@@ -388,13 +389,11 @@ test("Level 10 delayed form submit prompts @regression", async () => {
       ).toEqual({
         ownWritable: true,
         ownConfigurable: true,
-        protoWritable: true,
-        protoConfigurable: true,
+        addedProtoSlot: false,
       });
 
       await page.click("#submitDelayed");
-      await page.waitForTimeout(2600);
-      await waitForToastText(page, "Blocked form submit", 4000);
+      await waitForToastText(page, "Blocked form submit", 12_000);
     } finally {
       await context.close();
     }
@@ -612,10 +611,66 @@ test("RW-03 delayed redirect landing prompts before final navigation @regression
       const rw03Toast = await waitForToastMatch(
         page,
         /Blocked redirect|rolled back a.*redirect/i,
-        7000
+        15_000
       );
       await clickToastButton(page, /Blocked redirect/i.test(rw03Toast) ? "Allow once" : "Proceed");
       await page.waitForURL(/rw03-final-report\.html\?from=briefing/, { timeout: 5000 });
+    } finally {
+      await context.close();
+    }
+  } finally {
+    if (gym) await gym.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test("a page asked twice to undo a move leaves once and still offers to continue @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+
+  const { baseUrl, gym } = await getGymBaseUrl(gymRoot);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-e2e-"));
+
+  try {
+    const context = await chromium.launchPersistentContext(userDataDir, {
+      headless: false,
+      timeout: 60_000,
+      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
+    });
+
+    try {
+      // The worker's push and the page's own poll both deliver an undo, and may land together.
+      // Repeat the push as soon as the page starts leaving, so they always do.
+      const worker = await getServiceWorker(context);
+      await worker.evaluate(() => {
+        const state = globalThis as unknown as { undoStarts: number };
+        state.undoStarts = 0;
+        chrome.runtime.onMessage.addListener((message, sender) => {
+          if (message?.type !== "ns-begin-rollback") return;
+          state.undoStarts++;
+          if (state.undoStarts > 1) return;
+          void chrome.tabs.sendMessage(sender.tab!.id!, {
+            type: "ns-rollback", url: sender.url, prevUrl: message.returnUrl, qualifiers: []
+          }).catch(() => {});
+        });
+      });
+
+      const page = await context.newPage();
+      // Hold the way back, so the second delivery always finds the page still there.
+      let visits = 0;
+      await page.route(/rw03-delayed-redirect-landing\.html/, async (route) => {
+        if (++visits > 1) await new Promise((resolve) => setTimeout(resolve, 1000));
+        await route.continue().catch(() => {});
+      });
+      await page.goto(`${baseUrl}/rw03-delayed-redirect-landing.html`, {
+        waitUntil: "domcontentloaded",
+        timeout: 20_000
+      });
+      await waitForNavSentinelBridge(page);
+
+      await page.click("#rw03Watch");
+      await waitForToastMatch(page, /rolled back a.*redirect/i, 15_000);
+      expect(await worker.evaluate(() => (globalThis as unknown as { undoStarts: number }).undoStarts)).toBe(1);
+      expect(visits).toBe(2);
     } finally {
       await context.close();
     }
@@ -1711,13 +1766,53 @@ test("Level 10 delayed redirect rolls back to the prior page @rollback", async (
 
       await waitForNavSentinelBridge(page);
       await page.click("#delayed");
-      await page.waitForURL(/level4-visual-mimicry\.html/, { timeout: 7000 });
+      await page.waitForURL(/level4-visual-mimicry\.html/, { timeout: 15_000 });
       await page.waitForURL(/level10-redirects-and-forms\.html/, {
         timeout: 20000,
         waitUntil: "commit"
       });
       await page.waitForTimeout(1000);
       await expect(page).toHaveURL(/level10-redirects-and-forms\.html/);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    if (gym) await gym.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test("a site's own late move after a click is left alone @rollback", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+
+  const { baseUrl, gym } = await getGymBaseUrl(gymRoot);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-e2e-"));
+
+  try {
+    const context = await chromium.launchPersistentContext(userDataDir, {
+      headless: false,
+      timeout: 60_000,
+      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
+    });
+
+    try {
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/level10-redirects-and-forms.html`, {
+        waitUntil: "domcontentloaded",
+        timeout: 20_000
+      });
+      await waitForNavSentinelBridge(page);
+      await page.evaluate(() => {
+        document.querySelector("h2, h1")!.addEventListener("click", () => {
+          setTimeout(() => location.assign("level4-visual-mimicry.html"), 6000);
+        });
+      });
+      await page.locator("h2, h1").first().click();
+      await page.waitForURL(/level4-visual-mimicry\.html/, { timeout: 15_000 });
+      await waitForNavSentinelBridge(page);
+      // The Level 10 attack above is undone well inside this time.
+      await page.waitForTimeout(3000);
+      await expect(page).toHaveURL(/level4-visual-mimicry\.html/);
     } finally {
       await context.close();
     }
@@ -1759,7 +1854,7 @@ test("History 01 preserves cross-site Back and Forward entries @rollback", async
       await page.waitForURL((url) => url.searchParams.get("step") === "b");
       await waitForNavSentinelBridge(page);
 
-      // Let the visible-link gesture and user-navigation context expire. The traversal
+      // Outlast the click's allowance and the typed-origin window. The traversal
       // itself must remain authoritative without inheriting either allowance.
       await page.waitForTimeout(11_000);
 
@@ -2519,7 +2614,7 @@ test("RW-15 bank security alert delayed redirect triggers rollback @rollback", a
       await waitForNavSentinelBridge(page);
 
       await page.click("#rw15Verify");
-      await page.waitForURL(/rw15-bank-verify-transaction\.html/, { timeout: 8000 });
+      await page.waitForURL(/rw15-bank-verify-transaction\.html/, { timeout: 15_000 });
       await page.waitForURL(/rw15-bank-security-alert\.html/, {
         timeout: 20000,
         waitUntil: "commit"

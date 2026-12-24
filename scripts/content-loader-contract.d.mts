@@ -15,7 +15,8 @@ export function finalizeUiGuardLoader(loaderTemplate: string): {
 };
 export function assertUiGuardRevision(content: string | Uint8Array): string;
 export const EARLY_MAIN_CLOCK: string;
-export function installEarlyMainClockText(generated: string): string;
+export const MAIN_GUARD_ONCE: string;
+export function composeMainGuardScript(bundle: string): string;
 export function assertEarlyMainClock(loader: string): void;
 export const EARLY_MAIN_BASE_URI: string;
 export const EARLY_MAIN_FORM_TARGET: string;
@@ -28,3 +29,6 @@ export const UI_FENCE_STATE: string;
 export const UI_FOCUS_FENCE: string;
 export function uiGuardLoaderTemplate(chunkPath: string): string;
 export function assertUiFocusFence(loader: string | Uint8Array): void;
+export const CREDENTIAL_SUBMIT_HOLD: string;
+export function credentialLoaderTemplate(chunkPath: string): string;
+export function assertCredentialSubmitHold(loader: string): void;

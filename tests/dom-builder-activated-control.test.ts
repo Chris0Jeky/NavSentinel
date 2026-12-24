@@ -107,6 +107,41 @@ describe("#863 — clicks on a named control's own child score as clicks on the 
     expect(cds).toBe(0);
   });
 
+  describe("a link with two stacked logos, the clicked one faded out", () => {
+    const logos = (shown: Record<string, string> = {}, loaded = true) => {
+      const link = el("a", { href: "https://other.example/", "aria-label": "Example home" });
+      const colour = el("img", { src: "colour.svg", ...shown }, link);
+      const white = el("img", { src: "white.svg", style: "opacity:0" }, link);
+      for (const img of [colour, white]) {
+        Object.defineProperty(img, "naturalWidth", { value: loaded ? 120 : 0 });
+      }
+      return { colour, white, link };
+    };
+
+    it("is scored as the link when the other logo is visible", () => {
+      const { colour, white, link } = logos();
+      const ctx = click([white, colour, link, document.body]);
+      expect(ctx.top.tag).toBe("A");
+      expect(computeCDS(ctx)).toEqual({ cds: 0, reasonCodes: [] });
+    });
+
+    it.each<[string, Parameters<typeof logos>]>([
+      ["is faded out too", [{ style: "opacity:0" }]],
+      ["is hidden", [{ style: "visibility:hidden" }]],
+      ["did not load", [{}, false]],
+    ])("keeps the concealed click's score when the other logo %s", (_name, args) => {
+      const { colour, white, link } = logos(...args);
+      expect(computeCDS(click([white, colour, link, document.body])).reasonCodes).toContain("invisible_but_clickable");
+    });
+
+    it("keeps the score of an invisible picture laid over the link from outside", () => {
+      const { colour, link } = logos();
+      const trap = el("img", { src: "trap.svg", style: "opacity:0" });
+      Object.defineProperty(trap, "naturalWidth", { value: 120 });
+      expect(computeCDS(click([trap, colour, link, document.body])).reasonCodes).toContain("invisible_but_clickable");
+    });
+  });
+
   it("siblings inside the same control painted between the leaf and the control still qualify", () => {
     const link = el("a", { href: "https://other.example/" });
     const label = el("span", {}, link);

@@ -18,15 +18,23 @@
  *   --headed       Run browser in headed mode (visible)
  *   --timeout MS   Per-site timeout in ms (default: 30000)
  *   --resume       Resume from last incomplete run (skips already-tested sites)
+ *
+ * Login-form survey (#801): the prompt-based FP rate never exercises credential
+ * scoring, because the crawl does not focus or submit forms. Each visited page's
+ * password forms are therefore also recorded, with where they would submit, in
+ * <out>.login-forms.csv, and the report counts sites whose login forms post to
+ * an IP literal. The survey reads the DOM only; it never types or submits.
  */
 
 import { chromium } from "playwright";
+import "./accept-consent.mjs"; // answer the consent question in the measured browser (#455)
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import https from "node:https";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
+import { classifyLoginFormActions, collectLoginFormActionsInPage } from "./login-form-actions.mjs";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -309,6 +317,15 @@ const CSV_HEADER = csvRow(
   "error"
 );
 
+const LOGIN_FORMS_CSV_HEADER = csvRow(
+  "rank",
+  "domain",
+  "page_url",
+  "action_url",
+  "action_host",
+  "ip_literal"
+);
+
 // ── Browser interaction ────────────────────────────────────────────
 
 /**
@@ -384,7 +401,7 @@ async function visitSite(context, domain, timeoutMs) {
     if (pageRef.page) {
       try { await pageRef.page.close(); } catch { /* already closed */ }
     }
-    return { url, events: [], error: err.message };
+    return { url, events: [], loginForms: [], error: err.message };
   } finally {
     clearTimeout(timerId);
   }
@@ -396,6 +413,27 @@ async function visitSite(context, domain, timeoutMs) {
  */
 async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
   let page;
+  // Password forms seen on the homepage and visited subpages (#801 survey).
+  const loginForms = [];
+  const surveyLoginForms = async () => {
+    // Every frame, because the credential guard runs in all frames and some
+    // sites embed their login form in an iframe. Each frame fails on its own.
+    const seen = new Set(loginForms.map((f) => `${f.pageUrl} ${f.actionUrl}`));
+    let frames = [];
+    try { frames = page.frames(); } catch { /* page already closed */ }
+    for (const frame of frames) {
+      let found;
+      try {
+        found = await frame.evaluate(collectLoginFormActionsInPage);
+      } catch {
+        continue; // A detached, navigating or blocked frame contributes nothing
+      }
+      for (const form of classifyLoginFormActions(found)) {
+        const key = `${form.pageUrl} ${form.actionUrl}`;
+        if (!seen.has(key)) { seen.add(key); loginForms.push(form); }
+      }
+    }
+  };
 
   try {
     // Clear event log before visiting
@@ -428,6 +466,7 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
         return {
           url,
           events: [],
+          loginForms: [],
           error: `Navigation failed: ${navErr.message}`,
         };
       }
@@ -436,17 +475,12 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
     // Wait a moment for the extension to initialize on the page
     await page.waitForTimeout(2000);
 
-    // Capture events from the initial page.goto() redirect chain.
-    // page.goto() uses CDP Page.navigate which may not produce Chrome's
-    // "typed" transitionType consistently.  When the site performs
-    // cross-domain redirects (e.g. live.com → outlook.live.com →
-    // microsoft.com), the rollback guard can fire because it sees an
-    // un-gestured cross-domain navigation.  A real user typing the URL
-    // always gets the "typed" transition and is never affected.
-    // We record these as "initial_load" rather than counting them toward
-    // the FP rate, and clear the log before measuring interactions.
+    // Events from the page load. Chrome commits page.goto() as "typed", like the
+    // address bar, but a later move by the page itself is not: typing outlook.com
+    // was undone for real people too (2026-12-23), so these count as false alarms.
     const initialLoadEvents = await extractEventLog(context);
     await clearEventLog(context);
+    await surveyLoginForms();
 
     // Perform basic interactions: scroll
     try {
@@ -475,6 +509,7 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
         await page.click(linkSelector, { timeout: 5000 });
         await page.waitForLoadState("domcontentloaded", { timeout: timeoutMs });
         await page.waitForTimeout(1500);
+        await surveyLoginForms();
 
         // Scroll on subpage too
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 3));
@@ -487,8 +522,7 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
     // Extract events from user-like interactions (clicks, scrolling)
     const interactionEvents = await extractEventLog(context);
 
-    // Combine both sets: initial_load events are tagged separately
-    // so the caller can report them without counting toward FP rate.
+    // The phase only labels the row, so a page-load alarm is easy to find.
     const events = [
       ...initialLoadEvents.map((e) => ({ ...e, _phase: "initial_load" })),
       ...interactionEvents.map((e) => ({ ...e, _phase: "interaction" })),
@@ -497,12 +531,14 @@ async function visitSiteInner(context, domain, url, timeoutMs, pageRef) {
     return {
       url: page.url(),
       events,
+      loginForms,
       error: null,
     };
   } catch (err) {
     return {
       url,
       events: [],
+      loginForms,
       error: err.message,
     };
   } finally {
@@ -671,6 +707,17 @@ async function main() {
     csvStream.write("\uFEFF" + CSV_HEADER + "\n");
   }
 
+  // Login-form survey sidecar (#801), next to the main report.
+  const loginFormsPath = opts.out.replace(/\.csv$/i, "") + ".login-forms.csv";
+  const loginFormsAppend = appendMode && fs.existsSync(loginFormsPath);
+  const loginFormsStream = fs.createWriteStream(loginFormsPath, {
+    flags: loginFormsAppend ? "a" : "w",
+    encoding: "utf-8",
+  });
+  if (!loginFormsAppend) {
+    loginFormsStream.write("\uFEFF" + LOGIN_FORMS_CSV_HEADER + "\n");
+  }
+
   // Launch browser with extension
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "navsentinel-fp-"));
 
@@ -694,6 +741,7 @@ async function main() {
   } catch (err) {
     console.error(`Failed to launch browser: ${err.message}`);
     csvStream.end();
+    loginFormsStream.end();
     fs.rmSync(userDataDir, { recursive: true, force: true });
     process.exit(1);
   }
@@ -707,6 +755,7 @@ async function main() {
     await context.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
     csvStream.end();
+    loginFormsStream.end();
     process.exit(1);
   }
 
@@ -717,6 +766,10 @@ async function main() {
   let fpSiteCount = 0;       // unique sites with at least one interaction-phase FP
   let fpEventCount = 0;      // total interaction-phase FP events (for detail reporting)
   let initialLoadFpCount = 0;
+  let loginFormSites = 0;    // sites with at least one password form seen
+  let loginFormCount = 0;    // distinct (page, action) password forms seen
+  let ipActionSites = 0;     // sites with a password form posting to an IP literal
+  let ipActionForms = 0;
   let interrupted = false;
   const startTime = Date.now();
 
@@ -749,6 +802,22 @@ async function main() {
       process.stdout.write(`${progress} Testing ${domain}... `);
       const result = await visitSite(context, domain, opts.timeout);
 
+      const forms = result.loginForms ?? [];
+      if (forms.length > 0) {
+        loginFormSites++;
+        loginFormCount += forms.length;
+        const ipForms = forms.filter((f) => f.ipLiteral);
+        if (ipForms.length > 0) {
+          ipActionSites++;
+          ipActionForms += ipForms.length;
+        }
+        for (const f of forms) {
+          loginFormsStream.write(
+            csvRow(rank, domain, f.pageUrl, f.actionUrl, f.actionHost, f.ipLiteral ? "yes" : "no") + "\n"
+          );
+        }
+      }
+
       if (result.error) {
         // Site had an error (timeout, unreachable, etc.)
         csvStream.write(
@@ -764,14 +833,6 @@ async function main() {
         console.log("OK (no events)");
       } else {
         // NavSentinel fired events — check if any are false positives.
-        // Events tagged _phase:"initial_load" came from the page.goto()
-        // redirect chain.  page.goto() uses CDP Page.navigate which may
-        // not consistently produce Chrome's "typed" transitionType, so
-        // cross-domain redirects during initial load can trigger rollback
-        // even though a real user (who types the URL or clicks a link)
-        // would never see this.  We report them as "initial_load_fp" but
-        // do NOT count them toward the FP rate.
-        //
         // FP rate is computed per-site (not per-event): a site counts as
         // one FP regardless of how many events it fires.
         let siteHasFP = false;
@@ -779,7 +840,7 @@ async function main() {
           const isFP = FP_EVENT_KINDS.has(event.kind);
           const isInitialLoad = event._phase === "initial_load";
 
-          if (isFP && !isInitialLoad) {
+          if (isFP) {
             fpEventCount++;
             siteHasFP = true;
           }
@@ -799,23 +860,16 @@ async function main() {
               event.site ?? "",
               event.score ?? "",
               event.reasons ? event.reasons.join("; ") : "",
-              isFP && !isInitialLoad ? "yes" : "no",
+              isFP ? "yes" : "no",
               ""
             ) + "\n"
           );
         }
         if (siteHasFP) fpSiteCount++;
 
-        const fpEvents = result.events.filter(
-          (e) => FP_EVENT_KINDS.has(e.kind) && e._phase !== "initial_load"
-        );
-        const initialFpEvents = result.events.filter(
-          (e) => FP_EVENT_KINDS.has(e.kind) && e._phase === "initial_load"
-        );
+        const fpEvents = result.events.filter((e) => FP_EVENT_KINDS.has(e.kind));
         if (fpEvents.length > 0) {
           console.log(`FALSE POSITIVE: ${fpEvents.map((e) => e.kind).join(", ")}`);
-        } else if (initialFpEvents.length > 0) {
-          console.log(`OK (${initialFpEvents.length} initial-load artifact${initialFpEvents.length > 1 ? "s" : ""} excluded)`);
         } else {
           console.log(`OK (${result.events.length} expected events)`);
         }
@@ -836,13 +890,14 @@ async function main() {
     if (tested > 0 && tested % 50 === 0) {
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(0);
       const rate = (tested / ((Date.now() - startTime) / 1000)).toFixed(1);
-      const initNote = initialLoadFpCount > 0 ? `, ${initialLoadFpCount} initial-load artifacts` : "";
+      const initNote = initialLoadFpCount > 0 ? `, ${initialLoadFpCount} during page load` : "";
       console.log(`\n--- Progress: ${tested} tested, ${errored} errors, ${fpSiteCount} FP sites (${fpEventCount} events)${initNote}, ${elapsed}s elapsed, ${rate} sites/s ---\n`);
     }
   }
 
   // Cleanup
   csvStream.end();
+  loginFormsStream.end();
   try {
     await context.close();
   } catch {
@@ -851,13 +906,13 @@ async function main() {
   fs.rmSync(userDataDir, { recursive: true, force: true });
 
   // Final report — FP rate is per-site (unique domains with at least one
-  // interaction-phase FP event), not per-event.
+  // FP event), not per-event.
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
   const testedSuccessfully = tested - errored;
   const fpRate = testedSuccessfully > 0 ? ((fpSiteCount / testedSuccessfully) * 100).toFixed(3) : "N/A";
 
   const initLoadNote = initialLoadFpCount > 0
-    ? `\n  Initial-load artifacts: ${initialLoadFpCount} (not counted — see methodology)`
+    ? `\n  During page load:  ${initialLoadFpCount} events`
     : "";
   const eventDetail = fpEventCount !== fpSiteCount ? ` (${fpEventCount} events)` : "";
 
@@ -872,9 +927,20 @@ async function main() {
   Time elapsed:      ${elapsed}s
   Target:            < 0.1%
 ────────────────────────────────────────────
+  Login forms seen:  ${loginFormCount} on ${loginFormSites} sites
+  Posting to an IP:  ${ipActionForms} forms on ${ipActionSites} sites (#801 IP_ACTION_HOST exposure)
+────────────────────────────────────────────
   Report: ${opts.out}
+  Login forms: ${loginFormsPath}
 ════════════════════════════════════════════
 `);
+
+  if (ipActionSites > 0) {
+    console.log("Login forms posting to an IP literal (would score IP_ACTION_HOST unless the page is also an IP):");
+    const lines = fs.readFileSync(loginFormsPath, "utf-8").split("\n").filter((line) => line.endsWith(",yes"));
+    for (const line of lines.slice(0, 20)) console.log(`  ${line}`);
+    if (lines.length > 20) console.log(`  ... and ${lines.length - 20} more`);
+  }
 
   if (fpSiteCount > 0) {
     console.log("False positive details:");
@@ -885,18 +951,6 @@ async function main() {
     }
     if (fpLines.length > 20) {
       console.log(`  ... and ${fpLines.length - 20} more`);
-    }
-  }
-
-  if (initialLoadFpCount > 0) {
-    console.log(`\nInitial-load artifacts (${initialLoadFpCount}) — NOT counted as false positives:`);
-    console.log("  These events occurred during the page.goto() redirect chain, which uses");
-    console.log("  CDP Page.navigate instead of a real address-bar typed navigation.");
-    console.log("  Real users typing URLs are protected by the typed-origin exemption.");
-    const csvContent = fs.readFileSync(opts.out, "utf-8");
-    const initLines = csvContent.split("\n").filter((line) => line.includes("initial_load_fp"));
-    for (const line of initLines.slice(0, 10)) {
-      console.log(`  ${line}`);
     }
   }
 

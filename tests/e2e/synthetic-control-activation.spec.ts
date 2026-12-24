@@ -18,6 +18,7 @@ import {
   attemptSyntheticModalClick,
   attemptSyntheticToastClick,
   clickModalButton,
+  reviewWindows,
   clickToastButton,
   CREDENTIAL_MODAL_HOST_ID,
   evaluateInToast,
@@ -91,10 +92,11 @@ test("a synthesized modal approval does not resume the submit; a trusted one doe
     await page.click("#submitBtn");
     await waitForCredentialModal(page);
 
-    // Synthetic click on Proceed once with no user gesture. The prompt must
+    // Synthetic click on Review with no user gesture. The prompt must
     // not resolve.
-    await attemptSyntheticModalClick(page, "Proceed once");
+    await attemptSyntheticModalClick(page, "Review");
     await page.waitForTimeout(500);
+    expect(reviewWindows(page.context()), "a synthetic press must not open the review window").toBe(0);
     expect(await modalVisible(page), "synthetic approval must not dismiss the prompt").toBe(true);
     await expect(page).toHaveURL(/level11-credential-guard\.html/);
 
@@ -113,10 +115,10 @@ test("page script cannot reach the credential prompt; real Tab still moves betwe
   try {
     await page.click("#submitBtn");
     const prompt = await waitForCredentialModal(page);
-    expect(prompt.buttons.slice(0, 2)).toEqual(["Cancel", "Proceed once"]);
+    expect(prompt.buttons).toEqual(["Cancel", "Review"]);
     await expect.poll(focused).toBe("Cancel");
 
-    // With an open root, page script could focus Proceed once just before the
+    // With an open root, page script could focus Review just before the
     // user's next real Enter. The closed root gives it nothing to focus.
     const reach = await page.evaluate((id) => {
       const host = document.getElementById(id);
@@ -137,19 +139,19 @@ test("page script cannot reach the credential prompt; real Tab still moves betwe
       .filter((node) => !node.ignored)
       .map((node) => `${String(node.role?.value)}:${String(node.name?.value)}`);
     expect(exposed).toEqual(
-      expect.arrayContaining(["dialog:Credential submit blocked", "button:Cancel", "button:Proceed once"]),
+      expect.arrayContaining(["dialog:Credential submit blocked", "button:Cancel", "button:Review"]),
     );
 
     // window.find() can select the prompt's text, but it must not move focus.
-    const found = await page.evaluate(() => (window as unknown as { find: (text: string) => boolean }).find("Proceed once"));
+    const found = await page.evaluate(() => (window as unknown as { find: (text: string) => boolean }).find("Review"));
     expect(found).toBe(true);
     expect(await focused()).toBe("Cancel");
 
     // Real Tab moves to the next action and stays there.
     await page.keyboard.press("Tab");
-    await expect.poll(focused).toBe("Proceed once");
+    await expect.poll(focused).toBe("Review");
     await page.waitForTimeout(200);
-    expect(await focused()).toBe("Proceed once");
+    expect(await focused()).toBe("Review");
 
     await page.keyboard.press("Shift+Tab");
     await expect.poll(focused).toBe("Cancel");

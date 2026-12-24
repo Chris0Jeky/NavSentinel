@@ -84,7 +84,8 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         onboarding: resolve(import.meta.dirname, "extension/src/onboarding/onboarding.html"),
-        evidence: resolve(import.meta.dirname, "extension/src/evidence/evidence.html")
+        evidence: resolve(import.meta.dirname, "extension/src/evidence/evidence.html"),
+        review: resolve(import.meta.dirname, "extension/src/review/review.html")
       },
       output: {
         // CRXJS 3 names manifest entries from their full relative paths. Keep
@@ -109,6 +110,14 @@ export default defineConfig({
               // This remains a static import and is covered by total-dist limits.
               name: "smart_defaults",
               test: /[\\/]src[\\/]shared[\\/]smart_defaults\.ts$/,
+              entriesAware: false,
+              priority: 10
+            },
+            {
+              // The behavioural reset imports this and nav_anomaly, so both have the
+              // same consumers and would fuse, losing the budgeted chunk (#474).
+              name: "domain_profile",
+              test: /[\\/]src[\\/]shared[\\/]domain_profile\.ts$/,
               entriesAware: false,
               priority: 10
             },
@@ -139,6 +148,22 @@ export default defineConfig({
               test: /[\\/]src[\\/]content[\\/]ui_action_visibility\.ts$/,
               entriesAware: false,
               priority: 20
+            },
+            {
+              // The stored answer alone, for page scripts and extension pages: without its
+              // own chunk it drags the worker's gate into every frame (#455).
+              name: "consent",
+              test: /[\\/]src[\\/]shared[\\/]consent\.ts$/,
+              entriesAware: false,
+              priority: 20
+            },
+            {
+              // The worker's consent gate (#455). The bundler puts the tab state and badge
+              // code it uses here too; check-perf-budget caps this file on its own.
+              name: "consent_gate",
+              test: /[\\/]src[\\/]sw[\\/]consent_gate\.ts$/,
+              entriesAware: false,
+              priority: 10
             },
             {
               name: "pending-decision-runtime",

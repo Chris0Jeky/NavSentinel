@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * capture_isolated's ClickFix wiring for the lazy clipboard neutralizer (#1169),
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  * receipt that is itself command-like may reach it.
  */
 
+const LURE = "<div>Verify you are human: press Win+R, then Ctrl+V and press Enter</div>";
 const NS_SOURCE = "__navsentinel__";
 // The existing ClickFix warning: the dialog wording, or the overlay-free wording from #1182.
 const WARNING = /^Heedline (detected a fake verification dialog|saw this page copy a command)/;
@@ -51,8 +52,8 @@ vi.mock("../extension/src/content/chain_info_cache", async (original) => {
 
 interface BridgeMessage { source?: string; type?: string; v?: number; session?: string; [key: string]: unknown }
 
-const inits: Array<{ data: BridgeMessage; port: MessagePort }> = [];
-let realPostMessage!: typeof window.postMessage;
+const channel = new MessageChannel();
+let session = "";
 let warn: ReturnType<typeof vi.spyOn>;
 
 async function waitFor(condition: () => boolean, label: string, timeoutMs = 2000): Promise<void> {
@@ -63,14 +64,9 @@ async function waitFor(condition: () => boolean, label: string, timeoutMs = 2000
   }
 }
 
-function latest() {
-  return inits[inits.length - 1]!;
-}
-
 function sendWrite(looksLikeCommand: boolean): void {
-  const { data, port } = latest();
-  port.postMessage({
-    source: NS_SOURCE, type: "ns-clipboard-write", v: 1, session: data.session,
+  channel.port1.postMessage({
+    source: NS_SOURCE, type: "ns-clipboard-write", v: 1, session,
     ts: Date.now(), contentLength: 40, looksLikeCommand,
   });
 }
@@ -88,23 +84,21 @@ beforeAll(async () => {
     },
   });
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  realPostMessage = window.postMessage.bind(window);
-  window.postMessage = ((data: BridgeMessage, origin: string, transfer?: MessagePort[]) => {
-    if (data?.type === "ns-port-init" && transfer?.[0]) inits.push({ data, port: transfer[0] });
-    return realPostMessage(data, origin);
-  }) as typeof window.postMessage;
+  channel.port1.onmessage = (event: MessageEvent<BridgeMessage>) => { session = event.data.session ?? ""; };
+  globalThis.nsMainPort = channel.port2;
   // Lure text with no layout: happy-dom gives the text-pattern detection only.
-  document.body.innerHTML = "<div>Verify you are human: press Win+R, then Ctrl+V and press Enter</div>";
+  document.body.innerHTML = LURE;
   await import("../extension/src/content/capture_isolated");
-  const { data, port } = latest();
-  port.postMessage({ source: NS_SOURCE, type: "ns-bridge-ready", v: 1, session: data.session });
+  await waitFor(() => session !== "", "ns-bridge-open");
+  channel.port1.postMessage({ source: NS_SOURCE, type: "ns-bridge-ready", v: 1, session });
   await waitFor(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1", "bridge ready");
   // Let initSettings apply the mocked Smart mode.
   await new Promise((resolve) => setTimeout(resolve, 50));
 });
 
 afterAll(() => {
-  window.postMessage = realPostMessage;
+  globalThis.nsMainPort = undefined;
+  channel.port1.close();
   vi.unstubAllGlobals();
   warn.mockRestore();
 });
@@ -128,5 +122,70 @@ describe("ClickFix clipboard neutralizer wiring (#1169)", () => {
     sendWrite(false);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(onClickFixReceipt).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Instructions shown after the copy (#1218, #1234): when the later looks happen and what they may do.
+describe("later looks after a copied command", () => {
+  const timers: { run: () => void; ms: number }[] = [];
+  const delays = [1500, 1500, 1500, 10_500];
+
+  /** Run the next look, which must be the only one waiting, and return its delay. */
+  async function look(): Promise<number> {
+    await waitFor(() => timers.length > 0, "the next look");
+    expect(timers).toHaveLength(1);
+    const { run, ms } = timers.shift()!;
+    run();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return ms;
+  }
+
+  beforeEach(() => {
+    timers.length = 0;
+    onClickFixReceipt.mockClear();
+    document.body.innerHTML = "<p>Nothing to see</p>";
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const real = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number, ...rest: unknown[]) => {
+      // No delay at all would be a fifth look, past the end of the list.
+      if (ms !== undefined && !delays.includes(ms)) return real(run, ms, ...rest);
+      timers.push({ run, ms: ms ?? -1 });
+      return 0;
+    }) as typeof setTimeout);
+  });
+  afterEach(() => { vi.mocked(globalThis.setTimeout).mockRestore(); vi.mocked(document.hasFocus).mockRestore(); });
+
+  it("looks four times, and only the first three may overwrite the clipboard", async () => {
+    sendWrite(true);
+    for (const delay of delays) expect(await look()).toBe(delay);
+    expect(timers).toHaveLength(0);
+    // The copy itself, then the looks at 1.5, 3 and 4.5 s; the one at 15 s only warns.
+    expect(onClickFixReceipt).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not overwrite once the window lost focus, and stops when the instructions appear", async () => {
+    sendWrite(true);
+    await look();
+    expect(onClickFixReceipt).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event("blur"));
+    await look();
+    expect(onClickFixReceipt).toHaveBeenCalledTimes(2);
+    document.body.innerHTML = LURE;
+    await look();
+    expect(timers).toHaveLength(0);
+  });
+
+  it("starts over at a newer command, leaving the older looks without effect", async () => {
+    sendWrite(true);
+    await waitFor(() => timers.length === 1, "the first look");
+    const older = timers.shift()!;
+    sendWrite(true);
+    await waitFor(() => timers.length === 1, "the newer command's look");
+    onClickFixReceipt.mockClear();
+    older.run();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(timers).toHaveLength(1);
+    expect(onClickFixReceipt).not.toHaveBeenCalled();
+    for (const delay of delays) expect(await look()).toBe(delay);
   });
 });

@@ -22,7 +22,8 @@ vi.mock("../extension/src/shared/storage", () => ({
   addTrustedDomain: vi.fn(),
   appendEvent: vi.fn(),
   appendPromptOutcome: vi.fn(),
-  onSuiteSettingsChange: vi.fn(),
+  consentWithdrawn: vi.fn(() => false),
+  onGuardSettingsChange: vi.fn(),
 }));
 
 vi.mock("../extension/src/shared/domain", () => ({
@@ -36,8 +37,8 @@ vi.mock("../extension/src/content/ui_toast", () => ({
   showToast: vi.fn(),
 }));
 
-vi.mock("../extension/src/content/credential_modal", () => ({
-  showCredentialModal: vi.fn(),
+vi.mock("../extension/src/content/review_prompt", () => ({
+  askInReviewWindow: vi.fn(),
 }));
 
 vi.mock("../extension/src/content/credential_guard_model", async (importOriginal) => ({
@@ -62,7 +63,7 @@ import {
   addTrustedDomain,
   appendEvent,
   appendPromptOutcome,
-  onSuiteSettingsChange,
+  onGuardSettingsChange,
   type SuiteSettings,
 } from "../extension/src/shared/storage";
 import {
@@ -72,7 +73,7 @@ import {
   recalcSeverity,
 } from "../extension/src/shared/domain";
 import { showToast } from "../extension/src/content/ui_toast";
-import { showCredentialModal } from "../extension/src/content/credential_modal";
+import { askInReviewWindow } from "../extension/src/content/review_prompt";
 import {
   deriveCredentialPasteState,
   getCredentialReasonLines,
@@ -92,7 +93,7 @@ const mockGetRegDomain = vi.mocked(getRegistrableDomain);
 const mockNormalizeHost = vi.mocked(normalizeHost);
 const mockRecalcSeverity = vi.mocked(recalcSeverity);
 const mockShowToast = vi.mocked(showToast);
-const mockShowModal = vi.mocked(showCredentialModal);
+const mockShowModal = vi.mocked(askInReviewWindow);
 const mockShouldPrompt = vi.mocked(shouldPromptCredentialSubmit);
 const mockGetReasonLines = vi.mocked(getCredentialReasonLines);
 const mockIsCrossSite = vi.mocked(isCrossSiteCredentialAction);
@@ -231,7 +232,7 @@ nav.restore();
 // The guard registers a settings-change subscription at module load to keep its
 // synchronous credential-mode cache fresh (#227.5). Capture that callback now
 // (before resetAllMocks clears mock.calls) so tests can drive the cached mode.
-const credSettingsCb = vi.mocked(onSuiteSettingsChange).mock.calls[0]?.[0] as
+const credSettingsCb = vi.mocked(onGuardSettingsChange).mock.calls[0]?.[0] as
   | ((s: SuiteSettings) => void)
   | undefined;
 
@@ -464,7 +465,6 @@ describe("credential_guard", () => {
       expect(mockShowModal).toHaveBeenCalledWith(
         expect.objectContaining({
           title: "Credential submit blocked",
-          outsideAction: "cancel",
         }),
       );
     });
@@ -485,7 +485,7 @@ describe("credential_guard", () => {
       expect(requestSubmitSpy).not.toHaveBeenCalled();
     });
 
-    it("logs cred_submit_prompt event before showing modal", async () => {
+    it("logs cred_submit_prompt when it asks", async () => {
       const form = createPasswordForm();
       await dispatchSubmit(form);
 
@@ -495,6 +495,12 @@ describe("credential_guard", () => {
           site: "example.com",
         }),
       );
+    });
+
+    it("shows the prompt while the event log is still being written", async () => {
+      mockAppendEvent.mockReturnValue(new Promise(() => {}));
+      await dispatchSubmit(createPasswordForm());
+      expect(mockShowModal).toHaveBeenCalledTimes(1);
     });
 
     it("handles cancel choice — does not resume submit", async () => {
@@ -1891,7 +1897,10 @@ describe("credential_guard", () => {
       expect(mockShowModal).toHaveBeenCalledTimes(2);
     });
 
-    it("clears the bypass token on the formaction safety-toast early-return path (#264)", async () => {
+    it.each([
+      ["formaction", "https://pay.example/checkout"],
+      ["formmethod", "post"], // without it a GET form would put the password in the address
+    ])("clears the bypass token on the %s safety-toast early-return path (#264)", async (name, value) => {
       // The one finally-covered exit not pinned elsewhere: requestSubmit throws AND the
       // submitter has a formaction AND allowUnsafeFallback is false -> catch shows the
       // safety toast and returns early (no form.submit fallback). The `finally` must still
@@ -1901,7 +1910,7 @@ describe("credential_guard", () => {
       const form = createPasswordForm();
       const btn = document.createElement("button");
       btn.type = "submit";
-      btn.setAttribute("formaction", "https://pay.example/checkout");
+      btn.setAttribute(name, value);
       form.appendChild(btn);
       stubRequestSubmit(form, vi.fn(() => { throw new Error("NotFoundError"); }));
       const submitSpy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});

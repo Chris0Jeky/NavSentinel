@@ -1,4 +1,4 @@
-# NavSentinel — Screenshot Plan for Chrome Web Store
+# Heedline — Screenshot Plan for Chrome Web Store
 
 CWS requires 1-5 screenshots at 1280x800 or 640x400.
 
@@ -6,7 +6,7 @@ CWS requires 1-5 screenshots at 1280x800 or 640x400.
 
 ### 1. Popup — Smart Mode Active (hero shot)
 - URL: any site (e.g., github.com)
-- Popup open showing: NavSentinel title, current site domain, "Trusted" pill, Smart mode selected, recent events
+- Popup open showing: Heedline title, current site domain, "Trusted" pill, Smart mode selected, recent events
 - Shows the extension is active and monitoring
 
 ### 2. Toast — Navigation Blocked
@@ -44,7 +44,7 @@ npx playwright screenshot --full-page extension/dist/src/popup/popup.html popup.
 ```
 
 ## Promotional Tile (440x280)
-- NavSentinel logo + tagline: "Local-first defense against interaction-level attacks"
+- Heedline logo + tagline: "Local-first defense against interaction-level attacks"
 - Dark theme matching extension aesthetic
 
 ## Notes

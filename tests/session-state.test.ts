@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionStateManager } from "../extension/src/shared/session_state";
 
+vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
+
 // ---------------------------------------------------------------------------
 // Minimal chrome.storage.session mock
 // ---------------------------------------------------------------------------
@@ -179,11 +181,12 @@ describe("SessionStateManager", () => {
         "82": "9999999999999999",
         "83": 500,
       },
-      // userNavContextUntil: a NaN/string value would fake a recent-user-nav context and
-      // suppress rollback triggering; previously had NO test of any kind. (#365 review F-2)
-      "ns_sw:userNavContextUntil": {
-        "84": NaN,
-        "85": 1000,
+      // moveStart: where a rollback returns; it must survive a worker restart.
+      "ns_sw:moveStart": {
+        "86": { url: "https://start.test/", ts: 5 },
+        "87": { url: 3, ts: 5 },
+        "88": { url: "https://start.test/", ts: "5" },
+        "89": null,
       },
       // simple string map: a numeric value would break domain parsing on prevUrl.
       "ns_sw:lastUrl": {
@@ -235,10 +238,9 @@ describe("SessionStateManager", () => {
     expect(mgr.typedOriginByTab.has(73)).toBe(false); // deadline Infinity
     expect(mgr.allowUntilByTab.has(80)).toBe(false); // non-number
     expect(mgr.allowUntilByTab.get(81)).toBe(12345);
+    expect([...mgr.moveStartByTab]).toEqual([[86, { url: "https://start.test/", ts: 5 }]]);
     expect(mgr.suppressUntilByTab.has(82)).toBe(false); // numeric string coerces under `<=`
     expect(mgr.suppressUntilByTab.get(83)).toBe(500);
-    expect(mgr.userNavContextUntilByTab.has(84)).toBe(false); // NaN
-    expect(mgr.userNavContextUntilByTab.get(85)).toBe(1000);
     expect(mgr.lastUrlByTab.has(90)).toBe(false); // numeric, not a string
     expect(mgr.lastUrlByTab.get(91)).toBe("https://ok.test/");
     expect(mgr.redirectChainData.has(100)).toBe(false); // startedAt "bad"
@@ -593,6 +595,8 @@ describe("SessionStateManager", () => {
     mgr.redirectChainData.set(8, { hops: [], startedAt: 0 });
 
     // Delete tab 7
+    mgr.moveStartByTab.set(7, { url: "https://start.test/", ts: 1 });
+    mgr.moveStartByTab.set(8, { url: "https://start.test/", ts: 2 });
     mgr.deleteTab(7);
     await new Promise((r) => setTimeout(r, 0));
 
@@ -615,6 +619,7 @@ describe("SessionStateManager", () => {
     // Verify session storage also persisted the cleanup
     const stored = await sessionStorage.mock.get("ns_sw:allowUntil");
     expect(stored["ns_sw:allowUntil"]).toEqual({ "8": 200 });
+    expect([...mgr.moveStartByTab.keys()]).toEqual([8]);
   });
 
   // -----------------------------------------------------------------------
@@ -966,7 +971,6 @@ describe("SW integration: state persistence through session storage", () => {
     expect(mock.sessionStore["ns_sw:gestureUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowTarget"]).toBeUndefined();
-    expect(mock.sessionStore["ns_sw:userNavContextUntil"]).toBeUndefined();
 
     mock.setTabUrl(9, "https://origin.test/spa-route");
     mock.dispatchRuntimeMessage(
@@ -991,7 +995,6 @@ describe("SW integration: state persistence through session storage", () => {
     expect(mock.sessionStore["ns_sw:gestureUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowUntil"]).toBeUndefined();
     expect(mock.sessionStore["ns_sw:allowTarget"]).toBeUndefined();
-    expect(mock.sessionStore["ns_sw:userNavContextUntil"]).toBeUndefined();
   });
 
   it("does not let a stale nav context rewind a newer top-frame commit", async () => {
@@ -1083,6 +1086,86 @@ describe("SW integration: state persistence through session storage", () => {
     });
     expect(mock.sessionStore["ns_sw:pendingForward"]).toEqual({
       "14": { url: "https://destination.test/page", ts: Date.now() },
+    });
+  });
+
+  describe("addresses that lost their sign-in secret in a restart (#455)", () => {
+    const full = "https://source.test/cb?code=s3cret&state=1";
+    const stored = "https://source.test/cb?code=&state=1";
+    const other = "https://destination.test/cb?code=s3cret";
+    const otherStored = "https://destination.test/cb?code=";
+    const start = async (session: Record<string, unknown>) => {
+      const mock = createChromeMock();
+      Object.assign(mock.sessionStore, session);
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushAsync();
+      return mock;
+    };
+    const commit = { frameId: 0, transitionType: "link", transitionQualifiers: ["client_redirect"] };
+
+    it("goes back to the full address once the page has reported itself", async () => {
+      const mock = await start({ "ns_sw:lastUrl": { "14": stored } });
+      mock.dispatchRuntimeMessage({ type: "ns-nav-context" }, { tab: { id: 14, url: full }, frameId: 0 });
+      mock.emitCommitted({ ...commit, tabId: 14, url: "https://destination.test/" });
+      const answer = mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 14 } });
+      expect(mock.tabsGet).not.toHaveBeenCalled();
+      expect(answer).toMatchObject({ shouldRollback: true, prevUrl: full });
+    });
+
+    it.each([
+      ["the approved address", other, false],
+      ["another path", "https://destination.test/pay?code=s3cret", true],
+    ])("judges a restored allowance on %s", async (_name, url, rolledBack) => {
+      const mock = await start({
+        "ns_sw:lastUrl": { "14": stored },
+        "ns_sw:allowTarget": { "14": { url: otherStored, expiresAt: Date.now() + 5000 } },
+      });
+      mock.emitCommitted({ ...commit, tabId: 14, url });
+      await flushAsync();
+      expect("14" in ((mock.sessionStore["ns_sw:pendingRollback"] ?? {}) as object)).toBe(rolledBack);
+    });
+
+    it("honours an allowed navigation that started before the restart", async () => {
+      for (const [url, rolledBack] of [[other, false], ["https://destination.test/pay?code=s3cret", true]] as const) {
+        vi.resetModules();
+        const mock = await start({ "ns_sw:lastUrl": { "14": stored }, "ns_sw:allowStarted": { "14": otherStored } });
+        mock.emitCommitted({ ...commit, tabId: 14, url });
+        await flushAsync();
+        expect("14" in ((mock.sessionStore["ns_sw:pendingRollback"] ?? {}) as object)).toBe(rolledBack);
+      }
+    });
+
+    it("keeps a restored forward offer through the way back, or a failed way forward", async () => {
+      const state = () => ({
+        "ns_sw:pendingForward": { "14": { url: otherStored, returnUrl: stored, ts: Date.now() } },
+        "ns_sw:rollbackReturn": { "14": { url: stored, expiresAt: Date.now() + 5000 } },
+      });
+      const back = await start(state());
+      back.emitBeforeNavigate({ tabId: 14, frameId: 0, url: full });
+      await flushAsync();
+      expect(back.sessionStore["ns_sw:pendingForward"]).toHaveProperty("14");
+
+      vi.resetModules();
+      const failed = await start(state());
+      failed.emitErrorOccurred({ tabId: 14, frameId: 0, url: other });
+      await flushAsync();
+      expect(failed.sessionStore["ns_sw:pendingForward"]).toHaveProperty("14");
+
+      vi.resetModules();
+      const elsewhere = await start(state());
+      elsewhere.emitBeforeNavigate({ tabId: 14, frameId: 0, url: "https://source.test/other?code=s3cret" });
+      await flushAsync();
+      expect(elsewhere.sessionStore["ns_sw:pendingForward"]).not.toHaveProperty("14");
+    });
+
+    it("recognises both ends of a restored forward offer", async () => {
+      const offer = { "ns_sw:pendingForward": { "14": { url: otherStored, returnUrl: stored, ts: Date.now() } } };
+      const ask = (mock: Awaited<ReturnType<typeof start>>, currentUrl: string) =>
+        mock.dispatchRuntimeMessage({ type: "ns-check-forward", currentUrl }, { tab: { id: 14 } });
+      const mock = await start(offer);
+      expect(ask(mock, other)).toMatchObject({ status: "already_on_forward" });
+      expect(ask(mock, full)).toMatchObject({ status: "offer", url: otherStored });
     });
   });
 

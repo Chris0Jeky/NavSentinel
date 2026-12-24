@@ -226,8 +226,92 @@ describe("visible approval painted-visibility signal (#1142)", () => {
     const p = await prompt();
     vi.advanceTimersByTime(2000);
     expect(await p.click()).toBe(false);
+    // A late answer is not Picture-in-Picture, so the refusal must not claim it.
+    const text = (await import("../extension/src/content/credential_modal")).credentialModalRoot()!.textContent;
+    expect(text).not.toContain("Picture-in-Picture");
     // One query in flight at a time: a stuck one is not re-sent every frame.
     expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("restarts the delay once a Picture-in-Picture window was seen", async () => {
+    FakeVisibilityObserver.supported = false;
+    const p = await prompt();
+    vi.advanceTimersByTime(500);
+    tabPip.open = true;
+    vi.advanceTimersByTime(1000);
+    tabPip.open = false;
+    vi.advanceTimersByTime(600);
+    expect(await p.click(), "time under the window does not count").toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(await p.click()).toBe(true);
+  });
+
+  it("accepts on the first closed answer after a stall, without a new delay", async () => {
+    FakeVisibilityObserver.supported = false;
+    tabPip.open = null;
+    const p = await prompt();
+    vi.advanceTimersByTime(1500);
+    tabPip.open = false;
+    tabPip.release(false);
+    vi.advanceTimersByTime(300);
+    expect(await p.click()).toBe(true);
+    expect(p.settled).toHaveBeenCalledWith("proceed");
+  });
+
+  it("refuses on a 'closed' answer to a query sent over a second ago", async () => {
+    FakeVisibilityObserver.supported = false;
+    tabPip.open = null;
+    const p = await prompt();
+    vi.advanceTimersByTime(1500);
+    tabPip.release(false); // The next query stays unanswered.
+    expect(await p.click()).toBe(false);
+  });
+
+  it("restarts the delay for a window seen and closed again between two samples", async () => {
+    FakeVisibilityObserver.supported = false;
+    const p = await prompt();
+    vi.advanceTimersByTime(900);
+    tabPip.open = null;
+    vi.advanceTimersByTime(260);
+    const { release } = tabPip;
+    release(true);
+    release(false); // As when another prompt's sample already asked again.
+    tabPip.open = false;
+    vi.advanceTimersByTime(400);
+    expect(await p.click()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(await p.click()).toBe(true);
+  });
+
+  it("restarts the delay when some frame's answer lagged, without blaming Picture-in-Picture", async () => {
+    FakeVisibilityObserver.supported = false;
+    const p = await prompt();
+    vi.advanceTimersByTime(900);
+    tabPip.open = null;
+    vi.advanceTimersByTime(300);
+    tabPip.open = false;
+    tabPip.release(null);
+    vi.advanceTimersByTime(400);
+    expect(await p.click(), "time before the lagging answer does not count").toBe(false);
+    const text = (await import("../extension/src/content/credential_modal")).credentialModalRoot()!.textContent;
+    expect(text).toContain("Not ready yet, press again");
+    expect(text).not.toContain("Picture-in-Picture");
+    vi.advanceTimersByTime(1000);
+    expect(await p.click()).toBe(true);
+  });
+
+  it("keeps treating a seen Picture-in-Picture window as open while later queries fail", async () => {
+    FakeVisibilityObserver.supported = false;
+    const p = await prompt();
+    tabPip.open = true;
+    vi.advanceTimersByTime(300);
+    tabPip.open = "reject";
+    vi.advanceTimersByTime(1000);
+    tabPip.open = false;
+    vi.advanceTimersByTime(400);
+    expect(await p.click()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(await p.click()).toBe(true);
   });
 
   it("stops accepting once a query has been in flight for over 300 ms (#1244)", async () => {

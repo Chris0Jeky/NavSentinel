@@ -84,12 +84,12 @@ test("RW-22 delayed redirect triggers rollback after worker restart @stress @rol
 
       await waitForNavSentinelBridge(page);
 
-      // Click the link — navigates to order-status, which will redirect after 3.5s
+      // Click the link — navigates to order-status, which will redirect after 6.5s
       await page.click("#rw22Link");
       await page.waitForURL(/rw22-order-status\.html/, { timeout: 8000 });
 
       // Wait for the delayed redirect to the phish landing
-      await page.waitForURL(/rw22-phish-landing\.html/, { timeout: 10000 });
+      await page.waitForURL(/rw22-phish-landing\.html/, { timeout: 15000 });
 
       // Rollback should bring us back — either to order-status or the start page
       // depending on history state. The key assertion is we leave the phish page.

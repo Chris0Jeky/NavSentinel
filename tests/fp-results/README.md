@@ -41,13 +41,32 @@ npm run measure:fp -- --resume --out tests/fp-results/report-PREVIOUS.csv
 | `rank`            | Tranco ranking (1 = most popular)                     |
 | `domain`          | Domain name from the Tranco list                      |
 | `url_visited`     | Actual URL visited (after redirects)                  |
-| `action`          | `none`, `false_positive`, `expected`, `error`, `harness_error` |
+| `action`          | `none`, `false_positive`, `initial_load_fp`, `expected`, `error`, `harness_error` |
 | `ns_event_kind`   | NavSentinel event kind (e.g. `nav_blank_prompt`)      |
 | `ns_event_site`   | Site field from the event                             |
 | `ns_event_score`  | CDS score from the event                              |
 | `ns_event_reasons`| Semicolon-separated scoring reasons                   |
 | `is_false_positive` | `yes` if the event represents a false positive      |
 | `error`           | Error message if the site could not be tested         |
+
+## Login-form survey (`report-*.login-forms.csv`)
+
+The crawl never focuses or submits a credential form, so the FP rate above
+cannot see a credential-scoring change. Each run therefore also writes a
+sidecar file next to the main report with one row per password form seen on a
+visited page, and the final report counts sites whose login forms post to an IP
+literal. That count is the false-positive exposure of the `IP_ACTION_HOST`
+signal (#801). The survey only reads the DOM; it never types into or submits a
+form.
+
+| Column        | Description                                              |
+|---------------|----------------------------------------------------------|
+| `rank`        | Tranco ranking                                           |
+| `domain`      | Domain name from the Tranco list                         |
+| `page_url`    | Page that holds the password form                        |
+| `action_url`  | Where the form (or a submit control's `formaction`) posts |
+| `action_host` | Hostname of `action_url`                                 |
+| `ip_literal`  | `yes` if `action_host` is an IPv4 or IPv6 literal        |
 
 ## Interpreting results
 
@@ -56,6 +75,9 @@ npm run measure:fp -- --resume --out tests/fp-results/report-PREVIOUS.csv
 - **`action=false_positive`**: NavSentinel triggered on a legitimate site. These
   need investigation — check the `ns_event_kind` and `ns_event_reasons` columns
   to understand why.
+- **`action=initial_load_fp`**: the same, but during the page load, before any
+  click. Counts as a false positive since 2026-12-23. Filter on
+  `is_false_positive=yes` to get both kinds.
 - **`action=error`**: Site was unreachable or timed out. These are excluded from
   the FP rate calculation.
 - **`action=expected`**: NavSentinel fired but the event kind is not one that

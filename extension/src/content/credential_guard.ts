@@ -4,12 +4,12 @@ import {
   appendPromptOutcome,
   getCredentialSettings,
   getTrustedDomains,
-  onSuiteSettingsChange,
+  consentWithdrawn, onGuardSettingsChange,
   type CredMode
 } from "../shared/storage";
 import { computeCredentialRisk, getRegistrableDomain, normalizeHost, recalcSeverity } from "../shared/domain";
 import { showToast } from "./ui_toast";
-import { showCredentialModal } from "./credential_modal";
+import { askInReviewWindow } from "./review_prompt";
 import {
   deriveCredentialPasteState,
   getCredentialPageUrl,
@@ -63,7 +63,7 @@ void (async () => {
     /* leave undefined; handleSubmit reads settings async until the cache primes */
   }
 })();
-onSuiteSettingsChange((s) => {
+onGuardSettingsChange((s) => {
   cachedCredMode = s.credential.mode;
 });
 
@@ -344,7 +344,11 @@ function resumeSubmit(
     // tell the user instead of silently downgrading the target (R1 finding 1) --
     // UNLESS the caller assessed nothing (off mode / pre-assessment fail-open),
     // where blocking a disabled guard would be a regression (R2 L2).
-    if (submitter && domAttribute(submitter, "formaction") !== null && !opts?.allowUnsafeFallback) {
+    // The same holds for formmethod: a GET form would put the password in the address.
+    if (
+      submitter && !opts?.allowUnsafeFallback &&
+      (domAttribute(submitter, "formaction") ?? domAttribute(submitter, "formmethod")) !== null
+    ) {
       showToast({
         message: "The sign-in could not be completed safely (the submit control changed). Please try again.",
         timeoutMs: 8000
@@ -553,7 +557,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     // #227.4: guard the pre-modal log so a storage hiccup here cannot throw the
     // whole handler into the fail-open catch (which would resume without ever
     // showing the prompt).
-    await appendEvent({
+    // Not awaited: on a busy disk this write takes seconds, and the prompt must not wait for it.
+    void appendEvent({
       kind: "cred_submit_prompt",
       site: pageSite,
       url: risk.page.url,
@@ -565,7 +570,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       console.warn("[NavSentinel] event log append failed (cred_submit_prompt):", err);
     });
 
-    const choice = await showCredentialModal({
+    const choice = await askInReviewWindow({
       title: "Credential submit blocked",
       subtitle: "You are about to submit a form containing a password field. Verify the domain before proceeding.",
       kv: [
@@ -591,8 +596,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
               }
             ]
           : [])
-      ],
-      outsideAction: "cancel"
+      ]
     });
 
     const credDomain = risk.page.registrableDomain || risk.page.host;
@@ -673,6 +677,12 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     if (await blockIfActionMutated(form, submitter, assessedActionUrl, pageSite, risk.page.url)) {
       return;
     }
+    try {
+      // The person approved this submit, so the worker must not undo it (#898).
+      chrome.runtime.sendMessage({ type: "ns-submit", own: true });
+    } catch {
+      // ignore: the approved submit still goes ahead
+    }
     resumeSubmit(form, submitter);
 
     await appendEvent({
@@ -735,6 +745,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
 }
 
 async function handlePaste(evt: ClipboardEvent): Promise<void> {
+  if (cachedCredMode === "off") return;
   try {
     const cfg = await getCredentialSettings();
     if (cfg.mode === "off" || !cfg.warnOnPaste) return;
@@ -793,7 +804,7 @@ addPersistentListener(window, "submit", (e) => {
 const rememberWhenOn = (e: Event): void => { if (cachedCredMode !== "off") rememberPasswordInput(e); };
 addPersistentListener(window, "focusin", rememberWhenOn);
 addPersistentListener(window, "input", rememberWhenOn);
-new MutationObserver(rememberFlippedPasswords).observe(document, {
+new MutationObserver((records) => { if (!consentWithdrawn()) rememberFlippedPasswords(records); }).observe(document, {
   subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true,
 });
 addPersistentListener(document, "paste", (e) => void handlePaste(e as ClipboardEvent));
@@ -824,10 +835,14 @@ function guardConsentFix(e: Event, text: string): void {
     reasons: ["CONSENTFIX_PASTE_BLOCKED"],
   }).catch(() => {});
 }
-addPersistentListener(window, "paste", (e) =>
-  guardConsentFix(e, (e as ClipboardEvent).clipboardData?.getData("text/plain") ?? ""));
-addPersistentListener(window, "drop", (e) =>
-  guardConsentFix(e, (e as DragEvent).dataTransfer?.getData("text/plain") ?? ""));
+// Off or withdrawn: the text is not even read.
+const mayReadText = (): boolean => cachedCredMode !== "off" && !consentWithdrawn();
+addPersistentListener(window, "paste", (e) => {
+  if (mayReadText()) guardConsentFix(e, (e as ClipboardEvent).clipboardData?.getData("text/plain") ?? "");
+});
+addPersistentListener(window, "drop", (e) => {
+  if (mayReadText()) guardConsentFix(e, (e as DragEvent).dataTransfer?.getData("text/plain") ?? "");
+});
 addPersistentListener(window, "formdata", handleFormData);
 
 // #1170: fetch-based kits never submit a form. Once per page, the first focus of a

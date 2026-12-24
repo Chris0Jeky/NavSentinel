@@ -223,9 +223,8 @@ test("issue #186 ten earliest authored-page peers stay outside the verified brid
     try {
       await waitForNavSentinelBridge(harness.page);
       await expect(harness.page.locator("html")).toHaveAttribute("data-peer-init-sent", "1");
-      // Cover the production 3-second half-open handshake timeout before
-      // treating the absence of a challenge or acknowledgement as stable.
-      await harness.page.waitForTimeout(3_250);
+      // The guard has no window listener to answer with; give a wrong one time to show.
+      await harness.page.waitForTimeout(500);
       await expect(harness.page.locator("html")).toHaveAttribute("data-challenges-received", "0");
       await expect(harness.page.locator("html")).toHaveAttribute("data-peer-verified", "0");
       await expect(harness.page.locator("html")).toHaveAttribute("data-config-acknowledged", "0");
@@ -269,7 +268,7 @@ test("issue #186 mixed journey rejects a page peer after verified readiness @reg
     await harness.page.locator("#mixed-control").click();
     await expect(harness.page.locator("html")).toHaveAttribute("data-benign-clicks", "1");
     await expect(harness.page.locator("html")).toHaveAttribute("data-peer-init-sent", "1");
-    await harness.page.waitForTimeout(3_250);
+    await harness.page.waitForTimeout(500);
     await expect(harness.page.locator("html")).toHaveAttribute("data-challenges-received", "0");
     await expect(harness.page.locator("html")).toHaveAttribute("data-peer-verified", "0");
     await expect(harness.page.locator("html")).toHaveAttribute("data-config-acknowledged", "0");

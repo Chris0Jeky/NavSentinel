@@ -14,6 +14,128 @@ When a decision changes, edit it in place and date the change.
 
 ---
 
+## 2026-12-24 — Approval window, guard level choices and the false-alarm bar
+
+### D-2026-12-24-A — What moves to Heedline's window, how levels are chosen, when step-up may start
+
+**Decisions (Chris):**
+
+- **Approval window (#601):** it offers Cancel, Proceed once, Trust site and, when the password goes
+  elsewhere, Trust destination. The two paste warnings (a password on an unknown site, a sign-in code)
+  move to the same window as well.
+- **Company list:** moves between a company's main sites are free both ways. Landing on an
+  address where strangers can publish is still checked, from any page. Such an address is not listed.
+- **Choosing a level:** in the popup, one level for all sites and an optional different one for the
+  current site. Lowering to Watch or Off asks for confirmation and says what stops working. Moves
+  between Light, Smart and Strict are instant.
+- **Step-up may start** once a fresh count of 500 sites has zero real false alarms left: each one
+  found is fixed and its site checked again first.
+- **Order:** paste warnings and the 500-site count, then the guard levels, then the step-up. At most
+  two sessions at a time, each in its own files.
+- **Hand checks of looks and wording:** all together, just before the beta.
+- **Browser tests run without visible windows** on Chris's PC. The few that need real window focus
+  run in CI, or with `NAVSENTINEL_HEADED=1` when Chris agrees.
+
+**Evidence:** Chris's answers to three rounds of questions on 2026-12-24. On the company list Chris
+first chose "Allow both ways", then "Keep checking it" for the publishable addresses once the
+difference was explained. The code already did both.
+
+**To reverse:** Chris says so; record it as a new entry.
+
+---
+
+## 2026-12-23 — Guard levels, frame moves, approvals and the next work
+
+### D-2026-12-23-A — Frame moves, stored addresses, approvals and the next work
+
+**Decisions (Chris):**
+
+- **Guard levels, navigation only:** add two, so they become Off, Watch, Light, Smart
+  (default) and Strict. Watch only warns, with no exceptions. Passwords keep Off, Smart
+  and Strict.
+- **#898, a frame moves the whole page without a click:** Smart and Strict undo it and
+  offer to continue. Light undoes it only when it looks risky. Watch only warns.
+  Added later that day: a form sent from a frame within 5 seconds of a click in that same
+  frame is left alone, so slow payment forms work. A bad frame gets those 5 seconds too.
+- **Sudden danger:** when several independent signs agree, a Watch or Light tab steps up
+  to Smart for that site, never to Strict, so a mistake costs no more than today's
+  normal behaviour. One small note in the page says why and offers the way back.
+- **False alarms come first:** Chris said the step-up solves this only "somewhat" and
+  that better false-alarm numbers would be "even better". Measure and lower them before
+  building the step-up.
+- **#176, full addresses kept until Chrome closes:** some trade-off is accepted,
+  because they never leave the PC. Trim them where that is cheap, and do not weaken
+  undo or the sign-in checks for it. This is the owner's answer RI-06 was waiting for.
+- **#601, approvals:** risky ones (passwords and sign-ins) move to Heedline's own
+  window before the beta: a small separate window opened from a Review button in the
+  page's warning. The others stay in the page for the beta, which narrows RI-01 in the
+  roadmap; #601 stays open for them.
+- **Order:** after #898, the next version of the interactive gym and the known
+  protection gaps, then the step-up. There is no rush to release the beta. The gym gains more fake sites
+  and attacks, harmless lookalikes, scores over time and difficulty levels.
+  Scores show in the gym's own debrief page and stay in a local file on this PC.
+
+**Evidence:** Chris's answers to four rounds of questions in the Heedline session on
+2026-12-23.
+
+### D-2026-12-23-B — False alarms on slow and related sites
+
+**Decisions (Chris):**
+
+- **Slow sites:** a click counts for 5 seconds in Light and Smart and for 1.5 in Strict,
+  on the page itself and inside a frame.
+- **One company, several addresses:** all three together. "Proceed" stays remembered, a
+  count shows how often it happens, and a short built-in list ships with well-known
+  companies as well as proven cases. An entry covers all of a company's main sites.
+  An address where anyone can publish does not go on it (decided in D-2026-12-24-A). Such an
+  address may still send people to the company's listed main sites, as outlook.live.com does
+  to microsoft.com: only the page they land on has to be on the list.
+- **Next count:** 500 sites. Sign-ins and payments are covered by Chris's own browsing.
+- **Service worker size:** trim first, then raise the limit up to 25 KB. Code moves out later.
+- **Hand checks:** automate what we can first. Looks and wording stay with Chris, live in Chrome.
+- **Next work:** the known protection gaps.
+
+**Evidence:** Chris's answers to three more rounds the same day. On that date only the 5
+seconds inside a frame was built, in every mode.
+
+**To reverse:** Chris says so; record it as a new entry.
+
+---
+
+## 2026-12-22 — Hand checks with exact automated coverage are waived
+
+### D-2026-12-22-A — Waive a Gate-3 row when an automated test runs its exact steps
+
+**Decision (Chris):** "Waive what can be automated with more certainty and leave
+the rest". A row is waived only when a test of its exact steps passes in
+installed Chrome on the current build. It is recorded as waived on agent
+evidence, never as "Gate-3 passed". Checks of looks, wording or feel stay with
+Chris.
+
+**Evidence:** installed Chrome 159.0.8154.112, 2026-12-22, extension tree
+`eb1351f45575871fe42ccf4a9c74819a8cde3098` (PR #1305), clean build, one worker,
+no retries: 77 tests passed, 0 failed, 0 skipped.
+
+| Row | What the test does | Spec |
+| --- | --- | --- |
+| AI-54 | A login form written with `document.open()` still prompts; Cancel sends nothing; Proceed once sends once; a normal login still goes through | `tests/e2e/credential-document-open.spec.ts`, `credential-modal-visibility.spec.ts` |
+| AI-56 | A background form into the page's own iframe is neither blocked nor announced; a faked `baseURI` does not steer the guard | `tests/acceptance/fp-iframe-target-form.spec.ts`, `tests/e2e/blocked-submit-action-swap.spec.ts` |
+| AI-87 | Focusing the password field warns on the risky page and stays quiet on the benign one | `tests/e2e/credential-focus-warning.spec.ts` |
+| AI-90 | Real clicks on buttons, links and elements inside links open their popups; deceptive ones are blocked | `tests/e2e/navsentinel.spec.ts` (popup and new-tab tests), `tests/acceptance/fp-link-child.spec.ts`, `tests/e2e/main-native-call-capture.spec.ts` |
+| AI-91 | Prompts arm while hovered; a click-through cover refuses approval until it is removed; a cross-site iframe prompt works | `tests/e2e/credential-modal-visibility.spec.ts`, `credential-modal-hover.spec.ts` (now `approval-covers.spec.ts`), `credential-modal-iframe.spec.ts` |
+| AI-93 | The off-site refresh is named in the prompt; the same-site one is not | `tests/e2e/meta-refresh-credential.spec.ts` |
+| AI-96 | A deceptive popup and a sign-in still warn, a real popup opens, no `[NavSentinel]` console errors | `tests/e2e/hand-check-smoke.spec.ts` |
+| AI-97 | A late lure's command is replaced; the user's own later copy survives | `tests/e2e/hand-check-smoke.spec.ts` |
+
+**Limits:** AI-87 runs the Gym pages on a mapped test host, because the warning
+depends on the address. AI-56's spec could then mark a blocked iframe post as an
+expected failure; the run receipt shows both of its steps passed, and that marking
+is now removed. Every run used a fresh test profile, not an everyday one.
+
+**To reverse:** set the row back to OPEN in `ACTION_ITEMS.md`; its steps are kept.
+
+---
+
 ## 2026-10-26 — Browser-facing PRs land on automated gates
 
 ### D-2026-10-26-A — Standing rule: Gate-3 runs afterwards, on the merged build

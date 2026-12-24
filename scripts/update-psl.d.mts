@@ -10,5 +10,7 @@ export interface PslRule {
 export function parsePSL(text: string): PslRule[];
 export function assertEnoughRules(rules: unknown): void;
 export function buildTrie(rules: PslRule[]): object;
+export function dropDefaultSuffixes(trie: object): object;
 export function encodeTrie(node: object): string;
-export function renderTrieModule(encoded: string): string;
+export function packTrie(trie: object): { words: string; lines: string };
+export function renderTrieModule(packed: { words: string; lines: string }): string;

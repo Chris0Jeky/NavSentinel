@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Child-form effective target (#688)</title>
+</head>
+<body>
+  <p>Without <code>mode</code> this page embeds itself. The embedded copy submits a
+     form by script, with no click, through one of the ways a page can point it
+     at the top-level page.</p>
+  <script>
+    (() => {
+      const mode = new URLSearchParams(location.search).get("mode");
+      if (window.top === window) {
+        const frame = document.createElement("iframe");
+        frame.title = "child form source";
+        frame.src = `${location.pathname}?mode=${encodeURIComponent(mode || "own-top")}`;
+        document.body.append(frame);
+        return;
+      }
+      // own: the button's formtarget, target: the form's, base: <base target>,
+      // decoy: an SVG "base" placed first, which the browser ignores.
+      const cases = {
+        "own-top": { own: "_top" },
+        "own-top-over-self": { own: "_top", target: "_self" },
+        "base-top": { base: "_top" },
+        "base-top-legacy": { base: "_top", legacy: true },
+        "empty-target-base-top": { target: "", base: "_top", legacy: true },
+        "empty-own-base-top": { own: "", target: "_self", base: "_top" },
+        "svg-decoy": { decoy: "_self", base: "_top", legacy: true },
+        // The page breaks every way to read a base target before the guard is asked.
+        "tampered-base-top": { base: "_top", legacy: true, tamper: true },
+        // With no base, a read past the end of the list would run this page getter mid-check.
+        "getter-top": { getter: true },
+        "getter-top-legacy": { getter: true, legacy: true },
+        "self": {},
+        "own-self-over-top": { own: "_self", target: "_top", base: "_top" },
+      };
+      const { own, target, base, decoy, legacy, tamper, getter } = cases[mode];
+      if (tamper) {
+        Document.prototype.querySelectorAll = () => [];
+        Document.prototype.querySelector = () => null;
+        Object.defineProperty(HTMLBaseElement.prototype, "target", { get() { throw new Error("tampered"); } });
+      }
+      if (decoy !== undefined) {
+        const svgBase = document.createElementNS("http://www.w3.org/2000/svg", "base");
+        svgBase.setAttribute("target", decoy);
+        document.head.append(svgBase);
+      }
+      if (base !== undefined) {
+        const element = document.createElement("base");
+        element.setAttribute("target", base);
+        document.head.append(element);
+      }
+      const form = document.createElement("form");
+      form.action = "form-submit-landing.html";
+      if (target !== undefined) form.setAttribute("target", target);
+      const button = document.createElement("button");
+      if (own !== undefined) button.setAttribute("formtarget", own);
+      form.append(button);
+      document.body.append(form);
+      window.__nsRun = () => {
+        // Installed here, because it also breaks the test runner's own calls into the page.
+        if (getter) {
+          Object.defineProperty(Object.prototype, "0", {
+            configurable: true,
+            get() { form.target = "_top"; },
+          });
+        }
+        if (legacy) form.submit();
+        else form.requestSubmit(button);
+      };
+    })();
+  </script>
+</body>
+</html>

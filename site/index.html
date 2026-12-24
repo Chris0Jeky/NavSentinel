@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Heedline: a local check on the clicks, copies and passwords that matter</title>
+  <meta name="description" content="Heedline is an open-source Chrome extension that steps in when a page turns a click, a clipboard write or a password submit into something risky. It runs entirely in your browser and makes no network requests.">
+  <meta property="og:title" content="Heedline">
+  <meta property="og:description" content="A local check on the clicks, copies and passwords that matter. Open source, no telemetry, no network requests.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#dfeae4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1714" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="assets/heedline.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/besley.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="kit.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <label class="still"><input type="checkbox"><span>Pause motion</span></label>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="assets/heedline.svg" alt="" width="30" height="30">Heedline</a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#watches" class="hide-sm">What it watches</a>
+        <a href="#limits" class="hide-sm">Limits</a>
+        <a href="#install">Install</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <svg class="defs" aria-hidden="true" width="0" height="0"><symbol id="seal" viewBox="-400 -400 800 800"><path d="M251 0l58 15 37 19 6 17-24 13-43 6-50 0-45-3-36-4-23-2-9 3 8 12 26 26 38 39 41 48 30 45 7 31-20 6-39-19-49-37-44-41-33-33-18-17-8 0 0 17 4 29 4 41 2 49-3 48-9 35-16 10-19-22-17-50-12-62-7-55-4-33-6-4-10 19-16 32-21 33-22 30-23 21-21 11-15-3-6-18 7-36 19-45 24-45 18-31 1-10-21 11-39 22-47 23-42 13-27 1-10-11 4-19 17-22 25-23 32-22 34-18 27-14 8-8-18-4-46-5-61-9-58-15-37-19-6-17 24-13 43-6 50 0 45 3 36 4 23 2 9-3-8-12-26-26-38-39-41-48-30-45-7-31 20-6 39 19 49 37 44 41 33 33 18 17 8 0 0-17-4-29-4-41-2-49 3-48 9-35 16-10 19 22 17 50 12 62 7 55 4 33 6 4 10-19 16-32 21-33 22-30 23-21 21-11 15 3 6 18-7 36-19 45-24 45-18 31-1 10 21-11 39-22 47-23 42-13 27-1 10 11-4 19-17 22-25 23-32 22-34 18-27 14-8 8 18 4 46 5zM381 0l-18 18-48 13-63 6-58 1-41 0-20 2 0 7 15 13 26 21 33 28 36 34 29 35 13 29-10 14-35-8-49-27-52-36-40-32-21-16-3 7 8 25 11 35 9 39 3 35-3 29-8 20-14 5-19-14-20-35-18-48-13-47-8-28-6 0-8 28-13 47-18 48-20 35-19 14-14-5-8-20-3-29 3-35 9-39 11-35 8-25-3-7-21 16-40 32-52 36-49 27-35 8-10-14 13-29 29-35 36-34 33-28 26-21 15-13 0-7-20-2-41 0-58-1-63-6-48-13-18-18 18-18 48-13 63-6 58-1 41 0 20-2 0-7-15-13-26-21-33-28-36-34-29-35-13-29 10-14 35 8 49 27 52 36 40 32 21 16 3-7-8-25-11-35-9-39-3-35 3-29 8-20 14-5 19 14 20 35 18 48 13 47 8 28 6 0 8-28 13-47 18-48 20-35 19-14 14 5 8 20 3 29-3 35-9 39-11 35-8 25 3 7 21-16 40-32 52-36 49-27 35-8 10 14-13 29-29 35-36 34-33 28-26 21-15 13 0 7 20 2 41 0 58 1 63 6 48 13zM251 0l-61 9-46 5-18 4 8 8 27 14 34 18 32 22 25 23 17 22 4 19-10 11-27-1-42-13-47-23-39-22-21-11 1 10 18 31 24 45 19 45 7 36-6 18-15 3-21-11-23-21-22-30-21-33-16-32-10-19-6 4-4 33-7 55-12 62-17 50-19 22-16-10-9-35-3-48 2-49 4-41 4-29 0-17-8 0-18 17-33 33-44 41-49 37-39 19-20-6 7-31 30-45 41-48 38-39 26-26 8-12-9-3-23 2-36 4-45 3-50 0-43-6-24-13 6-17 37-19 58-15 61-9 46-5 18-4-8-8-27-14-34-18-32-22-25-23-17-22-4-19 10-11 27 1 42 13 47 23 39 22 21 11-1-10-18-31-24-45-19-45-7-36 6-18 15-3 21 11 23 21 22 30 21 33 16 32 10 19 6-4 4-33 7-55 12-62 17-50 19-22 16 10 9 35 3 48-2 49-4 41-4 29 0 17 8 0 18-17 33-33 44-41 49-37 39-19 20 6-7 31-30 45-41 48-38 39-26 26-8 12 9 3 23-2 36-4 45-3 50 0 43 6 24 13-6 17-37 19zM121 0l15 7 40 10 49 16 43 19 25 20 4 17-13 11-25 5-33 0-38-6-37-10-32-11-16-3 4 11 25 31 36 47 33 53 19 43-4 23-22-2-33-22-36-34-31-35-25-31-16-20-10-8-5 9 0 31 0 51-4 62-9 58-16 34-18 0-16-34-9-58-4-62 0-51 0-31-5-9-10 8-16 20-25 31-31 35-36 34-33 22-22 2-4-23 19-43 33-53 36-47 25-31 4-11-16 3-32 11-37 10-38 6-33 0-25-5-13-11 4-17 25-20 43-19 49-16 40-10 15-7-15-7-40-10-49-16-43-19-25-20-4-17 13-11 25-5 33 0 38 6 37 10 32 11 16 3-4-11-25-31-36-47-33-53-19-43 4-23 22 2 33 22 36 34 31 35 25 31 16 20 10 8 5-9 0-31 0-51 4-62 9-58 16-34 18 0 16 34 9 58 4 62 0 51 0 31 5 9 10-8 16-20 25-31 31-35 36-34 33-22 22-2 4 23-19 43-33 53-36 47-25 31-4 11 16-3 32-11 37-10 38-6 33 0 25 5 13 11-4 17-25 20-43 19-49 16-40 10z"/></symbol></svg>
+  <main id="main">
+    <section class="cover" aria-labelledby="hero-title">
+      <h1 id="hero-title">Did that click do what you meant?</h1>
+      <div class="art" aria-hidden="true">
+        <div class="tilt"><i class="click"></i>
+          <svg class="grains" viewBox="0 0 8000 8000"><use class="a" href="assets/click-flow.svg#f0"/><use class="b" href="assets/click-flow.svg#f1"/><use class="c" href="assets/click-flow.svg#f2"/><use class="d" href="assets/click-flow.svg#f3"/></svg>
+          <i class="landed"></i>
+          <svg class="grains hot" viewBox="0 0 8000 8000"><use class="e" href="assets/click-flow.svg#away"/><circle class="ping" cx="3000" cy="2350" r="900"/></svg>
+        </div>
+        <div class="cells"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+      </div>
+      <div class="answer">
+        <p class="lede">Heedline watches the instant a website turns your click, a copy to your clipboard or a password you type into something consequential, and steps in before it lands. It explains why. It runs entirely in your browser and sends nothing anywhere.</p>
+        <div class="actions">
+          <a class="button primary" href="#install">Install it yourself</a>
+          <a class="button" href="https://github.com/Chris0Jeky/NavSentinel">Read the source</a>
+        </div>
+        <p class="fineprint">A free, GPL-3.0 licensed Chrome extension, still pre-alpha. Not yet in the Chrome Web Store, not independently audited. See the <a href="#limits">honest limits</a>.</p>
+      </div>
+    </section>
+
+    <section class="exhibit" aria-labelledby="specimen-cap">
+      <div class="wrap">
+        <h2 id="specimen-cap">A fake CAPTCHA, as Heedline sees it</h2>
+        <figure>
+          <div class="page-mock">
+            <div class="url" aria-hidden="true">verify-human.example</div>
+            <div class="lure">
+              <strong>Verify you are human</strong>
+              <ol>
+                <li>Press Windows + R</li>
+                <li>Press Ctrl + V</li>
+                <li>Press Enter</li>
+              </ol>
+            </div>
+          </div>
+          <div class="said">
+            <p class="toast" role="note"><strong>Warning</strong> Heedline saw this page copy a command next to fake verification or Run-box steps. Do NOT paste it into Run, Terminal or File Explorer</p>
+            <p class="toast replaced" role="note"><strong>Clipboard replaced</strong> Heedline replaced the command this page copied with a warning. Do NOT paste website commands into Run or Terminal.</p>
+          </div>
+          <figcaption>Both messages are the extension's own wording. The page is an illustration; no real command is shown.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="gap" aria-labelledby="gap-title">
+      <div class="wrap">
+        <div>
+          <h2 id="gap-title">Your browser checks the address. Heedline checks the gesture.</h2>
+          <p class="section-intro">Safe Browsing, HTTPS and your password manager already do a lot, and Heedline is meant to sit alongside them, not replace them. They judge where you are. None of them watches what a page does with the click you just made. That is the gap these attacks live in:</p>
+        </div>
+        <svg class="gate grains" viewBox="0 0 12000 6400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use class="a" href="assets/gate-flow.svg#g0"/><use class="b" href="assets/gate-flow.svg#g1"/><use class="c" href="assets/gate-flow.svg#g2"/><use class="d" href="assets/gate-flow.svg#g3"/><use class="rose" href="#seal" x="5900" y="1900" width="2600" height="2600"/><use class="e" href="assets/gate-flow.svg#caught"/></svg>
+        <ol class="gap-list">
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="28" y="46" width="104" height="40" rx="6"/><path class="ghost" d="M52 22h120v48H52z"/><path class="way" d="M98 60C120 12 168 8 186 40M186 40l-9-5M186 40l2-10"/><path class="run" d="M98 60C120 12 168 8 186 40"/><path class="hand" d="M0 0v34l8-7 6 13 6-3-6-12h11z" transform="translate(96 58)"/></svg><span>An invisible layer over a button that sends your click somewhere else.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="16" y="38" width="70" height="36" rx="6"/><rect class="ghost" x="112" y="38" width="70" height="36" rx="6"/><path class="way" d="M112 56H92M92 56l8-6M92 56l8 6"/><path class="run" d="M112 56H92"/><circle cx="46" cy="56" r="17"/><circle cx="46" cy="56" r="25"/><path class="hand" d="M0 0v34l8-7 6 13 6-3-6-12h11z" transform="translate(46 56)"/></svg><span>A second click that lands on a control the page slid under your cursor.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="16" y="20" width="84" height="80" rx="6"/><path d="M28 42h60M28 62h60"/><path class="faint" d="M108 76h70"/><path class="way" d="M100 76c30 0 34-44 74-44M174 32l-10-6M174 32l-9 7"/><path class="run" d="M100 76c30 0 34-44 74-44"/><circle cx="36" cy="62" r="3"/><circle cx="47" cy="62" r="3"/><circle cx="58" cy="62" r="3"/></svg><span>A sign-in form whose destination changes after you start typing.</span></li>
+          <li><svg viewBox="0 0 200 120" aria-hidden="true"><rect x="20" y="24" width="72" height="72" rx="6"/><path d="M38 58l12 13 24-28"/><path class="way" d="M92 60h36M128 60l-9-6M128 60l-9 6"/><path class="run" d="M92 60h36"/><rect class="ghost" x="134" y="30" width="48" height="62" rx="5"/><path class="way" d="M143 50l8 7-8 7M157 66h14"/></svg><span>A “verify you are human” box that has already put a command on your clipboard.</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="trick" data-palette aria-labelledby="trick-title">
+      <form class="wrap" autocomplete="off">
+        <div class="told">
+          <h2 id="trick-title">Fall for one, safely.</h2>
+          <p class="before">Double-click the ticket button on this pretend page, at your usual speed. Then look at what you pressed.</p>
+          <div class="result" aria-live="polite">
+            <p class="between"><strong>The page has changed under your cursor.</strong> In a real double click you would not have had time to notice. Press the same spot again to finish it.</p>
+            <div class="after">
+              <p><strong>You just pressed Allow.</strong> Your first click closed the ticket page. A permission page was waiting behind it, with its Allow button in the same place, and your second click landed there.</p>
+              <p>This is DoubleClickjacking. Heedline watches for its signs: a new window, a change to the page behind it, and a quick second click. Together they raise that click's risk score. The whole attack is not yet tested end to end in a real browser, so stay wary of any page that asks for a double click.</p>
+            </div>
+            <button class="button" type="reset">Try it again</button>
+          </div>
+        </div>
+        <div class="desk">
+          <div class="page-mock front">
+            <div class="url" aria-hidden="true">free-tickets.example</div>
+            <div class="lure"><strong>Your free ticket is ready</strong><p>Double-click the button to open it.</p></div>
+            <label class="press one"><input type="radio" name="ticket" aria-describedby="trick-keys"><span>Open my ticket</span></label>
+          </div>
+          <div class="page-mock behind">
+            <div class="url" aria-hidden="true">mail.example</div>
+            <div class="lure"><strong>Let Free Tickets read your mail?</strong><p>It will be able to see, send and delete messages.</p></div>
+            <label class="press two"><input type="radio" name="allow"><span>Allow</span></label>
+            <span class="press no" aria-hidden="true">Cancel</span>
+            <p class="done">Access allowed</p>
+          </div>
+        </div>
+        <p class="fineprint">An illustration built from two radio buttons. Nothing is opened, allowed or sent, and Heedline plays no part in it. <span id="trick-keys">With a keyboard, press Space on the ticket button, then Tab, then Space again.</span></p>
+      </form>
+    </section>
+
+    <section id="watches" class="watches" aria-labelledby="watches-title">
+      <div class="wrap">
+        <h2 id="watches-title">Six kinds of browser trickery, scored locally.</h2>
+        <p class="section-intro">Each check runs inside the page and in the extension's own background worker. When something crosses the line it warns, asks you, blocks, or puts things back. Every intervention carries a plain reason you can read.</p>
+
+        <div class="ledger">
+          <article>
+            <h3>Fake CAPTCHAs that load your clipboard</h3>
+            <p>When a page writes a command to your clipboard alongside fake verification, Run-box or “paste this” instructions, Heedline warns you. On a high-confidence match it also tries to replace the copied command with a harmless warning sentence, so a paste runs nothing; if Chrome refuses that write, the warning still stands. It never reads your clipboard to do this.</p>
+            <p class="state"><b>ClickFix</b> On in Smart and Strict</p>
+          </article>
+          <article>
+            <h3>The swap between two clicks</h3>
+            <p>Some attacks open a window, wait for the first click, then move a sensitive button under the second one. Heedline looks for that pattern across the page, the new tab and its opener, and counts it towards the click's risk score.</p>
+            <p class="state"><b>DoubleClickjacking</b> On in Smart and Strict</p>
+          </article>
+          <article>
+            <h3>Clicks that go somewhere you didn't choose</h3>
+            <p>Hidden overlays, retargeted clicks, pop-unders, delayed redirects and scripted pop-ups. Heedline scores the click and the destination, and can roll back some cross-site page loads after they happen.</p>
+            <p class="state"><b>Navigation</b> On in Smart and Strict</p>
+          </article>
+          <article>
+            <h3>Password submits to the wrong place</h3>
+            <p>Before a password leaves the page, Heedline checks for insecure HTTP posts, look-alike or punycode domains, IP-address hosts, untrusted destinations and forms that post to another site. You decide which sites you trust.</p>
+            <p class="state"><b>Passwords</b> On in Smart and Strict</p>
+          </article>
+          <article>
+            <h3>Bounces and callback tricks</h3>
+            <p>It follows redirect chains and the pop-up and callback behaviour of likely OAuth sign-ins, and raises its risk score when the shape looks wrong. It does not judge which app you are signing in to or what it asks for.</p>
+            <p class="state"><b>Redirects &amp; sign-in pop-ups</b> On in Smart and Strict</p>
+          </article>
+          <article>
+            <h3>Hiding the layer that's in the way</h3>
+            <p>Optionally, Heedline hides high-severity overlays its classifier has already flagged, with a single Undo. It never replays a click on your behalf.</p>
+            <p class="state off"><b>Overlays</b> Off by default · turn on in Options</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="decide-title">
+      <div class="wrap">
+        <h2 id="decide-title">Four outcomes, and always a reason.</h2>
+        <p class="section-intro">Heedline weighs how the click happened (a Click Deception Score) and where it leads (a Navigation Risk Score). The result is one of four outcomes. Interventions are recorded with reason codes you can inspect in its local Protection Center.</p>
+
+        <div class="decide">
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H236M236 55l-11-7M236 55l-11 7"/><path class="run" d="M4 55H236"/></svg><b>Allow</b><span>Ordinary browsing passes straight through.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H74M166 55c20 0 22-30 44-30h22M166 55c20 0 22 30 44 30h22"/><path class="run" d="M4 55H74M166 55c20 0 22-30 44-30h22M166 55c20 0 22 30 44 30h22"/></svg><b>Ask</b><span>A prompt explains the risk and lets you choose.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 55H70M71 37v36"/><path class="run" d="M4 55H66"/></svg><b>Block</b><span>Clear deception is stopped before it happens.</span></div>
+          <div><svg viewBox="0 0 240 110" aria-hidden="true"><use href="#seal" x="75" y="10" width="90" height="90"/><path class="way" d="M4 46H150c26 0 26 20 0 20H8M8 66l11-7M8 66l11 7"/><path class="run" d="M4 46H150c26 0 26 20 0 20H8"/></svg><b>Roll back</b><span>Some cross-site page loads in the main tab are undone after the fact.</span></div>
+        </div>
+
+        <div class="two-col">
+          <div>
+            <h3>Three modes, set separately</h3>
+            <p class="section-intro">Navigation and password protection each have their own mode. Changing one leaves the other alone.</p>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th scope="col">Mode</th><th scope="col">What it does</th></tr></thead>
+                <tbody>
+                  <tr><td>Smart</td><td>The default. Blocks clear deception, leaves ordinary navigation alone.</td></tr>
+                  <tr><td>Strict</td><td>Lower thresholds, so it steps in more often.</td></tr>
+                  <tr><td>Off</td><td>No intervention from that guard, including no clipboard replacement when navigation protection is off.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3>Yours to inspect</h3>
+            <p class="section-intro">Every detection heuristic, score weight and threshold is in the public repository. A bounded local journal (300 entries by default) records what Heedline did and why, and you can export it, clear it, or wipe most behavioural data in one step from Options.</p>
+            <p class="callout">The whole extension makes no network requests at runtime. There is no account, no sync, no analytics and no cloud scoring. <a href="privacy.html">The privacy page</a> lists exactly what it keeps.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="limits" class="limits-part" aria-labelledby="limits-title">
+      <div class="wrap">
+        <h2 id="limits-title">What Heedline is not, yet.</h2>
+        <p class="section-intro">It is early software built in the open. Please read this before relying on it.</p>
+        <ul class="limits">
+          <li><strong>Pre-alpha.</strong> Its detections have not been measured for effectiveness or false alarms on the open web, and nobody independent has audited it.</li>
+          <li><strong>Not a sole security control.</strong> Keep your browser's own protections and a password manager. Heedline adds a check; it does not replace them.</li>
+          <li><strong>Some redirects can't be stopped in advance.</strong> Chrome does not let extensions intercept every kind of scripted navigation. For those, Heedline can only roll the main tab back afterwards, and only under specific conditions.</li>
+          <li><strong>It doesn't vet sign-in apps.</strong> It watches the shape of OAuth redirects and pop-ups, not which app you are granting access to or what it asks for.</li>
+          <li><strong>A hostile page shares the room.</strong> The link between the page and the extension is not yet authenticated against hostile code on the same page, and some approvals still appear inside the page rather than in the extension's own window. Both are open work before a beta.</li>
+          <li><strong>False positives happen.</strong> A legitimate page that copies a command next to similar wording may have that copy replaced; you can copy it again by hand.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="install" aria-labelledby="install-title">
+      <div class="wrap two-col">
+        <div>
+          <h2 id="install-title">Build it and load it.</h2>
+          <p class="section-intro">Heedline is not in the Chrome Web Store yet. You load it yourself in Chrome's developer mode. This page describes the current code, and building it is the way to get exactly that. You need Chrome 119 or newer, Git and Node.js (20.19+, 22.13+ or 24+).</p>
+          <ol class="steps">
+            <li><span><strong>Get the code</strong> from the <a href="https://github.com/Chris0Jeky/NavSentinel">source repository</a> and, in its folder, run <code>npm install</code> then <code>npm run build</code>. The build lands in <code>extension/dist</code>.</span></li>
+            <li><span><strong>Open</strong> <code>chrome://extensions</code> and switch on <strong>Developer mode</strong>.</span></li>
+            <li><span><strong>Click Load unpacked</strong> and choose the <code>extension/dist</code> folder.</span></li>
+            <li><span><strong>To update</strong>, pull the new code, build again and press <strong>Reload</strong> on the extension's card before reloading open tabs. Your settings and history stay.</span></li>
+          </ol>
+          <p class="callout">There is also an older pre-built zip, v0.5.0 from September 2026, on <a href="https://github.com/Chris0Jeky/NavSentinel/releases">GitHub Releases</a>. It predates the rename, so it appears as NavSentinel, and it lacks later work described here: it has no clipboard replacement, and its alert details could still keep full form and frame addresses. Prefer a build from source.</p>
+        </div>
+        <div>
+          <h3>What it asks Chrome for, and why</h3>
+          <p class="section-intro">Chrome will show these when you load it.</p>
+          <dl class="perm">
+            <dt>All sites</dt><dd>The checks run inside every page and frame, so they can see the click, the form or the clipboard write as it happens.</dd>
+            <dt>tabs</dt><dd>To relate a new tab or pop-up to the page that opened it, which DoubleClickjacking and pop-under checks depend on.</dd>
+            <dt>webNavigation</dt><dd>To notice redirects and cross-site page loads, and roll the main tab back when that is the safe call.</dd>
+            <dt>storage</dt><dd>To keep your settings, trusted sites and the local journal in Chrome's own extension storage.</dd>
+          </dl>
+          <p class="callout">Found a security problem? Please use a <a href="https://github.com/Chris0Jeky/NavSentinel/security/advisories/new">private vulnerability report</a> rather than a public issue.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Heedline is open-source software under the GNU GPL v3. “Heedline” is a working name; the project was formerly called NavSentinel. This site has no cookies, no scripts and no trackers.</p>
+      <nav aria-label="Footer">
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel/releases">Releases</a>
+        <a href="https://github.com/Chris0Jeky/NavSentinel/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

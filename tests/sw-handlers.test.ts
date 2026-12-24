@@ -6,6 +6,9 @@ import {
 } from "../extension/src/shared/storage";
 import { ADAPTIVE_SCORES_KEY } from "../extension/src/shared/adaptive_scoring";
 import { DOMAIN_PROFILES_KEY } from "../extension/src/shared/domain_profile";
+import { ALLOWLIST_KEY } from "../extension/src/shared/allowlist";
+
+vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
 
 type RuntimeMessage = Record<string, unknown>;
 type RuntimeSender = {
@@ -537,7 +540,10 @@ describe("service worker handlers", () => {
         ok: true,
         result: {
           ok: true,
-          cleared: ["promptOutcomes", "adaptiveScores", "eventLog", "domainProfiles"],
+          cleared: [
+            "promptOutcomes", "adaptiveScores", "eventLog", "domainProfiles",
+            "navCategories", "suggestionCooldowns",
+          ],
           failed: [],
         },
       });
@@ -1458,6 +1464,22 @@ describe("service worker handlers", () => {
         expect.objectContaining({ type: "ns-forward-offer", url: "https://safe.test/forward-target" }),
       );
     });
+  });
+
+  it("does not offer to go on to the page the tab is on, when a restart dropped its code (#455)", async () => {
+    const mock = createChromeMock();
+    mock.chrome.storage.session._store["ns_sw:pendingForward"] = {
+      "8": { url: "https://safe.test/cb?code=", ts: Date.now() },
+    };
+    mock.chrome.storage.session._store["ns_sw:readyTabs"] = [8];
+    await loadSw(mock);
+    await vi.runAllTimersAsync();
+    const offers = () =>
+      mock.sentMessages.filter((m) => (m.message as { type: string }).type === "ns-forward-offer").length;
+    mock.emitTabUpdated(8, { status: "complete" }, { url: "https://safe.test/cb?code=s3cret" });
+    expect(offers()).toBe(0);
+    mock.emitTabUpdated(8, { status: "complete" }, { url: "https://safe.test/other" });
+    expect(offers()).toBe(1);
   });
 
   describe("dblclick child window lifecycle", () => {
@@ -2613,30 +2635,6 @@ describe("service worker handlers", () => {
   });
 
   describe("lifecycle handlers", () => {
-    it("onInstalled opens onboarding tab on install reason", async () => {
-      const mock = createChromeMock();
-      await loadSw(mock);
-
-      mock.emitInstalled("install");
-      await vi.runAllTimersAsync();
-
-      expect(mock.chrome.tabs.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          url: expect.stringContaining("onboarding"),
-        }),
-      );
-    });
-
-    it("onInstalled does NOT open onboarding on update reason", async () => {
-      const mock = createChromeMock();
-      await loadSw(mock);
-
-      mock.emitInstalled("update");
-      await vi.runAllTimersAsync();
-
-      expect(mock.chrome.tabs.create).not.toHaveBeenCalled();
-    });
-
     // The settings-change handler is observed through setAllTabsGray's tabs.query,
     // which it runs only for a local change to the suite settings key that turns
     // navigation protection off.
@@ -2797,6 +2795,9 @@ describe("service worker handlers", () => {
   });
 
   describe("cachedDefaultMode refresh on worker start (#303)", () => {
+    // The worker reads the allowlist at start too. These tests fail or hold back only the mode read.
+    const readsAllowlist = (keys: unknown) => Array.isArray(keys) && keys.includes(ALLOWLIST_KEY);
+
     it("paints a fresh top-frame nav gray when persisted mode is 'off' after a mid-session restart", async () => {
       const mock = createChromeMock();
       // Persisted mode is "off". loadSw simulates a mid-session MV3 restart: the
@@ -2834,7 +2835,8 @@ describe("service worker handlers", () => {
       // Persisted mode is "off", but the FIRST cachedDefaultMode read rejects (a transient
       // storage failure). The retry must recover "off" so the badge does not flash green.
       let localGetCalls = 0;
-      mock.chrome.storage.local.get = (async () => {
+      mock.chrome.storage.local.get = (async (keys: unknown) => {
+        if (readsAllowlist(keys)) return {};
         localGetCalls++;
         if (localGetCalls === 1) throw new Error("transient storage failure");
         return { [SUITE_SETTINGS_KEY]: { nav: { defaultMode: "off" } } };
@@ -3005,7 +3007,8 @@ describe("service worker handlers", () => {
       const localGate = new Promise<void>((r) => { releaseLocal = r; });
       const sessionGate = new Promise<void>((r) => { releaseSession = r; });
 
-      mock.chrome.storage.local.get = (async () => {
+      mock.chrome.storage.local.get = (async (keys: unknown) => {
+        if (readsAllowlist(keys)) return {};
         await localGate;
         return { [SUITE_SETTINGS_KEY]: { nav: { defaultMode: "off" } } };
       }) as unknown as typeof mock.chrome.storage.local.get;
@@ -3130,7 +3133,8 @@ describe("service worker handlers", () => {
       // Mode is "smart" (on) -> the baseline reset would paint GREEN. The escalation paints
       // red; with a naive deferred paint the late green would overwrite the red and hide the
       // threat. The chain-anchored reset must be ordered BEFORE the escalation so red wins.
-      mock.chrome.storage.local.get = (async () => {
+      mock.chrome.storage.local.get = (async (keys: unknown) => {
+        if (readsAllowlist(keys)) return {};
         await localGate;
         return { [SUITE_SETTINGS_KEY]: { nav: { defaultMode: "smart" } } };
       }) as unknown as typeof mock.chrome.storage.local.get;

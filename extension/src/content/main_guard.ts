@@ -23,6 +23,8 @@ import {
   endSameTaskRedirect,
   enforceMapSizeCap,
   exhaustRedirectAllowance,
+  isInPageLabel,
+  looksSameSite,
   matchesAnchorOpenIntent,
   pruneTimestampWindow,
   resolveChildNavigable,
@@ -50,12 +52,13 @@ const natives = globalThis.__navsentinelMainNatives!;
 if (!natives) throw new Error("Missing MAIN document-start natives");
 
 const NS_SOURCE = "__navsentinel__";
-const BRIDGE_INIT_TYPE = "ns-port-init";
+// The same name is in uiGuardLoaderTemplate (scripts/content-loader-contract.mjs).
+const BRIDGE_EVENT = "ns-main-port";
 const OPEN_TTL_MS = 800;
 const REDIRECT_TTL_MS = 1500;
 const TARGET_NAV_TTL_MS = 10000;
 const MAX_OPENS_PER_GESTURE = 1;
-// #943: how long a trusted click on a declared new-tab link lets the page open
+// #943: how long a trusted click on a link lets the page open
 // that link's own destination with window.open().
 const ANCHOR_OPEN_INTENT_TTL_MS = 1000;
 const MAX_REDIRECTS_PER_GESTURE = 2;
@@ -64,6 +67,8 @@ const REDIRECT_LIMITS: RedirectAllowanceLimits = {
   maxPerGesture: MAX_REDIRECTS_PER_GESTURE,
   maxPendingFollowUps: 8,
 };
+// What a click allows lasts longer, for slow sites; Strict keeps the short time.
+const CLICK_REDIRECT_LIMITS: RedirectAllowanceLimits = { ...REDIRECT_LIMITS, ttlMs: 5000 };
 const ALLOW_ONCE_TTL_MS = 1200;
 const BLOCKED_ACTION_TTL_MS = 5000;
 // Hard cap on live blockedActions entries. The TTL-only prune evicts nothing within a 5s
@@ -73,11 +78,6 @@ const BLOCKED_ACTION_TTL_MS = 5000;
 const MAX_BLOCKED_ACTIONS = 256;
 const MAX_POPUP_INTENT_VIEWPORT_SHARE = 0.35;
 const PROTOCOL_VERSION = 1;
-// Max time to wait for the isolated world to echo the bridge challenge before
-// the half-open handshake is torn down. Must be shorter than the isolated
-// side's total bridge-init budget (MAX_BRIDGE_INIT_MS = 10s) so a legitimate
-// retry can still re-establish after a dead or hostile first init is released.
-const BRIDGE_HANDSHAKE_TIMEOUT_MS = 3000;
 // 800ms covers accessibility settings with wider double-click windows (up to 900ms+).
 // Combined with window.open + opener.location correlation, FP risk from the wider
 // window is minimal.
@@ -96,16 +96,14 @@ const PUSHSTATE_RAPID_CAP = PUSHSTATE_RAPID_THRESHOLD * 2;
 
 let bridgePort: MessagePort | null = null;
 let bridgeSession: string | null = null;
-let bridgeVerified = false;
-let bridgeChallenge: string | null = null;
-let bridgeHandshakeTimer = 0;
-// Buffers messages produced before the bridge is verified. On overflow it keeps
+let bridgeOpen = false;
+// Buffers messages produced before the isolated world opens the bridge. On overflow it keeps
 // security-relevant alerts (never evicted by routine traffic) and the earliest
 // of equal-priority messages — see bridge_outbound.ts for the rationale.
 const pendingOutbound = new OutboundQueue(MAX_PENDING_OUTBOUND, RESERVED_SCARCE_OUTBOUND_SLOTS, natives.define);
 
 function postToIsolated(type: string, payload?: Record<string, unknown>): void {
-  if (!bridgePort || !bridgeSession || !bridgeVerified) {
+  if (!bridgePort || !bridgeSession || !bridgeOpen) {
     const message = { type, ...(payload !== undefined ? { payload } : {}) };
     pendingOutbound.enqueue(
       message,
@@ -130,47 +128,20 @@ function flushPendingOutbound(): void {
     const msg = items[index]!;
     postToIsolated(msg.type, msg.payload);
   }
-  // Surface any drop through the (now-verified) bridge so the isolated side can
+  // Surface any drop through the (now-open) bridge so the isolated side can
   // record it in the trusted event log — not silently discarded in production.
   if (dropped > 0) {
-    if (debug) {
-      console.debug(`[NavSentinel] dropped ${dropped} pre-verification bridge message(s) on overflow`);
-    }
     postToIsolated("ns-bridge-overflow", { dropped });
   }
 }
 
-function clearBridgeHandshakeTimer(): void {
-  if (bridgeHandshakeTimer) {
-    clearTimeout(bridgeHandshakeTimer);
-    bridgeHandshakeTimer = 0;
-  }
-}
-
-/**
- * Tear down a bridge handshake that never completed. Without this, a port whose
- * peer never echoes the challenge (a dead isolated context, or a hostile page
- * that posts a bridge init first and then stalls) would pin `bridgeSession`
- * forever — the `bridgeSession && data.session !== bridgeSession` guard would
- * then reject the real isolated world's init, permanently disabling the bridge
- * while messages buffer and drop. Releasing the half-open state lets a fresh
- * init (any session) re-establish. Buffered messages are preserved for it.
- */
-function failBridgeHandshake(): void {
-  bridgeHandshakeTimer = 0;
-  if (bridgeVerified) return;
-  try {
-    if (bridgePort) natives.close(bridgePort);
-  } catch {
-    /* port may already be closed */
-  }
-  bridgePort = null;
-  bridgeSession = null;
-  bridgeChallenge = null;
-  bridgeVerified = false;
-}
-
 let mode: "off" | "smart" | "strict" = "off";
+// The mode arrives from the isolated world, which loads asynchronously and took
+// more than ten seconds on a busy PC. Until then popups are held as in Smart
+// mode, with no time limit: a page used to open its ad in that gap. If the mode
+// turns out to be Off, the isolated world approves the held popups. Same-tab
+// form posts are not held here, because sign-in pages submit one while loading.
+let modeKnown = false;
 let debug = false;
 
 function syncJsBehaviorMonitor(): void {
@@ -198,8 +169,13 @@ const redirectAllowance = createRedirectAllowance();
 let sameTaskRedirectTimer = 0;
 let popupIntentArmed = false;
 let popupIntentClearTimer = 0;
+// What the latest trusted click landed on, for new-window authority: nothing
+// that asks for one (page background, text), an in-page control such as Play
+// or Close, or another visible, named control.
+let clickedControl: "none" | "in-page" | "control" = "none";
 let anchorOpenIntent: AnchorOpenIntent | null = null;
 let anchorOpenIntentEvent: MouseEvent | null = null;
+let anchorOpenIntentPlain = false;
 
 // --- DoubleClickjacking detection state ---
 // Tracks the timestamp of the last window.open call from this page.
@@ -262,12 +238,20 @@ function markAllowance(params: {
       target: typeof params.redirectTarget === "string" ? params.redirectTarget : "",
       ...(params.gestureTs !== undefined ? { gestureTs: params.gestureTs } : {}),
     },
-    REDIRECT_LIMITS,
+    params.gestureTs !== undefined && isSmart() ? CLICK_REDIRECT_LIMITS : REDIRECT_LIMITS,
   );
 }
 
 function isOff(): boolean {
   return mode === "off";
+}
+
+function popupGuardOff(): boolean {
+  return modeKnown && mode === "off";
+}
+
+function isSmart(): boolean {
+  return mode === "smart" || (mode === "off" && !popupGuardOff());
 }
 
 function setAllowOnce(url?: string): void {
@@ -354,6 +338,40 @@ function hasMeaningfulName(el: Element): boolean {
   );
 }
 
+/** Classify the control under a trusted click; see clickedControl. */
+function classifyClickedControl(target: EventTarget | null): typeof clickedControl {
+  try {
+    const el = findPopupIntentSource(target) ??
+      readCapturedClosest(target as Element, "a, [role='button']", nativeClosest);
+    if (!el || !isSafePopupIntentSource(el)) return "none";
+    const labels = [
+      readCapturedAttribute(el, "aria-label", nativeGetAttribute),
+      readCapturedAttribute(el, "title", nativeGetAttribute),
+      readCapturedAttribute(el, "value", nativeGetAttribute),
+      textLength(el) <= 32 ? nativeApply(nativeTextContent, el, []) : "",
+    ];
+    for (let index = 0; index < labels.length; index++) {
+      if (isInPageLabel(natives.trim(labels[index] ?? ""), natives)) return "in-page";
+    }
+    return "control";
+  } catch {
+    return "none";
+  }
+}
+
+/**
+ * Whether the clicked control may open a window on this URL. Play and Close act
+ * on the page, so they earn only their own site: ad scripts ride exactly those
+ * clicks, because a visible button used to allow any one popup.
+ */
+function controlMayOpen(url: string | undefined): boolean {
+  if (clickedControl !== "in-page") return clickedControl === "control";
+  const resolved = url ? resolveAgainstBase(url) : null;
+  if (resolved === null) return false;
+  const host = natives.split(natives.split(natives.url(resolved).origin, "//")[1] ?? "", ":")[0]!;
+  return looksSameSite(host, location.hostname, natives);
+}
+
 function looksLikePopupOpen(target?: string, features?: string): boolean {
   const normalizedTarget = natives.lower(natives.trim(target ?? ""));
   const normalizedFeatures = natives.lower(features ?? "");
@@ -396,9 +414,9 @@ function consumeOpenAllowance(url?: string | URL): "allow_once" | "allowed" | "n
   return "none";
 }
 
-function consumePopupIntentAllowance(target?: string, features?: string): boolean {
-  if (mode !== "smart") return false;
-  if (!popupIntentArmed) return false;
+function consumePopupIntentAllowance(url?: string, target?: string, features?: string): boolean {
+  if (!isSmart()) return false;
+  if (!popupIntentArmed || !controlMayOpen(url)) return false;
   if (!looksLikePopupOpen(target, features)) return false;
   if (openCount >= MAX_OPENS_PER_GESTURE) return false;
 
@@ -414,7 +432,8 @@ function consumePopupIntentAllowance(target?: string, features?: string): boolea
 // #943: one-shot, bound to the clicked link's origin and path, new-window
 // targets only. See AnchorOpenIntent in main_guard_helpers.ts.
 //
-// One tab per click: the page's open REPLACES the link's own navigation, never
+// One tab per click, except that a _blank link cancelled only after the click
+// still opens its own as well: the page's open REPLACES the link's own navigation, never
 // adds to it. While the arming click is still dispatching, NavSentinel cancels
 // that navigation itself; either way the open is allowed only if the click is
 // still the trusted original and its navigation is verifiably cancelled.
@@ -425,7 +444,7 @@ function consumePopupIntentAllowance(target?: string, features?: string): boolea
 // (composedPath, instanceof) remain page-overridable (#896), but none of them
 // can buy a second tab.
 function consumeAnchorOpenIntent(url: string | undefined, target: string | undefined): boolean {
-  if (mode !== "smart") return false;
+  if (!isSmart()) return false;
   if (openCount >= MAX_OPENS_PER_GESTURE) return false;
   const event = anchorOpenIntentEvent;
   // Resolve first: the match then compares absolute URLs, and an unresolvable
@@ -440,6 +459,8 @@ function consumeAnchorOpenIntent(url: string | undefined, target: string | undef
     // the original click.
     if (!event.isTrusted) return false;
     if (nativeApply(nativeEventPhase, event, []) !== 0) nativeApply(nativePreventDefault, event, []);
+    // After the click a page can still mark it cancelled, with the link's own move under way.
+    else if (anchorOpenIntentPlain) return false;
     // Whatever the phase, allow the open only once the link's own navigation is
     // really cancelled. A passive listener silently ignores preventDefault().
     if (!nativeApply(nativeDefaultPrevented, event, [])) return false;
@@ -467,7 +488,7 @@ function maybeArmPopupIntent(
   event: MouseEvent | PointerEvent,
   options?: { keyboardOnly?: boolean }
 ): void {
-  if (mode !== "smart" || !event.isTrusted) return;
+  if (!isSmart() || !event.isTrusted) return;
   if (options?.keyboardOnly) {
     if (!(event instanceof MouseEvent) || event.detail !== 0) return;
   } else {
@@ -536,22 +557,18 @@ function notifyAllowedTarget(url: string | URL | undefined, options?: { matchQue
   }
 }
 
+/** The submitter's own `form*` attribute when present, else the form's. Undefined is unreadable. */
+function submitAttribute(form: HTMLFormElement, submitter: HTMLElement | null | undefined, name: string): string | null | undefined {
+  const own = submitter ? readCapturedAttribute(submitter, `form${name}`, nativeGetAttribute) : null;
+  return own === null ? readCapturedAttribute(form, name, nativeGetAttribute) : own;
+}
+
+/** A missing, empty or invalid method means GET, on the submitter too (#688). */
 function isGetForm(form: HTMLFormElement, submitter?: HTMLElement | null): boolean {
-  const submitterMethod = submitter
-    ? readCapturedAttribute(submitter, "formmethod", nativeGetAttribute)
-    : null;
-  if (submitterMethod === undefined) return false;
-  if (submitterMethod) return natives.lower(submitterMethod) === "get";
-  const formMethod = readCapturedAttribute(form, "method", nativeGetAttribute);
-  if (formMethod === undefined) return false;
-  if (formMethod) return natives.lower(formMethod) === "get";
-  if (!nativeFormMethodGetter) return false;
-  try {
-    const idl = nativeApply(nativeFormMethodGetter, form, []);
-    return typeof idl === "string" && natives.lower(idl) === "get";
-  } catch {
-    return false;
-  }
+  const method = submitAttribute(form, submitter, "method");
+  if (method === undefined) return false;
+  const name = natives.lower(method ?? "");
+  return name !== "post" && name !== "dialog";
 }
 
 function registerBlockedAction(params: {
@@ -566,14 +583,13 @@ function registerBlockedAction(params: {
   // Every caller constructs this record locally. Keep the executable closure
   // private and forward only the same already-minimized description.
   const { action, ...description } = params;
-  natives.mapSet(blockedActions, id, { action, expiresAt: nowMs() + BLOCKED_ACTION_TTL_MS, ...description });
+  natives.mapSet(blockedActions, id, { action, expiresAt: modeKnown ? nowMs() + BLOCKED_ACTION_TTL_MS : Infinity, ...description });
   // Bound the Map against a synchronous flood the TTL prune can't catch (#301).
   enforceMapSizeCap(blockedActions, MAX_BLOCKED_ACTIONS, natives);
   postBlocked({ id, ...description });
 }
 
 const windowPrototype = Window.prototype;
-const nativeProtoOpen = windowPrototype.open;
 const nativeOpen = window.open;
 // Reuse the same captured prototypes throughout native-reader installation.
 const formPrototype = HTMLFormElement.prototype;
@@ -591,12 +607,33 @@ function capturedGetter<T>(proto: object, prop: string, fallback?: (self: never)
 const anchorPrototype = HTMLAnchorElement.prototype;
 const nativeGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const nativeAnchorHref = capturedGetter<string>(anchorPrototype, "href", () => "");
-const nativeAnchorTarget = capturedGetter<string>(anchorPrototype, "target", () => "");
 const nativeEventPhase = capturedGetter<number>(eventPrototype, "eventPhase", () => 0);
 const NativeEvent = Event;
 const nativeEventTimestamp = capturedGetter<number>(eventPrototype, "timeStamp", () => Number.NaN);
 const nativeDefaultPrevented = capturedGetter<boolean>(eventPrototype, "defaultPrevented", () => false);
 const nativePreventDefault = eventPrototype.preventDefault;
+const nativeEventType = capturedGetter<string>(eventPrototype, "type", () => "");
+const nativeComposedPath = eventPrototype.composedPath;
+const nativeDispatchEvent = EventTarget.prototype.dispatchEvent;
+const mousePrototype = MouseEvent.prototype;
+// Anything here but 0 or false makes a click on a link open a new window.
+const nativeClickModifiers = [
+  capturedGetter<unknown>(mousePrototype, "ctrlKey", () => false),
+  capturedGetter<unknown>(mousePrototype, "metaKey", () => false),
+  capturedGetter<unknown>(mousePrototype, "shiftKey", () => false),
+  capturedGetter<unknown>(mousePrototype, "button", () => 0),
+];
+const nativeEventTarget = capturedGetter<EventTarget | null>(eventPrototype, "target", () => null);
+const nativeStopImmediate = eventPrototype.stopImmediatePropagation;
+const nativeSubmitter = capturedGetter<HTMLElement | null>(SubmitEvent.prototype, "submitter", () => null);
+const nativeGetRootNode = nodePrototype.getRootNode;
+const nativeClick = HTMLElement.prototype.click;
+const nativeNodeType = capturedGetter<number>(nodePrototype, "nodeType", () => 0);
+const nativeParentNode = capturedGetter<Node | null>(nodePrototype, "parentNode", () => null);
+const nativeLocalName = capturedGetter<string>(Element.prototype, "localName", () => "");
+const nativeAssignedSlot = capturedGetter<Node | null>(Element.prototype, "assignedSlot", () => null);
+const nativeShadowHost = capturedGetter<Node | null>(ShadowRoot.prototype, "host", () => null);
+const nativeTextContent = capturedGetter<string | null>(nodePrototype, "textContent", () => "");
 const nativeFormRequestSubmit = formPrototype.requestSubmit as typeof formPrototype.requestSubmit | undefined;
 const NativeFormData = FormData;
 const formDataPrototype = FormData.prototype;
@@ -626,7 +663,10 @@ const earlyClosest = (globalThis as typeof globalThis & {
 }).__navsentinelMainClosest;
 const nativeClosest = typeof earlyClosest === "function" ? earlyClosest : undefined;
 const documentPrototype = Document.prototype;
-const nativeDocumentQuerySelector = documentPrototype.querySelector;
+// Page script cannot get here first: the guard is one classic document_start script (#1219).
+const nativeDocumentQuerySelectorAll = documentPrototype.querySelectorAll;
+const nativeNodeListItem = NodeList.prototype.item;
+const nativeBaseTarget = capturedGetter<string>(HTMLBaseElement.prototype, "target", () => "");
 const nativeCreateElement = documentPrototype.createElement;
 const nativeAttachShadow = elementPrototype.attachShadow;
 const nativeAppendChild = nodePrototype.appendChild;
@@ -721,6 +761,24 @@ function resolveAgainstBase(url: string): string | null {
   }
 }
 
+type AnyFunction = (...args: never[]) => unknown;
+
+/**
+ * Wrap the native in a Proxy that calls our handler. Pages test a function's
+ * text for "[native code]" and turn on evasions, or lock the visitor out, when
+ * a blocker replaced it; the proxy keeps that text, the name and the length.
+ * The trap object has no prototype, so a page that defines Object.prototype.get
+ * cannot add traps of its own.
+ */
+function nativeLooking(owner: object, prop: string, handler: AnyFunction): AnyFunction {
+  const native = (owner as Record<string, unknown>)[prop];
+  if (typeof native !== "function") return handler;
+  return new Proxy(native as AnyFunction, {
+    __proto__: null,
+    apply: (_native: unknown, self: unknown, args: never[]) => nativeApply(handler, self, args),
+  } as ProxyHandler<AnyFunction>);
+}
+
 /**
  * Install a patched method on an object/prototype as a WRITABLE + CONFIGURABLE
  * data property, preserving an existing own property's enumerability. Chromium
@@ -749,13 +807,12 @@ function softPatchProto(
   proto: object,
   prop: string,
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
-  value: Function,
-  label: string
+  value: Function
 ): void {
   try {
     const existing = Object.getOwnPropertyDescriptor(proto, prop);
     Object.defineProperty(proto, prop, {
-      value,
+      value: nativeLooking(proto, prop, value as AnyFunction),
       writable: true,
       configurable: true,
       enumerable: existing?.enumerable ?? false,
@@ -763,13 +820,8 @@ function softPatchProto(
   } catch {
     try {
       (proto as Record<string, unknown>)[prop] = value;
-      if (debug) {
-        console.debug(`[NavSentinel] softPatchProto fallback for ${label}, used assignment`);
-      }
     } catch {
-      if (debug) {
-        console.debug(`[NavSentinel] softPatchProto failed for ${label}`);
-      }
+      // Not configurable here; the page keeps the native.
     }
   }
 }
@@ -791,9 +843,7 @@ function callNativeOpen(
   target?: string,
   features?: string
 ): Window | null {
-  // Named DOM properties can make the prototype capture a non-function.
-  const native = typeof nativeProtoOpen === "function" ? nativeProtoOpen : nativeOpen;
-  return nativeApply(native, thisArg, [url, target, features]);
+  return nativeApply(nativeOpen, thisArg, [url, target, features]);
 }
 
 
@@ -816,7 +866,8 @@ function isFormSelfTarget(formTarget: string): boolean {
   const t = natives.lower(formTarget);
   if (t === "_self") return true;
   if (t === "_top" || t === "_parent" || t === "_blank") return false;
-  return formTarget === window.name;
+  // Through the getter: a page can put its own `name` on the window.
+  return formTarget === (nativeWindowNameGetter ? nativeApply(nativeWindowNameGetter, window, []) : window.name);
 }
 
 interface DirectChildFormTarget {
@@ -874,25 +925,36 @@ function childNavigableView(): ChildNavigableView | null {
   }
 }
 
+/** The document's `<base target>`, or "". */
+function baseTarget(): string {
+  const bases = nativeApply(nativeDocumentQuerySelectorAll, document, ["base[target]"]) as NodeListOf<Element>;
+  // Not `bases[index]`: past the end that reads the prototype, where a page getter could retarget the form.
+  for (let index = 0, base: Element | null; (base = nativeApply(nativeNodeListItem, bases, [index]) as Element | null); index++) {
+    try {
+      return nativeApply(nativeBaseTarget, base, []);
+    } catch {
+      // The selector also matches an SVG `base`, which the browser ignores.
+    }
+  }
+  return "";
+}
+
 /**
- * Read the legacy form target with document-start-captured DOM methods. This
+ * Read the legacy form target with document-start-captured DOM methods. Chrome
+ * falls back to `<base target>` for an empty target as well as a missing one. This
  * closes the #896 prototype-tampering route for this new exemption without
  * claiming to solve that issue's other existing MAIN-world reads.
  */
-function readLegacyFormTarget(form: HTMLFormElement): string {
+function readLegacyFormTarget(form: Element): string {
   const fromForm = nativeApply(nativeElementGetAttribute, form, ["target"]) as string | null;
-  if (fromForm !== null) return fromForm;
-  const base = nativeApply(nativeDocumentQuerySelector, document, ["base[target]"]) as Element | null;
-  if (!base) return "";
-  return (nativeApply(nativeElementGetAttribute, base, ["target"]) as string | null) ?? "";
+  return fromForm || baseTarget();
 }
 
 /** Resolve the effective target to the exact direct-child WindowProxy, if any. */
-function resolveDirectChildFormTarget(form: HTMLFormElement): DirectChildFormTarget | null {
+function resolveDirectChildFormTarget(form: HTMLFormElement, name = readLegacyFormTarget(form)): DirectChildFormTarget | null {
   try {
     const view = childNavigableView();
     if (!view) return null;
-    const name = readLegacyFormTarget(form);
     const child = resolveChildNavigable(name, view);
     return child === null ? null : { name, child };
   } catch {
@@ -1132,8 +1194,8 @@ function patchedOpen(
 
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
-  if (isOff() || (isSubframe() && isSubframeSelfTarget(target)) ||
-      consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(target, features)) {
+  if (popupGuardOff() || (isSubframe() && isSubframeSelfTarget(target)) ||
+      consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
     notifyAllowedTarget(url);
     recordWindowOpen();
@@ -1145,7 +1207,8 @@ function patchedOpen(
   if (consumeAnchorOpenIntent(url, target)) {
     postAllowed("window_open", url, target);
     recordWindowOpen();
-    return callNativeOpen(receiver, url, target, features);
+    // Open the address that was checked: the native could resolve it against a frame's base.
+    return callNativeOpen(receiver, resolveAgainstBase(url!)!, target, features);
   }
 
   // #900: resolve once, against the base URL in force now, so the prompt shows
@@ -1172,13 +1235,7 @@ function patchedOpen(
 }
 
 function resolveFormAction(form: HTMLFormElement, submitter?: HTMLElement | null): string | undefined {
-  const submitterAction = submitter
-    ? readCapturedAttribute(submitter, "formaction", nativeGetAttribute)
-    : null;
-  if (submitterAction === undefined) return undefined;
-  const raw = submitterAction !== null
-    ? submitterAction
-    : readCapturedAttribute(form, "action", nativeGetAttribute);
+  const raw = submitAttribute(form, submitter, "action");
   if (raw === undefined) return undefined;
   return resolveFormActionUrl(raw, location.href, documentBaseUrl(), natives) ?? undefined;
 }
@@ -1216,7 +1273,7 @@ function resolveFormAction(form: HTMLFormElement, submitter?: HTMLElement | null
  * `client_redirect`/`server_redirect`/`link` commits, not for user-typed ones,
  * only when no allowance covers the commit, only when a previous URL is known,
  * not inside the 6s rollback-suppress window, and NOT for a same-registrable-
- * domain hop that follows no recent user-navigation context (a deliberate
+ * domain hop (a deliberate
  * false-positive trade — see the "Exactly when the rollback layer fires"
  * section of `docs/Architecture_and_Data_Flow.md` for the full list). The
  * @rollback lane exercises this via gym fixtures that navigate with a plain
@@ -1233,25 +1290,58 @@ function resolveFormAction(form: HTMLFormElement, submitter?: HTMLElement | null
  * Chromium moved these members off the instance.
  */
 
+function opensWindow(target: string): boolean {
+  const name = natives.lower(target);
+  return !isFormSelfTarget(target) && name !== "_top" && name !== "_parent";
+}
+
+/** The target the browser will use for this submission (#688). Null is unreadable. */
+function effectiveFormTarget(form: HTMLFormElement, submitter?: HTMLElement | null): string | null {
+  try {
+    const own = submitter ? readCapturedAttribute(submitter, "formtarget", nativeGetAttribute) : null;
+    if (own === undefined) return null;
+    const target = own ?? readCapturedFormTarget(form, nativeFormTargetGetter);
+    return target === "" ? baseTarget() : target;
+  } catch {
+    return null;
+  }
+}
+
+function formOpensWindow(form: HTMLFormElement, target: string | null): boolean {
+  return target === null || (opensWindow(target) && resolveDirectChildFormTarget(form, target) === null);
+}
+
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
 function dispatchFormSubmit(
   form: HTMLFormElement,
   request: boolean,
   submitter?: HTMLElement | null,
+  proceed?: () => void,
 ): void {
   const kind = request ? "form_request_submit" : "form_submit";
   const actionUrl = resolveFormAction(form, submitter);
+  const target = effectiveFormTarget(form, submitter);
+  const method = submitAttribute(form, submitter, "method");
+  const enctype = submitAttribute(form, submitter, "enctype");
   const invokeNative = (): void => {
-    // Preserve native receiver, argument count and exception behavior.
-    if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
-    else nativeApply(nativeFormSubmit, form, []);
+    // This submit is judged already, even inside a scripted click.
+    const outer = inScriptedClick;
+    inScriptedClick = false;
+    try {
+      // Preserve native receiver, argument count and exception behavior.
+      if (request) nativeApply(nativeFormRequestSubmit!, form, [submitter]);
+      else nativeApply(nativeFormSubmit, form, []);
+    } finally {
+      inScriptedClick = outer;
+    }
   };
   const allow = (notifyTab = true): void => {
     postAllowed(kind, actionUrl);
     if (notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
-    invokeNative();
+    (proceed ?? invokeNative)();
   };
-  if (isOff()) {
+  const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
+  if (isOff() && !opensPopup) {
     allow();
     return;
   }
@@ -1266,9 +1356,11 @@ function dispatchFormSubmit(
     postAllowed(kind, childReplay.actionUrl);
     return;
   }
-  const capturedFormTarget = readCapturedFormTarget(form, nativeFormTargetGetter);
-  const childSelf = isSubframe() && capturedFormTarget !== null && isFormSelfTarget(capturedFormTarget);
+  const childSelf = isSubframe() && target !== null && isFormSelfTarget(target);
+  // A click anywhere may resubmit a page's own form, but a form that opens a
+  // window is a popup: it needs a click on a control, like window.open().
   if (childReplay.status === "not-child" &&
+      (!opensPopup || controlMayOpen(actionUrl)) &&
       (childSelf || consumeRedirectAllowance(actionUrl) !== "none")) {
     // A child self-submit authorizes only that child, never a later top-tab navigation.
     allow(!childSelf);
@@ -1280,8 +1372,11 @@ function dispatchFormSubmit(
     kind,
     ...(blockedActionUrl !== undefined ? { url: blockedActionUrl } : {}),
     action: () => {
-      // The form and optional submitter remain live while approval waits (#890).
-      if (resolveFormAction(form, submitter) !== blockedActionUrl) return;
+      // The form and optional submitter remain live while approval waits (#890, #688).
+      if (resolveFormAction(form, submitter) !== blockedActionUrl ||
+          effectiveFormTarget(form, submitter) !== target ||
+          submitAttribute(form, submitter, "method") !== method ||
+          submitAttribute(form, submitter, "enctype") !== enctype) return;
       invokeNative();
     },
   });
@@ -1292,12 +1387,12 @@ function patchForms(): void {
     dispatchFormSubmit(this, false);
   };
   // Keep the writable/configurable wrapper and native argument signatures (#349).
-  softPatchProto(formPrototype, "submit", patchedFormSubmit, "HTMLFormElement.prototype.submit");
+  softPatchProto(formPrototype, "submit", patchedFormSubmit);
   if (nativeFormRequestSubmit) {
     const patchedFormRequestSubmit = function (this: HTMLFormElement, submitter?: HTMLElement | null): void {
       dispatchFormSubmit(this, true, submitter);
     };
-    softPatchProto(formPrototype, "requestSubmit", patchedFormRequestSubmit, "HTMLFormElement.prototype.requestSubmit");
+    softPatchProto(formPrototype, "requestSubmit", patchedFormRequestSubmit);
   }
 }
 
@@ -1305,19 +1400,129 @@ function patchOpen(): void {
   // Writable+configurable (#349): a frozen window.open threw when a page wrapped it
   // (analytics commonly do `window.open = wrapper`). The popup gate is the
   // gesture/allowance check inside patchedOpen, not the descriptor.
-  softPatchProto(window, "open", patchedOpen, "window.open");
+  softPatchProto(window, "open", patchedOpen);
 
-  if (Window.prototype.open !== patchedOpen) {
-    const protoWrapper = function (
-      this: Window,
-      url?: string | URL,
-      target?: string,
-      features?: string
-    ): Window | null {
-      return nativeApply(patchedOpen, this, [url, target, features]);
-    };
-    softPatchProto(Window.prototype, "open", protoWrapper, "Window.prototype.open");
+  // Only the window itself has `open` in Chrome. A prototype copy would add
+  // nothing but a way for pages to recognise the extension.
+}
+
+/** The link a click on this node follows, also through slots and open shadow roots. */
+function linkAround(node: unknown): Element | null {
+  for (let at = node; at;) {
+    const type = nativeApply(nativeNodeType, at, []);
+    if (type === 1) {
+      const name = nativeApply(nativeLocalName, at, []);
+      if (name === "a" || name === "area") return at as Element;
+    }
+    at = (type === 1 && nativeApply(nativeAssignedSlot, at, [])) || nativeApply(nativeParentNode, at, []) ||
+      (type === 11 && nativeApply(nativeShadowHost, at, []));
   }
+  return null;
+}
+
+/**
+ * Hold a scripted click on a link that would open a window to the window.open()
+ * policy. The isolated world judges only plain clicks on `_blank` links in the
+ * document, and only once it has loaded. Outside the document no listener sees
+ * the click at all. Same-tab links and real downloads keep working untouched.
+ */
+function holdScriptedLink(node: EventTarget, event?: Event): boolean {
+  if (popupGuardOff()) return false;
+  try {
+    const link = linkAround(node);
+    if (!link) return false;
+    const read = (name: string) => readCapturedAttribute(link, name, nativeGetAttribute);
+    const url = resolveAgainstBase(read("href") ?? read("xlink:href") ?? "");
+    if (url === null || !natives.test(/^(?:https?|blob):/, url)) return false;
+    // `download` is honoured only for blob: and same-origin links.
+    if (read("download") !== null && natives.url(url).origin === location.origin) return false;
+    let modified = false;
+    if (event) {
+      for (let index = 0; index < nativeClickModifiers.length; index++) {
+        // A plain Event has none of these: the getter throws.
+        try { modified ||= !!nativeApply(nativeClickModifiers[index]!, event, []); } catch { /* not a MouseEvent */ }
+      }
+    }
+    const target = readLegacyFormTarget(link);
+    if (!modified && !opensWindow(target)) return false;
+    if (!modified && modeKnown && natives.lower(target) === "_blank" && nativeNodeIsConnectedGetter &&
+        nativeApply(nativeNodeIsConnectedGetter, node as Node, [])) return false;
+
+    const allowed = consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, "_blank");
+    if (allowed) {
+      postAllowed("window_open", url, "_blank");
+      notifyAllowedTarget(url);
+      recordWindowOpen();
+      return false;
+    }
+    registerBlockedAction({
+      kind: "window_open",
+      url,
+      target: "_blank",
+      action: () => {
+        recordWindowOpen();
+        callNativeOpen(window, url, "_blank");
+      },
+    });
+    return true;
+  } catch {
+    // Not a node, or not an element: the native call handles it.
+    return false;
+  }
+}
+
+let inScriptedClick = false;
+
+/** Judge a form that a scripted click submits into a new window like requestSubmit(). */
+function judgeScriptedSubmit(event: Event): void {
+  if (!inScriptedClick || !event.isTrusted || popupGuardOff() || nativeApply(nativeDefaultPrevented, event, [])) return;
+  const form = nativeApply(nativeEventTarget, event, []) as HTMLFormElement;
+  const submitter = nativeApply(nativeSubmitter, event, []);
+  if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) return;
+  // Such a form only closes its dialog, whatever its target.
+  if (natives.lower(submitAttribute(form, submitter, "method") ?? "") === "dialog") return;
+  let allowed = false;
+  dispatchFormSubmit(form, true, submitter, () => { allowed = true; });
+  if (allowed) return;
+  nativeApply(nativePreventDefault, event, []);
+  nativeApply(nativeStopImmediate, event, []);
+}
+
+/** The browser fires the submit event before the click returns, so this flag covers it. */
+function runScriptedClick<T>(node: EventTarget, run: () => T): T {
+  const outer = inScriptedClick;
+  inScriptedClick = true;
+  try {
+    try {
+      // A submit event stays inside its shadow root; the window never sees it.
+      const root = nativeApply(nativeGetRootNode, node as Node, []);
+      if (nativeApply(nativeNodeType, root, []) === 11) natives.on(root as Document, "submit", judgeScriptedSubmit, true);
+    } catch { /* The window, not a node. */ }
+    return run();
+  } finally {
+    inScriptedClick = outer;
+  }
+}
+
+function patchScriptedClicks(): void {
+  onPage(window, "submit", judgeScriptedSubmit);
+  softPatchProto(HTMLElement.prototype, "click", function (this: HTMLElement): void {
+    if (!holdScriptedLink(this)) runScriptedClick(this, () => nativeApply(nativeClick, this, []));
+  });
+  softPatchProto(EventTarget.prototype, "dispatchEvent", function (this: EventTarget, event: Event): boolean {
+    let isClick = false;
+    try {
+      const type = nativeApply(nativeEventType, event, []);
+      isClick = type === "click" || type === "auxclick";
+    } catch {
+      // Not an Event: the native call throws its own TypeError.
+    }
+    if (isClick && holdScriptedLink(this, event)) return true;
+    // eslint-disable-next-line prefer-rest-params -- Forward the supplied argument count untouched.
+    const args = arguments as unknown as [Event];
+    const run = () => nativeApply(nativeDispatchEvent, this, args);
+    return isClick ? runScriptedClick(this, run) : run();
+  });
 }
 
 function handleBridgeMessage(message: unknown): void {
@@ -1328,7 +1533,7 @@ function handleBridgeMessage(message: unknown): void {
     session?: string;
     id?: string;
     mode?: "off" | "smart" | "strict";
-    debug?: boolean;
+    debug?: boolean; stop?: boolean;
     allowOpen?: boolean;
     allowRedirect?: boolean;
     restrictRedirectTarget?: boolean;
@@ -1345,8 +1550,16 @@ function handleBridgeMessage(message: unknown): void {
   }
 
   if (data.type === "ns-config") {
-    if (data.mode) mode = data.mode;
+    if (data.mode) {
+      mode = data.mode;
+      if (!modeKnown) {
+        modeKnown = true;
+        // Nobody could answer these before now, so their time starts here.
+        natives.mapEach(blockedActions, (entry) => { entry.expiresAt = nowMs() + BLOCKED_ACTION_TTL_MS; });
+      }
+    }
     if (typeof data.debug === "boolean") debug = data.debug;
+    stopped ||= data.stop === true;
     syncJsBehaviorMonitor();
     postToIsolated("ns-config-ack", { mode, debug });
     return;
@@ -1375,14 +1588,6 @@ function handleBridgeMessage(message: unknown): void {
         ? { gestureTs: data.gestureTs }
         : {})
     });
-    if (debug) {
-      console.debug("[NavSentinel] allowance", {
-        allowOpen,
-        allowRedirect,
-        openUntil: allowOpenUntil,
-        redirectUntil: redirectAllowance.until
-      });
-    }
     return;
   }
 
@@ -1398,13 +1603,26 @@ function handleBridgeMessage(message: unknown): void {
   }
 }
 
-window.addEventListener(
+// document.open() erases every listener in the window, in every world, but not a
+// MutationObserver (see persistent_listener.ts). Re-adding a present listener
+// is a no-op that keeps its place.
+const pageListeners: Array<() => void> = [];
+function onPage<K extends keyof WindowEventMap>(target: Window | Document, type: K, listener: (event: WindowEventMap[K]) => void): void {
+  const add = () => natives.on(target, type, listener, true);
+  natives.push(pageListeners, add);
+  add();
+}
+new MutationObserver(() => {
+  for (let index = 0; index < pageListeners.length; index++) pageListeners[index]!();
+}).observe(document, { childList: true });
+
+onPage(
+  window,
   "pointerdown",
   (event) => {
     if (!(event instanceof PointerEvent)) return;
     if (event.isTrusted) lastGestureTs = nowMs();
-  },
-  true
+  }
 );
 
 function findSuspiciousShadowAnchor(e: MouseEvent): HTMLAnchorElement | null {
@@ -1420,15 +1638,23 @@ function findSuspiciousShadowAnchor(e: MouseEvent): HTMLAnchorElement | null {
   return null;
 }
 
-window.addEventListener(
+onPage(
+  window,
   "click",
   (event) => {
+    // Before the class check: a page can replace window.MouseEvent.
+    if (event.isTrusted) {
+      lastGestureTs = nowMs();
+      // Later the isolated world's grant starts each click's count.
+      if (!modeKnown) openCount = 0;
+      // Inside a web component event.target is the component, not its button.
+      clickedControl = classifyClickedControl(nativeApply(nativeComposedPath, event, [])[0] ?? null);
+    }
     if (!(event instanceof MouseEvent)) return;
-    if (event.isTrusted) lastGestureTs = nowMs();
     maybeArmPopupIntent(event);
     maybeArmPopupIntent(event, { keyboardOnly: true });
 
-    if (mode !== "off" && event.isTrusted) {
+    if (!popupGuardOff() && event.isTrusted) {
       const shadowAnchor = findSuspiciousShadowAnchor(event);
       if (shadowAnchor) {
         event.preventDefault();
@@ -1441,8 +1667,7 @@ window.addEventListener(
         });
       }
     }
-  },
-  true
+  }
 );
 
 // #864: arm the form-submit allowance for the trusted click's OWN task. The
@@ -1466,10 +1691,11 @@ window.addEventListener(
 // never declared. Child frames therefore keep waiting for the isolated grant,
 // and a same-task child-frame submit stays gated as before #864.
 const nativeSetTimeout = window.setTimeout.bind(window);
-document.addEventListener(
+onPage(
+  document,
   "click",
   (event) => {
-    if (!(event instanceof MouseEvent) || !event.isTrusted || isOff() || isSubframe()) return;
+    if (!(event instanceof MouseEvent) || !event.isTrusted || popupGuardOff() || isSubframe()) return;
     armSameTaskRedirect(redirectAllowance, nowMs(), nativeApply(nativeEventTimestamp, event, []), { restrict: false, target: "" }, REDIRECT_LIMITS, natives);
     if (!sameTaskRedirectTimer) {
       sameTaskRedirectTimer = nativeSetTimeout(() => {
@@ -1477,133 +1703,78 @@ document.addEventListener(
         endSameTaskRedirect(redirectAllowance);
       }, 0);
     }
-  },
-  true
+  }
 );
 
-// #943: a trusted click on a visible, named `<a target="_blank">` arms a
+// #943: a trusted click on a visible, named link arms a
 // one-shot window.open() allowance for that link's own destination, so a page
 // that cancels the click and opens the link itself (YouTube's embedded "Watch
-// on YouTube") is not blocked. Like the #864 listener this is on `document` in
+// on YouTube", or Canva's plain links) is not blocked. A link need not declare
+// a new tab: its own click would load the same page here. Like the #864 listener this is on `document` in
 // the capture phase, after every window-capture listener: a click the isolated
 // world stops (its new-tab prompt calls stopImmediatePropagation) never arms
 // it. It covers child frames too, because the allowance is bound to the
 // destination the link declares, which the native click would have opened.
-document.addEventListener(
+onPage(
+  document,
   "click",
   (event) => {
     if (!(event instanceof MouseEvent) || !event.isTrusted) return;
     anchorOpenIntent = null;
     anchorOpenIntentEvent = null;
-    if (mode !== "smart" || event.button !== 0) return;
+    if (!isSmart() || event.button !== 0) return;
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const anchor = findDeclaredNewTabAnchor(event);
+    // The nearest link owns the click.
+    const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement) as HTMLAnchorElement | undefined;
     if (!anchor || !isSafePopupIntentSource(anchor)) return;
-    let href: string;
     try {
-      href = nativeApply(nativeAnchorHref, anchor, []);
+      const target = natives.lower(natives.trim(readLegacyFormTarget(anchor)));
+      anchorOpenIntentPlain = target !== "_blank";
+      // A plain link into a named frame, or to a file, is not asking for a tab.
+      if (anchorOpenIntentPlain && ((target !== "" && target !== "_self") ||
+          readCapturedAttribute(anchor, "download", nativeGetAttribute) !== null)) return;
+      anchorOpenIntent = anchorOpenIntentFor(nativeApply(nativeAnchorHref, anchor, []), nowMs(), ANCHOR_OPEN_INTENT_TTL_MS, natives, anchorOpenIntentPlain);
     } catch {
       return;
     }
-    anchorOpenIntent = anchorOpenIntentFor(href, nowMs(), ANCHOR_OPEN_INTENT_TTL_MS, natives);
     anchorOpenIntentEvent = anchorOpenIntent ? event : null;
-  },
-  true
-);
-
-function findDeclaredNewTabAnchor(event: MouseEvent): HTMLAnchorElement | null {
-  for (const node of event.composedPath()) {
-    if (!(node instanceof HTMLAnchorElement)) continue;
-    // The nearest link owns the click; only a declared new-tab link qualifies.
-    // Read through the captured getter: an own-property spoof cannot fake it.
-    try {
-      return natives.lower(natives.trim(nativeApply(nativeAnchorTarget, node, []))) === "_blank" ? node : null;
-    } catch {
-      return null;
-    }
   }
-  return null;
-}
-
-function generateChallenge(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-natives.on(window,
-  "message",
-  (event) => {
-    if (natives.source(event) !== window) return;
-    const data = natives.data(event) as {
-      source?: string;
-      type?: string;
-      v?: number;
-      session?: string;
-    };
-    if (!data || data.source !== NS_SOURCE || data.v !== PROTOCOL_VERSION) return;
-    if (data.type !== BRIDGE_INIT_TYPE || typeof data.session !== "string" || !data.session) return;
-    // Only a VERIFIED bridge pins its session — that prevents post-verification
-    // hijack by a *different* session. An unverified session has not proven
-    // legitimacy, so a fresh init (e.g. the real isolated world arriving after a
-    // hostile page raced an init first) are allowed to take over the handshake
-    // instead of being locked out.
-    //
-    // Residual init-auth limits (best-effort; the session travels in a
-    // page-visible postMessage and the challenge is echoable, so this is not a
-    // hard boundary — all tracked in #186): a main-world attacker can (a) replay
-    // the known session to re-pin even a verified bridge, and (b) thrash repeated
-    // inits to keep the bridge unverified until the isolated side disables the
-    // guard (~10s). Both are strictly less severe than the permanent lockout this
-    // change replaced; the real fix is SW-vouched init authentication (#186).
-    if (bridgeVerified && bridgeSession && data.session !== bridgeSession) return;
-
-    const nextPort = natives.ports(event)?.[0];
-    if (!(nextPort instanceof MessagePort)) return;
-
-    natives.stop(event);
-
-    // A new init supersedes any handshake already in progress; drop its timer.
-    clearBridgeHandshakeTimer();
-    if (bridgePort) natives.close(bridgePort);
-    bridgePort = nextPort;
-    bridgeSession = data.session;
-    bridgeVerified = false;
-    bridgeChallenge = generateChallenge();
-
-    natives.listen(bridgePort, (bridgeEvent) => {
-      const msg = natives.data(bridgeEvent) as { source?: string; type?: string; challenge?: string };
-      if (!bridgeVerified) {
-        if (msg && msg.source === NS_SOURCE && msg.type === "ns-challenge-response" && msg.challenge === bridgeChallenge) {
-          clearBridgeHandshakeTimer();
-          bridgeVerified = true;
-          bridgeChallenge = null;
-          postToIsolated("ns-bridge-ready");
-          flushPendingOutbound();
-        }
-        return;
-      }
-      handleBridgeMessage(msg);
-    });
-    natives.start(bridgePort);
-
-    natives.post(bridgePort, {
-      source: NS_SOURCE,
-      type: "ns-challenge",
-      v: PROTOCOL_VERSION,
-      session: bridgeSession,
-      challenge: bridgeChallenge
-    });
-
-    // If the peer never echoes the challenge, release the half-open handshake
-    // so a fresh init can re-establish the bridge instead of deadlocking.
-    bridgeHandshakeTimer = window.setTimeout(failBridgeHandshake, BRIDGE_HANDSHAKE_TIMEOUT_MS);
-  },
-  true
 );
+
+/**
+ * Hand the isolated world its end of a private channel (#186). Both worlds run
+ * at document_start, the isolated loader first, so this event is delivered
+ * before any page script exists: the page can neither see the port nor offer
+ * its own. The guard accepts no bridge from the page, then or later.
+ * One exception: Chrome keeps the window of a same-origin frame created with a
+ * `src`, so the embedding page can listen on it, or replace its natives, before
+ * this runs. Nothing inside that frame can be trusted to prevent it.
+ */
+function openBridge(): void {
+  const channel = new MessageChannel();
+  bridgePort = channel.port1;
+  natives.listen(bridgePort, (event) => {
+    const message = natives.data(event) as { source?: string; type?: string; session?: string } | null;
+    if (bridgeOpen) {
+      handleBridgeMessage(message);
+    } else if (message?.source === NS_SOURCE && message.type === "ns-bridge-open" && message.session) {
+      bridgeSession = message.session;
+      bridgeOpen = true;
+      postToIsolated("ns-bridge-ready");
+      flushPendingOutbound();
+    }
+  });
+  natives.start(bridgePort);
+  window.dispatchEvent(new MessageEvent(BRIDGE_EVENT, { ports: [channel.port2] }));
+}
+openBridge();
 
 // --- Clipboard API patching ---
 // (Command keyword matching lives in ./command_keywords, shared with the
 // isolated-world detector and tests so the three copies cannot drift. #810)
+
+/** Consent was withdrawn while this page was open (#455): look at no more clipboard text. */
+let stopped = false;
 
 function patchClipboard(): void {
   if (typeof navigator === "undefined" || !navigator.clipboard) return;
@@ -1615,18 +1786,19 @@ function patchClipboard(): void {
   // Share the unchanged successful-write receipt across text, item and
   // non-text fallback paths without retaining the clipboard contents.
   function recordClipboardWrite(contentLength: number, cmdLike: boolean): void {
+    if (stopped) return;
     postToIsolated("ns-clipboard-write", {
       ts: nowMs(), contentLength, looksLikeCommand: cmdLike,
     });
   }
 
   if (nativeClipboardWriteText) {
-    try {
-      clip.writeText = async function (this: Clipboard, data: string): Promise<void> {
+    {
+      softPatchProto(clip, "writeText", async function (this: Clipboard, data: string): Promise<void> {
         // WebIDL string conversion is observable and may throw. An async
         // wrapper preserves native Promise rejection, including missing args.
         const text = `${data}`;
-        const cmdLike = looksLikeCommand(text);
+        const cmdLike = !stopped && looksLikeCommand(text);
         const len = text.length;
         // eslint-disable-next-line prefer-rest-params -- Keep native arity and distinguish omitted data from explicit undefined.
         if (arguments.length) arguments[0] = text;
@@ -1634,27 +1806,19 @@ function patchClipboard(): void {
         const result = await nativeApply(nativeClipboardWriteText!, this, arguments);
         // Failed native writes must not produce a successful-write receipt.
         recordClipboardWrite(len, cmdLike);
-        if (debug) {
-          console.debug("[NavSentinel] clipboard.writeText intercepted", {
-            length: len,
-            looksLikeCommand: cmdLike,
-          });
-        }
         return result;
-      };
-    } catch {
-      // clipboard.writeText may not be configurable in all contexts
+      });
     }
   }
 
   if (nativeClipboardWrite) {
-    try {
-      clip.write = function (this: Clipboard, data: ClipboardItem[]): Promise<void> {
+    {
+      softPatchProto(clip, "write", function (this: Clipboard, data: ClipboardItem[]): Promise<void> {
         // Snapshot the items the browser is about to write: reading the page's
         // array after the write lets it swap in a benign item first (#1166).
         let items: ClipboardItem[] = [];
         try {
-          items = [...data];
+          if (!stopped) items = [...data];
         } catch {
           // Non-iterable input: the native write rejects it below.
         }
@@ -1681,14 +1845,9 @@ function patchClipboard(): void {
           if (!inspected) {
             recordClipboardWrite(-1, false);
           }
-          if (debug) {
-            console.debug("[NavSentinel] clipboard.write intercepted");
-          }
           return result;
         });
-      };
-    } catch {
-      // clipboard.write may not be configurable in all contexts
+      });
     }
   }
 }
@@ -1808,7 +1967,7 @@ function patchHistory(): void {
       return result;
     };
     // Observational hooks stay wrappable by strict-mode SPA routers.
-    softPatchProto(History.prototype, method, patchedHistory, `History.prototype.${method}`);
+    softPatchProto(History.prototype, method, patchedHistory);
   }
 }
 
@@ -1836,9 +1995,6 @@ function patchOpenerLocation(): void {
     lastOpenerNavTs = nowMs();
     lastOpenerNavUrl = url;
     postToIsolated("ns-dblclick-opener-nav", { url, ts: lastOpenerNavTs });
-    if (debug) {
-      console.debug("[NavSentinel] opener.location write intercepted", { url });
-    }
     return url;
   }
 
@@ -1961,25 +2117,21 @@ function patchOpenerLocation(): void {
       },
       configurable: false
     });
-  } catch (e) {
+  } catch {
     // Some environments (cross-origin) may prevent redefining window.opener.
     // Fall back gracefully -- the SW child-close correlation still works.
-    if (debug) {
-      console.debug("[NavSentinel] patchOpenerLocation failed, SW fallback active", e);
-    }
   }
 }
 
 // Also intercept document.execCommand("copy") as an evasion vector. Wrapped on
 // Document.prototype for the same reason as the clipboard methods (#1166).
 const nativeExecCommand = document.execCommand;
-try {
-  Document.prototype.execCommand = function (this: Document, command: string): boolean {
+softPatchProto(documentPrototype, "execCommand", function (this: Document, command: string): boolean {
     // Convert once, as the native would, so a stateful command object cannot
     // say "copy" to the browser and something else to this check; and cover
     // "cut". The selection is read first because a cut deletes it (#1166).
     const name = `${command}`;
-    const clipLike = natives.test(/^c(opy|ut)$/i, name);
+    const clipLike = !stopped && natives.test(/^c(opy|ut)$/i, name);
     let selText = "";
     if (clipLike) {
       try {
@@ -1994,22 +2146,16 @@ try {
     // eslint-disable-next-line prefer-rest-params -- Forward the original supplied count and untouched extra arguments.
     const result = nativeApply(nativeExecCommand, this, arguments);
     // Only emit clipboard event when the copy or cut actually succeeded
-    if (clipLike && result && !isOff()) {
+    if (clipLike && result && !popupGuardOff()) {
       const cmdLike = looksLikeCommand(selText);
       postToIsolated("ns-clipboard-write", {
         ts: nowMs(),
         contentLength: selText.length || -1,
         looksLikeCommand: cmdLike,
       });
-      if (debug) {
-        console.debug("[NavSentinel] copy/cut intercepted", selText.length, cmdLike);
-      }
     }
     return result;
-  } as typeof Document.prototype.execCommand;
-} catch {
-  // execCommand may not be configurable
-}
+  });
 
 /**
  * Track double-click timing for DoubleClickjacking correlation.
@@ -2017,7 +2163,8 @@ try {
  * fired between them, notify the isolated world.
  */
 let lastClickTs = 0;
-window.addEventListener(
+onPage(
+  window,
   "click",
   () => {
     const now = nowMs();
@@ -2037,8 +2184,7 @@ window.addEventListener(
       }
     }
     lastClickTs = now;
-  },
-  true
+  }
 );
 
 // patchOpenerLocation must run first to capture window.opener before any
@@ -2047,6 +2193,7 @@ patchOpenerLocation();
 patchOpen();
 // No patchLocation(): see LOCATION_INTERCEPTION_BOUNDARY (#458).
 patchForms();
+patchScriptedClicks();
 patchClipboard();
 patchHistory();
 postToIsolated("ns-main-guard-ready");

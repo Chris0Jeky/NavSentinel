@@ -52,7 +52,7 @@ JavaScript-behaviour instrumentation (`fetch` / XHR / `sendBeacon` wrappers) is 
 
 ## Architecture
 
-Four runtime surfaces, wired from `extension/manifest.json`. The three content scripts run in all frames at `document_start`; the service worker and the extension-origin UI do not:
+Four runtime surfaces, declared in `extension/manifest.json`. Once the person has accepted, the worker registers the three content scripts, which then run in all frames at `document_start`; the built package declares none, so nothing runs on a page before that (#455). The service worker and the extension-origin UI do not run in pages:
 
 ```mermaid
 flowchart TB
@@ -89,7 +89,7 @@ flowchart TB
   pc --> persist
 ```
 
-The main/isolated bridge transfers a `MessagePort`, then runs a challenge-response that proves possession of that port. It does **not** authenticate an isolated-world identity against hostile same-page code. `document_start` ordering is a mitigation. Issues #175 and #186 remain beta gates.
+The page guard creates a `MessageChannel` and hands one end to the extension's isolated world in a synchronous event at `document_start`, before any page script exists. Neither side accepts a port from the page afterwards (#186). This relies on Chrome running `document_start` scripts first. Recovery after an extension reload (#175) remains a beta gate.
 
 Steady-state traffic is type-allowlisted and session-scoped. Page-injected toasts can warn or dismiss; protection-lowering proceed / allow / trust / resume belongs on extension-origin UI bound to the intended tab, destination, and one-use authority. That boundary is still open (RI-01). One suspicious `_blank` “Proceed once” path already lives in the popup; other classes do not.
 
@@ -117,10 +117,11 @@ Trusted domains and the navigation allowlist are separate controls. Trusting a s
 
 ## Quickstart
 
-Requires Node `^20.19.0 || ^22.13.0 || >=24`. CI pins Node 20.
+Requires Chrome 119 or newer ([extension manifest](extension/manifest.json)) and Node
+`^20.19.0 || ^22.13.0 || >=24`. CI pins Node 20. Install from the committed lockfile:
 
 ```bash
-npm install
+npm ci
 npm run build
 ```
 
@@ -144,7 +145,7 @@ Deterministic Gym (Vite, port 5173):
 npm run gym:serve
 ```
 
-Then open the served index. It covers navigation levels, real-world and stress scenarios, ClickFix, DoubleClickjacking, redirect chains, content fingerprinting, DOM mutation, pushState abuse, OAuth fixtures, evasion composites, CSP/SRI, history traversal, URL userinfo models, and contained identity URL models. Fixtures are local and inert; ClickFix pages use a sentinel clipboard value, not a runnable command.
+Start with the served index in a test profile. You do not need a real account or real credentials to try the local fixtures. It covers navigation levels, real-world and stress scenarios, ClickFix, DoubleClickjacking, redirect chains, content fingerprinting, DOM mutation, pushState abuse, OAuth fixtures, evasion composites, CSP/SRI, history traversal, URL userinfo models, and contained identity URL models. Fixtures are local and inert; ClickFix pages use a sentinel clipboard value, not a runnable command.
 
 The following is local research only and produces a **non-release** artifact:
 
@@ -182,7 +183,7 @@ There is no hosted live demo. `demo:showcase` drives a local Playwright session 
 | Unit tests | Vitest `^4` + happy-dom | `vitest.config.ts` |
 | Browser tests | Playwright `^1.49` (Chromium; branded Chrome optional) | `playwright.config.ts` |
 | UI | Extension pages in TypeScript + CSS tokens; no React runtime | `extension/src/popup`, `options`, `evidence`, `onboarding` |
-| Permissions | `storage`, `webNavigation`, `tabs`, host `<all_urls>` | `extension/manifest.json` |
+| Permissions | `storage`, `scripting`, `webNavigation`, `tabs`, host `<all_urls>` | `extension/manifest.json` |
 | License | GNU GPLv3 | `LICENSE` |
 | Runtime Node | engines: `^20.19.0` or `^22.13.0` or `>=24` | `package.json` |
 
@@ -208,7 +209,7 @@ Outcome gates, from [`docs/Project_Roadmap.md`](docs/Project_Roadmap.md) and liv
 | Gate / milestone | State |
 | --- | --- |
 | Release profile (interaction-only) | Implemented |
-| Release integrity (RI-01 authority, bridge #175/#186, consent, package identity) | Blocked |
+| Release integrity (RI-01 authority, bridge #175, consent, package identity) | Blocked |
 | Brand / store (AI-19 name clearance, #455 disclosure) | Blocked |
 | Detection validation and comparative value | Open |
 | `M0-proving-ground-foundation` | Active — hermetic browser evidence |
@@ -254,7 +255,7 @@ Those are evidence questions, not marketing defaults. CONTRIBUTING’s verified-
 - the MessagePort challenge proves possession/liveness, not a hard authenticated identity boundary;
 - local history, export, deletion, and retention limitations are documented rather than implied away.
 
-The development build starts content scripts at `document_start` before an affirmative activation gate exists. #455 / PM-03 blocks beta until listing disclosure, install consent, and in-product activation are real.
+Nothing runs on a page until the person accepts the in-product disclosure, and withdrawing stops it again. #455 / PM-03 still blocks beta on the store listing's own disclosure and on removing sign-in secrets from recorded addresses.
 
 Read [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and the [threat model](docs/Threat_Model_and_Cases.md) before treating any local build as protection.
 

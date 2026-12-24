@@ -5,6 +5,7 @@ import {
   boundedSample,
   buildPageSnapshot,
   analyzeSnapshot,
+  HTML_FAST_PATH_MAX_ELEMENTS,
   HTML_SNIPPET_MAX,
   MAX_BODY_TEXT,
   MAX_IMG_ATTR,
@@ -77,13 +78,13 @@ describe("buildPageSnapshot htmlSnippet cap", () => {
     expect(result.phishingKitMatch).toBe(true);
   });
 
-  it("never serializes a live subtree of a 200k-element page (#1085)", () => {
+  it("never serializes a live subtree of a page past the fast-path limit (#1085)", () => {
     // 2,000 void <br> elements (8,000 chars) put the form near the end of the
     // prefix: an estimate that charged closing tags would stop before it.
     document.documentElement.innerHTML =
       '<head></head><body>' + "<br>".repeat(2000) + '<form style="display: none" action="/c"><input type="password"></form></body>';
     const tail = document.createElement("div");
-    tail.innerHTML = "<i>x</i>".repeat(200_000);
+    tail.innerHTML = "<i>x</i>".repeat(2 * HTML_FAST_PATH_MAX_ELEMENTS);
     document.body.append(tail);
     const expected = document.documentElement.innerHTML.slice(0, HTML_SNIPPET_MAX);
     // Throw from the serializing getters for every node of the live page; the
@@ -104,7 +105,7 @@ describe("buildPageSnapshot htmlSnippet cap", () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
-  }, 30_000); // Building 200k live elements in happy-dom is the slow part, not the snapshot.
+  });
 
   it("caps htmlSnippet length at HTML_SNIPPET_MAX for oversized DOM", () => {
     document.documentElement.innerHTML = "x".repeat(HTML_SNIPPET_MAX + 5000);

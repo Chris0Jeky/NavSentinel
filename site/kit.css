@@ -1,0 +1,126 @@
+/* Colour roles. Every component and drawing in the kit reads these names and nothing else.
+   They are registered as colours, so a canvas can read the resolved value and a palette
+   change can cross-fade. A page may define its own values instead of using palettes.css. */
+@property --ground { syntax: "<color>"; inherits: true; initial-value: #e8eef9 }
+@property --paper  { syntax: "<color>"; inherits: true; initial-value: #ffffff }
+@property --ink    { syntax: "<color>"; inherits: true; initial-value: #121c37 }
+@property --muted  { syntax: "<color>"; inherits: true; initial-value: #40506d }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: #ad0958 }
+@property --link   { syntax: "<color>"; inherits: true; initial-value: #1744ab }
+@property --good   { syntax: "<color>"; inherits: true; initial-value: #006457 }
+@property --bad    { syntax: "<color>"; inherits: true; initial-value: #963709 }
+/* Three pigments for drawn lines, and three for light in a sky. Never used for text. */
+@property --art0   { syntax: "<color>"; inherits: true; initial-value: #045395 }
+@property --art1   { syntax: "<color>"; inherits: true; initial-value: #6246cb }
+@property --art2   { syntax: "<color>"; inherits: true; initial-value: #c32569 }
+@property --sky0   { syntax: "<color>"; inherits: true; initial-value: #fedda3 }
+@property --sky1   { syntax: "<color>"; inherits: true; initial-value: #fb91ae }
+@property --sky2   { syntax: "<color>"; inherits: true; initial-value: #828ff4 }
+
+@layer kit {
+  /* Derived roles are worked out wherever a palette is set, so a section can carry its own. */
+  :root, [data-palette] {
+    --line:    color-mix(in oklab, var(--ink) 16%, var(--paper));
+    --stroke:  color-mix(in oklab, var(--muted) 78%, var(--paper));
+    --soft:    color-mix(in oklab, var(--link) 6%, var(--paper));
+    --wash:    color-mix(in oklab, var(--accent) 9%, var(--paper));
+    --raise:   0 1px 2px rgb(8 12 30 / .08), 0 12px 32px -16px rgb(8 12 30 / .22);
+    accent-color: var(--accent);
+  }
+  :root { background: var(--ground); color: var(--ink) }
+  [data-palette]:not(:root) { color: var(--ink) }
+  ::selection { background: color-mix(in oklab, var(--accent) 30%, var(--paper)); color: var(--ink) }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 3px }
+
+  /* Opt in with data-relight on the root: a palette change then fades instead of cutting. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-relight] {
+      transition: --ground .6s, --paper .6s, --ink .6s, --muted .6s, --accent .6s, --link .6s,
+        --good .6s, --bad .6s, --art0 .6s, --art1 .6s, --art2 .6s, --sky0 .6s, --sky1 .6s, --sky2 .6s;
+    }
+  }
+  @media (forced-colors: active) {
+    :root, [data-palette] { --line: CanvasText; --stroke: CanvasText }
+  }
+}
+/* Type roles and a fluid scale. A page names its own faces by setting the three families.
+   No size is fixed in px and every maximum is at most 2.5 times its minimum, so zoom works. */
+@layer kit {
+  :root {
+    --display: "Arial Narrow", system-ui, sans-serif;
+    --body: system-ui, sans-serif;
+    --mono: ui-monospace, Consolas, monospace;
+    --step--1: .875rem;
+    --step-0: clamp(1.0625rem, 1.02rem + .2vw, 1.1875rem);
+    --step-1: clamp(1.2rem, 1.1rem + .45vw, 1.5rem);
+    --step-2: clamp(1.6rem, 1.3rem + 1.3vw, 2.4rem);
+    --step-3: clamp(2.2rem, 1.6rem + 2.7vw, 4rem);
+    --step-4: clamp(3.1rem, 1.9rem + 5.6vw, 7.2rem);
+    --gap: clamp(1rem, .7rem + 1.2vw, 1.75rem);
+    --edge: clamp(1.15rem, 4.2vw, 4.5rem);
+    --rest: clamp(4.5rem, 3rem + 5vw, 8rem);
+  }
+  html { font: 400 var(--step-0)/1.55 var(--body); text-size-adjust: 100% }
+  body { margin: 0; min-height: 100dvh; overflow-wrap: break-word }
+  h1, h2, h3 { font-family: var(--display); font-weight: 500; text-wrap: balance; margin: 0 }
+  h1 { font-size: var(--step-4); line-height: .9; letter-spacing: -.025em }
+  h2 { font-size: var(--step-3); line-height: .96; letter-spacing: -.02em }
+  h3 { font-size: var(--step-1); line-height: 1.15; font-weight: 600 }
+  p, li, dd, figcaption { text-wrap: pretty }
+  p { max-width: 62ch; margin: 0 }
+  a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: .2em }
+  a:hover { text-decoration-thickness: 2px }
+}
+/* Buttons, a segmented choice and a slider, on native elements. Needs only the colour roles. */
+@layer kit {
+  .button {
+    display: inline-flex; align-items: center; gap: .55em; min-block-size: 2.75rem; padding: .5em 1.15em;
+    border: 1px solid var(--stroke); border-radius: 999px; background: var(--paper); color: var(--ink);
+    font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+    transition: background-color .18s, border-color .18s, color .18s;
+    &:hover { border-color: var(--ink); background: var(--soft) }
+    &:active { background: var(--wash) }
+    &.primary { background: var(--ink); border-color: var(--ink); color: var(--paper) }
+    &.primary:hover { background: color-mix(in oklab, var(--ink) 82%, var(--link)) }
+    &[hidden] { display: none }
+    &.round { inline-size: 2.75rem; padding: 0; justify-content: center }
+    &.bare { border-color: transparent; background: transparent }
+    &.bare:hover { background: var(--soft) }
+    & svg { inline-size: 1.15em; block-size: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+  }
+  /* <fieldset class="segments"><legend>…<label><input type="radio"> */
+  .segments {
+    display: inline-flex; flex-wrap: wrap; gap: 2px; margin: 0; padding: 3px; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--soft); min-inline-size: 0;
+    & legend { float: left; padding: 0 .8em; align-self: center; color: var(--muted) }
+    & label {
+      position: relative; display: grid; place-items: center; min-block-size: 2.5rem; padding: 0 1em;
+      border: 1px solid transparent; border-radius: 9px; color: var(--muted); cursor: pointer;
+      transition: background-color .18s, color .18s;
+    }
+    & label:hover { color: var(--ink) }
+    & label:has(:checked) { background: var(--paper); border-color: var(--stroke); color: var(--ink); font-weight: 600 }
+    & label:focus-within { outline: 2px solid var(--link); outline-offset: 2px }
+    & input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0 }
+  }
+  /* <label class="slider">Name <output>…</output><input type="range"></label> */
+  .slider {
+    display: grid; grid-template-columns: 1fr auto; gap: 0 1em; color: var(--ink);
+    & output { color: var(--muted); font-variant-numeric: tabular-nums }
+    & input {
+      --at: 50%;
+      grid-column: 1 / -1; appearance: none; inline-size: 100%; block-size: 1.9rem; margin: 0; background: none; cursor: pointer;
+      &::-webkit-slider-runnable-track { block-size: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) var(--at), var(--stroke) 0) }
+      &::-moz-range-track { block-size: 3px; border-radius: 2px; background: var(--stroke) }
+      &::-moz-range-progress { block-size: 3px; border-radius: 2px; background: var(--accent) }
+      &::-webkit-slider-thumb { appearance: none; inline-size: 11px; block-size: 24px; margin-block-start: -10.5px; border-radius: 4px; background: var(--ink); box-shadow: 0 0 0 3px var(--paper) }
+      &::-moz-range-thumb { inline-size: 11px; block-size: 24px; border: 0; border-radius: 4px; background: var(--ink); box-shadow: 0 0 0 3px var(--paper) }
+    }
+  }
+  .field {
+    inline-size: 100%; box-sizing: border-box; min-block-size: 3.25rem; padding: .3em 0; border: 0; border-block-end: 2px solid var(--stroke);
+    background: none; color: var(--ink); font: inherit;
+    &:hover, &:focus { border-color: var(--accent) }
+    &:focus-visible { outline: 2px solid var(--link); outline-offset: 6px }
+  }
+}

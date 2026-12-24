@@ -7,8 +7,8 @@ import { it } from "vitest";
 
 const checker = resolve("scripts/check-perf-budget.mjs");
 const license = readFileSync("LICENSE", "utf8").replace(/\r\n?/g, "\n");
-const chunks = ["capture_isolated.ts", "main_guard.ts", "credential_guard.ts", "sw.ts", "storage",
-  "popup.html", "options.html", "oauth_monitor", "domain_profile", "behavioural_reset", "ui_toast"];
+const chunks = ["capture_isolated.ts", "main_guard.ts-loader", "credential_guard.ts", "sw.ts", "storage",
+  "popup.html", "options.html", "oauth_monitor", "domain_profile", "behavioural_reset", "ui_toast", "consent_gate"];
 const limit = 540 * 1024;
 
 // Execute the actual CLI in a synthetic build tree. The aggregate boundary is

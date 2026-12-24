@@ -305,7 +305,7 @@ Current lane intent:
   - focused Phase-2 detection lane; this project is also included in the
     default `npm run test:e2e` command
 - `npm run test:e2e:rollback`
-  - rollback/recovery behavior that is deterministic enough to run regularly but still separate from the default lane
+  - only the rollback/recovery tests; the default lane and CI run them too, in the `regression` project
 - `npm run test:e2e:live`
   - live-web sanity checks only
 - `npm run test:e2e:stress`

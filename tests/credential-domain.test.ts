@@ -326,6 +326,37 @@ describe("detectSubdomainStuffing", () => {
     expect(detectSubdomainStuffing("")).toBeNull();
   });
 
+  it.each([
+    "paypal.surge.sh", "paypal.vercel.app", "paypal.claude.app", "paypal.github.io",
+    "www.paypal.vercel.app", "paypa1.vercel.app", "pay-pal.vercel.app",
+    "paypal.replit.dev", // *.replit.dev: the wildcard label is the customer's choice
+    "paypal.uk.com", // sold by a private company, not a country registry
+    "PayPal.Vercel.App.",
+  ])("flags an exact brand name on a hosting suffix: %s", (host) => {
+    expect(detectSubdomainStuffing(host)).toEqual({ brand: "paypal", canonicalDomain: "paypal.com" });
+  });
+
+  it.each([
+    "paypal.co.uk", "paypal.com.au", "paypal.com.br", "paypal.co.jp", "paypal.de", "paypal.org",
+    "www.paypal.co.uk", "login.paypal.com.au",
+    "paypal.ck", // *.ck: an ICANN wildcard
+  ])("stays quiet for a brand name on a country or generic suffix: %s", (host) => {
+    expect(detectSubdomainStuffing(host)).toBeNull();
+  });
+
+  it.each([
+    "vercel.app", "github.io", "gitlab.io", "github.app", // the suffix itself, no customer name
+    "my-shop.vercel.app", "applebees.vercel.app", "paypal-login.vercel.app",
+    "google.github.io", "microsoft.github.io", "discord.github.io", // verified GitHub organizations
+  ])("stays quiet on a hosting suffix without a spoofed exact brand name: %s", (host) => {
+    expect(detectSubdomainStuffing(host)).toBeNull();
+  });
+
+  it("the GitHub Pages exemption covers only the brand's own name", () => {
+    expect(detectSubdomainStuffing("google.vercel.app")?.brand).toBe("google");
+    expect(detectSubdomainStuffing("paypal.google.github.io")?.brand).toBe("paypal");
+  });
+
   it("catches homoglyph subdomain stuffing (paypa1.evil.com)", () => {
     const result = detectSubdomainStuffing("paypa1.evil.com");
     expect(result).not.toBeNull();
@@ -437,6 +468,56 @@ describe("computeCredentialRisk enhanced detection", () => {
       config: baseConfig
     });
     expect(risk.reasons.map((r) => r.code)).toContain("IP_HOST");
+  });
+
+  it("fires IP_ACTION_HOST for an IPv4-literal form action on a domain page", () => {
+    const risk = computeCredentialRisk({
+      pageUrl: "https://example.com/login",
+      actionUrl: "https://1.2.3.4/collect",
+      trustedDomains: [],
+      config: baseConfig
+    });
+    const codes = risk.reasons.map((r) => r.code);
+    expect(codes).toContain("IP_ACTION_HOST");
+    expect(codes).not.toContain("IP_HOST");
+    expect(risk.score).toBe(63);
+    expect(risk.severity).toBe("medium");
+  });
+
+  it("fires IP_ACTION_HOST for an IPv6-literal form action on a domain page", () => {
+    const risk = computeCredentialRisk({
+      pageUrl: "https://example.com/login",
+      actionUrl: "https://[2001:db8::1]/collect",
+      trustedDomains: [],
+      config: baseConfig
+    });
+    expect(risk.reasons.map((r) => r.code)).toContain("IP_ACTION_HOST");
+    expect(risk.score).toBe(63);
+    expect(risk.severity).toBe("medium");
+  });
+
+  it("keeps domain-hosted actions and IP-literal pages scored as before", () => {
+    const domainAction = computeCredentialRisk({
+      pageUrl: "https://example.com/login",
+      actionUrl: "https://collector.example/collect",
+      trustedDomains: [],
+      config: baseConfig
+    });
+    expect(domainAction.reasons.map((r) => r.code)).not.toContain("IP_ACTION_HOST");
+    expect(domainAction.reasons.map((r) => r.code)).not.toContain("IP_HOST");
+    expect(domainAction.score).toBe(28);
+    expect(domainAction.severity).toBe("low");
+
+    const ipPage = computeCredentialRisk({
+      pageUrl: "https://1.2.3.4/login",
+      actionUrl: "https://1.2.3.4/post",
+      trustedDomains: [],
+      config: baseConfig
+    });
+    const ipPageCodes = ipPage.reasons.map((r) => r.code);
+    expect(ipPageCodes).toContain("IP_HOST");
+    expect(ipPageCodes).not.toContain("IP_ACTION_HOST");
+    expect(ipPage.score).toBe(45);
   });
 
   it("flags paypal.login.example.com with SUBDOMAIN_STUFFING", () => {

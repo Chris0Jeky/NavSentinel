@@ -38,16 +38,16 @@ while `mergeStateStatus` still said `CLEAN`, so the pull request looked mergeabl
 while being entirely unverified. It hid a genuinely broken build in PR #535. The
 filter is now `branches: ["**"]` (issue #537); do not re-add one.
 
-#### Deleting a base branch — the two cases are opposite
+#### Deleting a branch other pull requests are based on
 
 - **Deleting an unmerged branch that other pull requests are based on closes
   those pull requests.** Do not do this.
-- **Deleting the head branch as part of merging it is different**: GitHub then
-  automatically retargets any open pull request that was based on it onto the
-  merged pull request's own base. That is the *desired* outcome for a stack.
+- **If another open PR targets it, deleting the head branch as part of merging
+  it is no safer**: do not rely on GitHub to retarget the children. A stacked
+  base's deleted branch closes its children, and they cannot be reopened. A PR
+  with no dependents may delete its head branch normally.
 
-So "never delete a base branch" is wrong as a blanket rule, and following it
-literally causes a worse bug: leave A's branch alive after merging A, and B still
+Leaving A's branch alive after merging A is safe only if B is retargeted: B still
 targets A, so merging B updates **A** rather than `main` and the slice silently
 never reaches the release branch.
 
@@ -58,9 +58,9 @@ before merging B, and confirm it rather than assume it.**
 gh pr view <B> --json baseRefName -q '.baseRefName'   # must be main
 ```
 
-Either let GitHub do it (delete A's head branch when merging A) or retarget
-explicitly (`gh pr edit <B> --base main`). Confirm with the command above either
-way.
+Retarget explicitly (`gh pr edit <B> --base main`) and confirm with the command
+above. Never merge A with `--delete-branch` while B targets it. Delete A's
+branch only after B's base is confirmed `main`.
 
 #### Re-proving a retargeted child — retargeting alone runs nothing
 
@@ -71,7 +71,9 @@ attached to its pre-retarget merge ref, against the old base. The widened branch
 filter does not help here.
 
 The child's head SHA does not change on a retarget either, so nothing about the
-check list looks stale. To get a real run against the new base, change the head:
+check list looks stale. Since #1285 that list can also be green without any browser
+test: a child that changes only docs or unit tests skips them, even when A changed the
+extension. To get a real run against the new base, change the head:
 
 ```bash
 git switch <B> && git merge main && git push    # -> synchronize -> real run

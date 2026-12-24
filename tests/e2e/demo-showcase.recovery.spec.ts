@@ -55,7 +55,7 @@ test("guided recovery showcase for redirects and one-time recovery @demo @demo-r
     });
     await demoPause(page1, 1700);
     await page1.click("#delayed");
-    await waitForToastText(page1, "Heedline rolled back a", 10_000);
+    await waitForToastText(page1, "Heedline rolled back a", 15_000);
     const rollbackReturnedToOrigin = /level10-redirects-and-forms\.html/.test(page1.url());
     await showDemoOverlay(page1, {
       step: 2,

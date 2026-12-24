@@ -3,14 +3,35 @@
 Heedline is designed to be local-first.
 
 Local handling still counts as user-data handling under current Chrome Web
-Store policy. The current development build starts content scripts at
-`document_start` before an affirmative activation gate exists. #455/PM-03
-blocks beta on two separate boundaries: before installation, the CWS listing
-and Privacy Practices must disclose every category/use and dated evidence or
-CWS support confirmation must establish affirmative install consent; after
-installation and before handling, the extension must remain passive until
-in-product disclosure and explicit activation. Revocation/reset must also be
-available and tested.
+Store policy, so Heedline asks first.
+
+## Before You Say Yes
+
+After installation Heedline runs nothing on any page. A page opens that lists
+what it handles, with one button to turn protection on. Until that button is
+pressed the toolbar badge shows a red "!", no script runs in a page, and
+navigation events the browser delivers are dropped unread. People who used
+Heedline before this question existed are asked once, and protection is paused
+until they accept.
+
+You can withdraw on the same page (Options → Analytics links to it). Heedline
+then stops running on pages you open and forgets its per-tab state. In pages
+that are still open its guards switch off, it stops reading clipboard, pasted
+and dropped text, and it loses access to its own storage (where the browser
+supports that; older versions may not). Its idle code stays there until the page
+is reloaded or closed; a button on the same screen reloads them for you.
+Settings and history are kept until you clear them.
+
+Your yes stays valid when Heedline is updated or reloaded, but Heedline has to
+register its page scripts again then. A page that loads in that short moment is
+not covered until you reload it; the popup says "not running on this page".
+
+The answer itself is stored in `chrome.storage.local` with its date. It is not
+in the export, and importing a file cannot answer for you.
+
+Still open before a beta (#455): the store listing and its Privacy Practices
+must say the same thing before installation. The text is drafted in
+`docs/cws-listing/`; it has not been submitted.
 
 Heedline's use of information received through Chrome APIs adheres to the
 Chrome Web Store User Data Policy, including the Limited Use requirements. Data
@@ -30,18 +51,18 @@ The current development build stores:
 | Prompt outcomes | Latest 500 entries | Export/import; **Clear stats**; **Clear behavioural data** |
 | Adaptive per-domain scores | Up to 200 domains | Exported; ignored on import and recomputed from imported prompt outcomes; **Clear stats**; **Clear behavioural data** |
 | Domain behavior profiles | Up to 500 domains; per-domain NRS history capped at 50; old counts decay | Not in export; **Clear domain profiles**; **Clear behavioural data** |
-| Navigation-category profile | Category counts normalized after 10,000 observations; recent burst list capped at 20 and pruned after 24 hours | Not in export; no current user-facing clear control |
-| Smart-default cooldown pairs | Up to 200 source/destination pairs; each expires after 24 hours | Not in export; no current user-facing clear control |
+| Navigation-category profile | Category counts normalized after 10,000 observations; recent burst list capped at 20 and pruned after 24 hours | Not in export; **Clear behavioural data** |
+| Smart-default cooldown pairs | Up to 200 source/destination pairs; each expires after 24 hours | Not in export; **Clear behavioural data** |
 
 **Clear behavioural data** (Options → Analytics) is the single reset control. It
-erases the event log, prompt outcomes, adaptive per-domain scores, and domain
-behaviour profiles in one service-worker-owned pass, and deliberately KEEPS
+erases the event log, prompt outcomes, adaptive per-domain scores, domain
+behaviour profiles, navigation-category counts, and smart-default cooldowns in
+one service-worker-owned pass, and deliberately KEEPS
 suite settings, the navigation allowlist, and trusted credential domains —
-erasing configuration you set on purpose would be data loss. Navigation-category
-counts and smart-default cooldowns are not in that boundary and still have no
-clear control. The recorded #535 / AI-28 waiver accepts this limited reset for
-the current merge wave; it does not close RI-06/#474 or claim a full
-behavioural-data reset.
+erasing configuration you set on purpose would be data loss. Session state is
+separate and is cleared when the browser closes. A page that is already open
+keeps its in-memory copy of the category counts until it next records a
+navigation or is reloaded.
 
 The reset records its remaining lanes in `chrome.storage.local` before the first
 destructive write, so a service-worker termination or browser restart part-way
@@ -50,9 +71,10 @@ residue. If a lane cannot be cleared, the control says which store still holds
 data instead of reporting success; and if every store cleared but that record
 could not be retired, the control says the reset was not finalized and may run
 again at the next browser start, rather than reporting a success that could
-later erase records you create afterwards. One residual remains: domain profiles are
-written directly by content scripts (see issue #181), so a profile write already
-in flight when the reset runs can survive it; re-running the control clears it.
+later erase records you create afterwards. One residual remains: domain profiles and
+navigation-category counts are written directly by content scripts (see issue
+#181), so a write already in flight when the reset runs can put that store's
+earlier contents back; re-running the control clears it.
 
 The event and prompt-outcome records can include timestamps, source/destination
 hostnames, outcomes, risk scores, reason codes, bounded structural click
@@ -78,21 +100,23 @@ before beta: minimize persistent logs/profiles to the least identifying form;
 retain exact URLs in `chrome.storage.session` only where target authorization,
 rollback, redirect, or OAuth correctness requires them; bind them to a tab and
 short TTL; and add one user-facing reset that clears every behavioral store.
-The unified reset now exists as **Clear behavioural data**, scoped to the four
-stores listed in the table. The recorded #535 / AI-28 waiver accepts that
-limited boundary for the current merge wave; RI-06/#474 remains open until the
-excluded navigation-category and cooldown stores are resolved without calling
-the reset complete.
+The unified reset now exists as **Clear behavioural data** and covers every
+behavioural store listed in the table (#474).
 
 `chrome.storage.session` holds ephemeral per-tab security state such as allow
-windows, gesture tokens, exact rollback/forward/OAuth URLs, redirect chains,
+windows, gesture tokens, rollback/forward/OAuth URLs, redirect chains,
 and child-window tracking so behavior survives service-worker restarts. It is
-cleared when the browser closes. OAuth callback URLs can contain authorization
-codes, access/ID tokens, or other response parameters; RI-06/#455 must redact
-those secrets before storage, export, or logging. Exact operational URLs must
-not be stripped with a blanket sanitizer because doing so can widen an
-allowance or break recovery; RI-06 requires field-by-field purpose and TTL
-tests that preserve security-critical host/target binding.
+cleared when the browser closes. Addresses are written there without the values
+of parameters named like a sign-in secret: `code`, `token`, access, ID, refresh
+and OAuth tokens, client secrets and assertions, and SAML and CAS answers. The rest of the address stays,
+because a rollback or an allowance must still match the exact host, path and
+other parameters. The running worker keeps the full address in memory only. A
+secret under a name Heedline does not know, under a percent-encoded name, or in
+the path is not recognised. After Chrome restarts the worker, going back to or on
+to a remembered page opens it without those values: a sign-in page may ask you to
+sign in again, and an ordinary page that uses `code` or `token` for something else
+may open without it. Debug logging, off by default, prints addresses to the
+console of the page they came from; they are not stored by it.
 
 ## Build-Time Assets And Profiles
 
@@ -121,9 +145,16 @@ These are read-only. They are never updated at runtime and require no network ca
   during a `copy` event to detect pastejacking; it keeps only the same length
   and boolean and drops the text immediately. Ordinary copies, where the page
   does not replace what you selected, are not read at all.
+  While credential protection is not Off, the credential content script also
+  reads the text of every trusted paste or drop on a page and checks the first
+  4,096 characters for a sign-in authorization code pasted onto the wrong site
+  (ConsentFix). The text is never stored or sent; a blocked paste logs the page
+  address and a reason code, never the text, and an "allow once" choice keeps the
+  blocked text in page memory until the matching paste or page teardown.
   On a high-confidence ClickFix detection (a command-like page write together
   with fake-verification, Run-dialog or paste-instruction text) in Smart or Strict mode,
-  Heedline overwrites the clipboard with a fixed warning sentence; it never reads the
+  Heedline tries to overwrite the clipboard with a fixed warning sentence (a
+  write Chrome refuses leaves the warning toast as the only protection); it never reads the
   clipboard to do so.
 
 ## Import And Export
@@ -147,9 +178,10 @@ This is for operator convenience and reproducibility. Treat exported files as lo
 
 - clear the event log before recording demos if you do not want earlier decisions preserved
 - use **Clear behavioural data** to reset the event log, prompt outcomes,
-  adaptive scores, and domain profiles together; the per-store **Clear log**,
+  adaptive scores, domain profiles, navigation-category counts, and
+  smart-default cooldowns together; the per-store **Clear log**,
   **Clear stats**, and **Clear domain profiles** controls remain for narrower
-  resets. Navigation-category and cooldown reset controls are still missing
+  resets
 - export state only when you actually need to reproduce or share a configuration
 - avoid trusting domains casually; trusted-domain state affects credential prompts
 
@@ -157,9 +189,7 @@ This is for operator convenience and reproducibility. Treat exported files as lo
 
 Bounds and controls are listed in the table above. Extension removal clears its
 local/session storage. The in-product **Clear behavioural data** reset covers the
-four behavioural stores named above; the navigation-category profile and
-smart-default cooldowns are still outside it. The recorded #535 / AI-28 waiver
-accepts the limited boundary for this merge wave, while RI-06/#474 remains open.
+six behavioural stores named above.
 
 ## Scope
 

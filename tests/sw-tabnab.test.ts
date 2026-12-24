@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
+
 // Reverse tabnabbing (#1172): the SW records a hidden opener whose location a known child
 // wrote, then warns on activation when the registrable domain changed.
 

@@ -997,8 +997,8 @@ path itself has not yet been observed natively.
 This bounded browser-surface
 guide checks that the queue-pressure repair preserves legitimate clipboard use
 and cannot suppress the next verified ClickFix signal. The hostile unverified
-retry and 64-write pressure oracle remain automated-only because they use the
-known page-visible same-session handshake weakness in #186. This guide does not
+retry and 64-write pressure oracle remain automated-only because they hold the
+bridge with a script injected before the extension, which no page can do. This guide does not
 complete C-04, prove general bridge identity, or establish OS paste or execution
 prevention. Its branch-head and queue-policy decision steps describe the
 pre-merge gate and must not be used as current-main instructions. Only Chris can

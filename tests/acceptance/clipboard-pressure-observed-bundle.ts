@@ -73,7 +73,7 @@ function only<T>(items: T[], label: string): T {
   return items[0]!;
 }
 
-/** Locate the real compiled queue branch and accepted challenge, regardless of minified names. */
+/** Locate the real compiled queue branch and bridge opening, regardless of minified names. */
 export function instrumentClipboardQueue(source: string, artifactId: string): string {
   if (source.includes(OBSERVER) || source.includes(PRESSURE_OBSERVER_PROPERTY)) fail("bundle already has a queue observer");
   const file = ts.createSourceFile("guard.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -99,7 +99,7 @@ export function instrumentClipboardQueue(source: string, artifactId: string): st
     if (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken || !ts.isIdentifier(node.left) || node.left.text !== verifiedName) return false;
     return node.right.kind === ts.SyntaxKind.TrueKeyword || node.right.getText(file) === "!0";
   }), "accepted bridge verification assignment");
-  // Both operations must belong to the same accepted-challenge callback, in
+  // Both operations must belong to the same bridge-open callback, in
   // that order. Refuse an unfamiliar build instead of guessing at its boundary.
   const enclosingFunction = (node: ts.Node): ts.Node | undefined => {
     for (let parent = node.parent; parent; parent = parent.parent) {
@@ -109,7 +109,7 @@ export function instrumentClipboardQueue(source: string, artifactId: string): st
   };
   const handler = enclosingFunction(verified);
   if (!handler || handler !== enclosingFunction(ready) || verified.end >= ready.pos ||
-      !handler.getText(file).includes("ns-challenge-response")) fail("accepted challenge ordering changed");
+      !handler.getText(file).includes("ns-bridge-open")) fail("bridge-open ordering changed");
 
   const drain = only(nodes(file, ts.isCallExpression).filter((call) =>
     ts.isPropertyAccessExpression(call.expression) && ts.isIdentifier(call.expression.expression) &&
@@ -130,7 +130,7 @@ export function instrumentClipboardQueue(source: string, artifactId: string): st
       ts.isIdentifier(call.expression) && call.expression.text === postName)), "drained-message send loop");
   const flushName = flush.name.text;
   const flushCall = only(nodes(file, ts.isCallExpression).filter((call) =>
-    ts.isIdentifier(call.expression) && call.expression.text === flushName), "accepted challenge flush call");
+    ts.isIdentifier(call.expression) && call.expression.text === flushName), "bridge-open flush call");
   if (drain.end >= sendLoop.pos || enclosingFunction(flushCall) !== handler || flushCall.pos <= ready.end) {
     fail("MAIN drain/verification/flush ordering changed");
   }
@@ -150,7 +150,7 @@ export function instrumentClipboardQueue(source: string, artifactId: string): st
   const prelude = `const ${OBSERVER}=(()=>{
     const counts={clipboardEnqueueCalls:0,commandLike:0,other:0};
     let verificationCount=0,queuedAfterVerification=0,drainCount=0,drainsBeforeVerification=0,firstVerification=null,firstDrain=null;
-    Object.defineProperty(globalThis,${JSON.stringify(PRESSURE_OBSERVER_PROPERTY)},{
+    Object.defineProperty(window,${JSON.stringify(PRESSURE_OBSERVER_PROPERTY)},{
       configurable:false,get:()=>({schema:${JSON.stringify(PRESSURE_OBSERVER_SCHEMA)},artifactId:${JSON.stringify(artifactId)},
         verificationCount,queuedAfterVerification,drainCount,drainsBeforeVerification,
         firstVerification:firstVerification&&{...firstVerification},firstDrain:firstDrain&&{...firstDrain}})
@@ -202,7 +202,7 @@ export function buildClipboardPressureObservedBundle(sourceDist: string, outputR
   if (fs.existsSync(path.join(sourceDist, PRESSURE_OBSERVER_MARKER))) fail("source is already instrumented");
   const assets = path.join(sourceDist, "assets");
   const candidates = fs.readdirSync(assets).filter((name) => /^main_guard\.ts-.*\.js$/u.test(name))
-    .filter((name) => fs.readFileSync(path.join(assets, name), "utf8").includes("ns-challenge-response"));
+    .filter((name) => fs.readFileSync(path.join(assets, name), "utf8").includes("ns-bridge-open"));
   const patchedAsset = only(candidates, "built MAIN guard module");
   const source = fs.readFileSync(path.join(assets, patchedAsset), "utf8");
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u.test(artifactId)) fail("invalid diagnostic artifact identifier");

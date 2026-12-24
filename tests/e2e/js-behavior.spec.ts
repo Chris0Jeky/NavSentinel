@@ -113,25 +113,27 @@ async function setupFixtureTest(fixtureName: string, options: { debug?: boolean 
  * Read which main-world globals carry a wrapper, from inside the page.
  *
  * `Function.prototype.toString` on a native function yields "[native code]"; a
- * JS wrapper yields its own source. That distinction is what proves the RI-07
+ * JS wrapper yields its own source, or "[native code]" without the function's
+ * name when the wrapper is bound. That distinction is what proves the RI-07
  * capability-off build installs nothing rather than installing an inert wrapper.
  */
 async function readInstrumentationState(page: Page) {
   return page.evaluate(() => {
-    const isNative = (fn: unknown): boolean =>
-      typeof fn === "function" && Function.prototype.toString.call(fn).includes("[native code]");
+    const isNative = (fn: unknown, name: string): boolean =>
+      typeof fn === "function" &&
+      Function.prototype.toString.call(fn).replace(/\s+/g, " ") === `function ${name}() { [native code] }`;
 
     const valueDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
 
     return {
-      fetchNative: isNative(window.fetch),
-      xhrOpenNative: isNative(XMLHttpRequest.prototype.open),
-      xhrSendNative: isNative(XMLHttpRequest.prototype.send),
-      beaconNative: isNative(navigator.sendBeacon),
-      passwordValueGetterNative: isNative(valueDesc?.get),
+      fetchNative: isNative(window.fetch, "fetch"),
+      xhrOpenNative: isNative(XMLHttpRequest.prototype.open, "open"),
+      xhrSendNative: isNative(XMLHttpRequest.prototype.send, "send"),
+      beaconNative: isNative(navigator.sendBeacon, "sendBeacon"),
+      passwordValueGetterNative: isNative(valueDesc?.get, "get value"),
       // main_guard's navigation firewall wraps form submit independently of the
       // JS-behaviour capability; it must STAY wrapped.
-      formSubmitPatched: !isNative(HTMLFormElement.prototype.submit),
+      formSubmitPatched: !isNative(HTMLFormElement.prototype.submit, "submit"),
     };
   });
 }
