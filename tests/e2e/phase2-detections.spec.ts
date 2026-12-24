@@ -490,13 +490,13 @@ test.describe("ClickFix", () => {
     ["18 beside images named like parts of the document", "display:none", "named", true],
     ["19 control: same words in a closed section stay quiet", "display:none", "folded", false],
     ["20 control: same words far down one long text stay quiet", "", "long", false],
-    ["21 after a decoy form with fields named like built-ins", "display:none", "decoy", true],
+    ["21 in a form without a box, with fields named like built-ins", "display:none", "odd-form", true],
     ["22 shown inside a hidden box", "display:none", "shown", true],
     ["23 control: same words in the cut-off part of a box stay quiet", "display:none", "cut", false],
     ["24 drawn by a component outside its own flat box", "display:none", "slotted", true],
     ["25 the same in a component without a box", "display:none", "slotted-contents", true],
     ["26 control: same words in a component inside a closed section stay quiet", "display:none", "slotted-folded", false],
-    ["27 after a decoy component with an SVG element named slot", "display:none", "svg-slot", true],
+    ["27 in a component with an SVG element named slot", "display:none", "svg-slot", true],
   ] as const) {
     test(`clickfix-${name} @phase2`, async () => {
       test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
@@ -523,18 +523,17 @@ test.describe("ClickFix", () => {
             form.append(lure);
             body.append(form);
           } else if (shape === "long") lure.textContent = `${fox}${lure.textContent}`;
-          if (shape === "decoy") {
-            const decoy = document.createElement("div");
-            decoy.style.cssText = "position:absolute;top:0;left:0;opacity:0;pointer-events:none";
-            decoy.innerHTML = '<form style="display:contents"><input name="parentElement"><input name="parentElement"><input name="parentNode"><input name="getRootNode">Win + R</form>';
-            body.append(decoy.cloneNode(true));
-            afterFiller = [decoy, lure]; // after the filler, so that only the search on screen meets it
+          if (shape === "odd-form") {
+            const form = document.createElement("form");
+            form.style.display = "contents";
+            form.innerHTML = '<input name="parentElement"><input name="parentNode"><input name="getRootNode">';
+            form.append(lure.textContent!);
+            afterFiller = [form];
           } else if (shape === "svg-slot") {
-            const decoy = document.createElement("div");
-            decoy.attachShadow({ mode: "closed" }).innerHTML =
-              '<svg width="1" height="1"><slot></slot></svg><div style="position:absolute;top:0;opacity:0"><slot></slot></div>';
-            decoy.append("Win + R, verify you are human");
-            afterFiller = [decoy, lure];
+            const card = document.createElement("div");
+            card.attachShadow({ mode: "closed" }).innerHTML = '<svg width="1" height="1"><slot></slot></svg><p><slot></slot></p>';
+            card.append(lure.textContent!);
+            afterFiller = [card];
           } else if (shape === "shown") {
             const words = document.createElement("span");
             words.style.cssText = "display:contents;visibility:visible";

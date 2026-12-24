@@ -147,8 +147,9 @@ describe("later looks after a copied command", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     const real = globalThis.setTimeout;
     vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number, ...rest: unknown[]) => {
-      if (!delays.includes(ms!)) return real(run, ms, ...rest);
-      timers.push({ run, ms: ms! });
+      // No delay at all would be a fifth look, past the end of the list.
+      if (ms !== undefined && !delays.includes(ms)) return real(run, ms, ...rest);
+      timers.push({ run, ms: ms ?? -1 });
       return 0;
     }) as typeof setTimeout);
   });
