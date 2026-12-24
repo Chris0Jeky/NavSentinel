@@ -18,8 +18,9 @@
  * A bare "-" entry says that every later entry of that node, at any depth, is PRIVATE.
  *
  * Packed form (packTrie): one line per top-level suffix, without its closing "}", in which
- * a symbol no label can contain stands for a repeated run of text. PSL_WORDS lists the
- * runs, space-separated, each behind its symbol; a run may use the symbols listed before it.
+ * a symbol no label can contain stands for a repeated run of text. A symbol is one
+ * character, or "'" and one character once those run out. PSL_WORDS lists the runs,
+ * space-separated, each behind its symbol; a run may use the symbols listed before it.
  * domain.ts unpacks only the line of the top-level suffix it is asked about.
  *
  * Non-ASCII labels are stored in punycode, the form browsers report hosts in.
@@ -202,15 +203,17 @@ export function renderTrieModule({ words, lines }) {
 }
 
 // Never part of a label or of the text form; quotes, backslash, backtick and "$" would need care in a JS string.
-const PACK_SYMBOLS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#%&()./:;<=>?@[]^_|~"];
+const SHORT_SYMBOLS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#%&()./:;<=>?@[]^_|~"];
+// "'" costs nothing extra because the built module holds the table in double quotes or a template literal.
+const PACK_SYMBOLS = [...SHORT_SYMBOLS, ...[..."abcdefghijklmnopqrstuvwxyz0123456789", ...SHORT_SYMBOLS].map((code) => `'${code}`)];
 const MAX_RUN = 40;
 
-/** The run of text whose replacement by one symbol saves the most characters, or "" when none pays for itself. */
-function bestRun(text) {
+/** The run of text whose replacement by a symbol of this size saves the most characters, or "" when none pays for itself. */
+function bestRun(text, size) {
   let best = "";
   let bestGain = 0;
   let starts = Array.from(text, (_, index) => index);
-  for (let length = 2; length <= MAX_RUN && starts.length > 0; length++) {
+  for (let length = size + 1; length <= MAX_RUN && starts.length > 0; length++) {
     const seen = new Map();
     for (const start of starts) {
       const run = text.slice(start, start + length);
@@ -227,7 +230,7 @@ function bestRun(text) {
     for (const [run, entry] of seen) {
       if (entry.starts.length < 2) continue;
       for (const start of entry.starts) starts.push(start);
-      const gain = (length - 1) * entry.count - length - 2;
+      const gain = (length - size) * entry.count - length - size - 1;
       if (gain > bestGain) [best, bestGain] = [run, gain];
     }
     starts.sort((a, b) => a - b);
@@ -250,18 +253,21 @@ export function packTrie(trie) {
   let packed = bodies.join("\n");
   const plain = encodeTrie(trie);
   // "$" would be read as a pattern by the replaceAll that unpacks.
-  const taken = [...PACK_SYMBOLS, "$"].find((symbol) => plain.includes(symbol));
+  const taken = [...SHORT_SYMBOLS, "'", "$"].find((symbol) => plain.includes(symbol));
   if (taken) throw new Error(`PSL label contains the pack symbol ${taken}`);
   const words = [];
   for (const symbol of PACK_SYMBOLS) {
-    const run = bestRun(packed);
+    const run = bestRun(packed, symbol.length);
     if (!run) break;
     packed = packed.replaceAll(run, symbol);
     words.push(symbol + run);
   }
   const lines = packed.split("\n").map((body, index) => heads[index] + body);
   // Same steps as unpackPslLine (domain.ts): never write a table the extension would read differently.
-  const unpacked = lines.map((line) => `${[...words].reverse().reduce((text, word) => text.replaceAll(word[0], word.slice(1)), line)}}`);
+  const unpacked = lines.map((line) => `${[...words].reverse().reduce((text, word) => {
+    const size = word[0] === "'" ? 2 : 1;
+    return text.replaceAll(word.slice(0, size), word.slice(size));
+  }, line)}}`);
   if (words.length === 0 || unpacked.join(",") !== plain) throw new Error("Packed suffix table does not unpack to its source");
   return { words: words.join(" "), lines: lines.join("\n") };
 }
