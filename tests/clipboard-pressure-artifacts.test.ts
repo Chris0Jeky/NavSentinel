@@ -31,7 +31,7 @@ function fixture(body: (root: string, fixed: string) => void): void {
     const fixed = path.join(root, "fixed");
     fs.mkdirSync(path.join(fixed, "assets"), { recursive: true });
     fs.writeFileSync(path.join(fixed, "manifest.json"), '{"version":"0.5.0"}\n');
-    fs.writeFileSync(path.join(fixed, "assets", "main_guard.ts-example.js"), compiled);
+    fs.writeFileSync(path.join(fixed, "assets", "main_guard.ts-example.js"), compiled + coalescer);
     fs.writeFileSync(path.join(fixed, "assets", "bridge_outbound-example.js"), coalescer);
     fs.writeFileSync(path.join(fixed, "isolated-loader.js"), "// unchanged isolated loader\n");
     body(root, fixed);
@@ -39,13 +39,13 @@ function fixture(body: (root: string, fixed: string) => void): void {
 }
 
 describe("independent diagnostic artifact reconstruction", () => {
-  it("binds the actual shared regression chunk while MAIN bytes stay identical", () => fixture((root, fixed) => {
+  it("regresses the MAIN guard's own copy and leaves the isolated world's shared chunk alone (#1219)", () => fixture((root, fixed) => {
     const built = buildPr599RegressedBundle(fixed, path.join(root, "regressed"));
-    expect(built.patchedAsset).toBe("bridge_outbound-example.js");
+    expect(built.patchedAsset).toBe("main_guard.ts-example.js");
     const hash = (source: string, asset: string) => createHash("sha256").update(fs.readFileSync(path.join(source, "assets", asset))).digest("hex");
-    expect(hash(fixed, "main_guard.ts-example.js")).toBe(hash(built.extensionPath, "main_guard.ts-example.js"));
+    expect(hash(fixed, "bridge_outbound-example.js")).toBe(hash(built.extensionPath, "bridge_outbound-example.js"));
     const identity = cli.verifyRegressedSource(fixed, built.extensionPath);
-    expect(identity.patchedAsset).toBe("assets/bridge_outbound-example.js");
+    expect(identity.patchedAsset).toBe("assets/main_guard.ts-example.js");
     expect(identity.fixedAssetSha256).toBe(hash(fixed, built.patchedAsset));
     expect(identity.regressedAssetSha256).toBe(hash(built.extensionPath, built.patchedAsset));
     expect(identity.fixedAssetSha256).not.toBe(identity.regressedAssetSha256);
