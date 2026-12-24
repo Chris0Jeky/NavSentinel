@@ -56,9 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The MAIN-world clock is captured before the guard's async import**, so an early inline page script can no longer replace `Date.now` first (#877, #921). Follow-ups are tracked in #942.
 - **Page script can no longer reach the credential prompt's buttons.** The prompt now sits in a closed shadow root, so a page cannot move focus onto Trust or Proceed once just before the user's next Enter or Space (#894). Keyboard use is unchanged, and the prompt stays in the accessibility tree that screen readers read; no screen reader was run. The notice toasts still use an open root (#601).
 
-- **Approvals for passwords and sign-in codes moved out of the page.** The page shares its space with anything Heedline draws there, so an approval button in it could be covered or moved. A risky sign-in, a password pasted on an untrusted site and a stopped sign-in code now offer only Review in the page. Review opens a small Heedline window that the page cannot reach, and the choice is made there (#601).
+- **Approvals for passwords and sign-in codes moved out of the page.** The page shares its space with anything Heedline draws there, so an approval button in it could be covered or moved. For a risky sign-in, a password pasted on an untrusted site and a stopped sign-in code, the only way to approve is now Review, which opens a small Heedline window that the page cannot reach (#601).
   - Closing that window approves nothing.
   - "Allow once" for a sign-in code now ends after a minute, or when another code is stopped. It used to wait until the page was left (#1217).
+  - A page can no longer raise the password notice itself with a made-up paste, which could push a stronger warning off the screen.
 
 ### Changed
 

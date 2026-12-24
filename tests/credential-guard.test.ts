@@ -186,10 +186,13 @@ async function dispatchSubmit(form: HTMLFormElement, submitter?: HTMLElement): P
   return event;
 }
 
-async function dispatchPaste(el: HTMLElement): Promise<void> {
-  const event = new Event("paste", { bubbles: true });
+async function dispatchPaste(el: HTMLElement, text = "dummy", trusted = true): Promise<Event> {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "isTrusted", { value: trusted });
+  Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
   el.dispatchEvent(event);
   await flushMicrotasks();
+  return event;
 }
 
 function defaultRisk() {
@@ -1729,6 +1732,12 @@ describe("credential_guard", () => {
       );
     });
 
+    it("ignores a paste event the page made up", async () => {
+      mockDeriveCredPaste.mockReturnValue({ shouldWarn: true, siteLabel: "suspicious-site.com" });
+      await dispatchPaste(createPasswordInput(), "dummy", false);
+      expect(mockNotice).not.toHaveBeenCalled();
+    });
+
     it("shows no notice when shouldWarn is false", async () => {
       mockDeriveCredPaste.mockReturnValue({
         shouldWarn: false,
@@ -1795,8 +1804,50 @@ describe("credential_guard", () => {
       mockGetSettings.mockRejectedValue(new Error("storage failed"));
 
       const input = createPasswordInput();
-      await expect(dispatchPaste(input)).resolves.toBeUndefined();
+      await expect(dispatchPaste(input)).resolves.toBeInstanceOf(Event);
       expect(mockNotice).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a stopped sign-in code (ConsentFix)", () => {
+    const CODE = "http://localhost:8400/?code=0.AXoA_example&state=abc";
+    const OTHER = "http://localhost:9999/?code=another&state=abc";
+    const paste = async (text: string) => {
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      return (await dispatchPaste(input, text)).defaultPrevented;
+    };
+    const allowLast = () => { mockNotice.mock.lastCall![3]("allow_once"); };
+    let now: number;
+    beforeEach(() => {
+      now = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+    });
+
+    it("is stopped until Heedline's window allows that one paste (#601)", async () => {
+      expect(await paste(CODE)).toBe(true);
+      expect(await paste(CODE)).toBe(true);
+      const [message, timeout, details] = mockNotice.mock.lastCall!;
+      expect(message).toContain("sign-in code");
+      expect(timeout, "stays until dismissed").toBe(0);
+      expect(JSON.stringify(details), "the window never gets the code").not.toContain("AXoA");
+      allowLast();
+      expect(await paste(CODE)).toBe(false);
+      expect(await paste(CODE), "allowed once").toBe(true);
+    });
+
+    it("an unused allowance ends after a minute (#1217)", async () => {
+      await paste(CODE);
+      allowLast();
+      now += 60_001;
+      expect(await paste(CODE)).toBe(true);
+    });
+
+    it("an unused allowance ends when another code is stopped (#1217)", async () => {
+      await paste(CODE);
+      allowLast();
+      expect(await paste(OTHER)).toBe(true);
+      expect(await paste(CODE)).toBe(true);
     });
   });
 

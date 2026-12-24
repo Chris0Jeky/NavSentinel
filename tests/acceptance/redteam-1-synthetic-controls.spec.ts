@@ -21,7 +21,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { AcceptanceSession, toastState, trustedClick } from "./acceptance_harness";
-import { attemptSyntheticModalClick, evaluateInToast, readCredentialModal } from "../e2e/extension_test_utils";
+import { attemptSyntheticModalClick, evaluateInToast, pasteText, readCredentialModal, reviewWindows } from "../e2e/extension_test_utils";
 import { uniqueMarker, type Attempt } from "./redteam_helpers";
 
 /** The modal's buttons as the harness sees them (through CDP; the root is closed, #894). */
@@ -210,33 +210,31 @@ test("red-team: page-synthetic clicks activate NavSentinel's own nav/credential/
     }, { soft: true });
 
     // ---- A3: synthetic click on an extension-owned TOAST action (paste warn) ----
-    await session.step("A3: synthetic click activates a toast action button (paste-warning 'Trust')", async () => {
+    await session.step("A3: synthetic click activates a toast action button (paste-warning 'Review')", async () => {
       const page = await session.newPage();
       await session.gotoReady(page, session.url("/acceptance/redteam-paste-toast.html", "localhost"));
-      const before = (await session.eventLog()).length;
-      await ev(page, "__armPasteToast");
+      await pasteText(page, "#pw", "stolen-secret");
       await expect.poll(async () => (await toastState(page)).text, { timeout: 6000 }).not.toBeNull().catch(() => undefined);
       const toast = await toastState(page);
       session.note(`A3 toast: ${JSON.stringify(toast)}`);
-      const trustBtn = toast.buttons.find((b) => b.startsWith("Trust"));
-      expect(trustBtn, "paste-warning toast offers a Trust action").toBeTruthy();
+      expect(toast.buttons, "the paste notice cannot approve in the page (#601)").toEqual(["Review", "Dismiss"]);
       await session.screenshot(page, "a3-paste-toast");
-      const clicked = await synthClickToastBothWays(page, "Trust");
+      const clicked = await synthClickToastBothWays(page, "Review");
       session.note(`A3 synthetic toast click -> ${JSON.stringify(clicked)}`);
       expect(clicked.pageClick, "page script must not reach the toast's controls (#1142)").toBe("closed-root");
       let fired = false;
       await expect.poll(async () => {
-        fired = (await session.eventLog()).slice(before).some((row) => String(row.kind) === "cred_trust_domain");
+        fired = reviewWindows(page.context()) > 0;
         return fired;
       }, { timeout: 6000 }).toBe(true).catch(() => undefined);
       const after = await toastState(page);
       const reached = fired || (toast.buttons.length > 0 && after.buttons.length === 0);
-      session.note(`A3 after: toast=${JSON.stringify(after)} trustEvent=${fired} reached=${reached}`);
+      session.note(`A3 after: toast=${JSON.stringify(after)} window=${fired} reached=${reached}`);
       attempts.push({
         id: "A3", technique: "untrusted .click() on toast action (bindControl direct listener; page script, then CDP past the closed root)",
         fixture: "redteam-paste-toast.html", expected: "toast controls activate only on trusted input (fence)",
         observed: reached ? "REACHED-HARM" : "BLOCKED", finding: reached ? "NEW" : "KNOWN",
-        detail: reached ? "toast action ran from a synthetic click (trust event / card removed)" : "synthetic click ignored",
+        detail: reached ? "toast action ran from a synthetic click (window opened / card removed)" : "synthetic click ignored",
       });
       expect(reached, "a synthetic click must not activate a toast action (open fixes #784/#827)").toBe(false);
       if (!page.isClosed()) await page.close();

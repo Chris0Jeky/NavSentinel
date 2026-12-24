@@ -745,7 +745,9 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
 }
 
 async function handlePaste(evt: ClipboardEvent): Promise<void> {
-  if (cachedCredMode === "off") return;
+  // A page can dispatch its own paste event, and this notice would then replace a
+  // stronger warning and close its window. Only the person's own paste counts.
+  if (cachedCredMode === "off" || !evt.isTrusted) return;
   try {
     const cfg = await getCredentialSettings();
     if (cfg.mode === "off" || !cfg.warnOnPaste) return;

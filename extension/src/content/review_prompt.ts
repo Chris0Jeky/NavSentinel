@@ -97,7 +97,12 @@ export function noticeWithReview(
   replaceLast();
   let review: ReviewWindow | null = null;
   let over = false;
-  const stop = (): void => { over = true; review?.stop(); };
+  const stop = (): void => {
+    over = true;
+    review?.stop();
+    // Let go of what `approve` holds, a stopped sign-in code included.
+    if (replaceLast === stop) replaceLast = () => {};
+  };
   replaceLast = stop;
 
   const show = (text: string): void => showToast({
@@ -113,6 +118,7 @@ export function noticeWithReview(
         if (!await review.open() && !over) show(`Heedline could not open its window, press Review again. ${message}`);
       }
     }],
+    onDismiss: stop,
   });
   show(message);
 }

@@ -138,6 +138,7 @@ describe("askInReviewWindow (#601)", () => {
       ["Cancel", (port: ReturnType<typeof fakePort>) => port.say("cancel")],
       ["closing the window", (port: ReturnType<typeof fakePort>) => port.drop()],
       ["a newer notice", () => { noticeWithReview("again", 0, NOTICE, vi.fn()); }],
+      ["Dismiss in the page", () => { vi.mocked(showToast).mock.lastCall![0].onDismiss!(); }],
     ])("%s approves nothing and stops listening", async (_label, act) => {
       const approve = vi.fn();
       await notice(approve).press();
