@@ -53,6 +53,21 @@ function stripHtmlIndentation(): Plugin {
   };
 }
 
+/**
+ * Vite alone leaves the page scripts in the manifest, so Chrome would run them on every
+ * page before the person has agreed (#455). Only scripts/build-extension.mjs moves them out.
+ */
+function requireBuildScript(): Plugin {
+  return {
+    name: "navsentinel-require-build-script",
+    config() {
+      if (process.env.NAVSENTINEL_BUILD_SCRIPT !== "1") {
+        throw new Error("Vite alone builds an extension that runs before consent. Use npm run build, or npm run watch.");
+      }
+    },
+  };
+}
+
 export default defineConfig({
   root: "extension",
   resolve: {
@@ -74,7 +89,7 @@ export default defineConfig({
       ),
     },
   },
-  plugins: [profileAssets(profile), crx({ manifest: profiledManifest }), stripHtmlIndentation()],
+  plugins: [requireBuildScript(), profileAssets(profile), crx({ manifest: profiledManifest }), stripHtmlIndentation()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

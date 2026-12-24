@@ -184,7 +184,7 @@ async function installSynchronousMainGuard() {
 }
 
 console.log(`[build] profile=${profile.id}; releaseEligible=${profile.releaseEligible}`);
-const env = { [RELEASE_PROFILE_ENV]: profile.id };
+const env = { [RELEASE_PROFILE_ENV]: profile.id, NAVSENTINEL_BUILD_SCRIPT: "1" };
 runNode(viteBin, ["build", "--config", path.join(root, "vite.config.ts")], env);
 const uiGuardRevision = installEarlyUiFence();
 await installSynchronousMainGuard();
