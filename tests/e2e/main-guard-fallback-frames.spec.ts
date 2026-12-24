@@ -168,18 +168,21 @@ for (const request of [false, true]) {
   });
 }
 
-// Remaining #1134 shape, not fixed by manifest injection: a child realm's
-// guard self-exempts subframe self-targets, but a top-level form "self" is the
-// tab. It reproduces in a plain same-origin child too, and needs a main_guard
-// ownerDocument check that the main_guard perf budget cannot absorb yet.
-test.fixme("child realm's submit called on a top-level form stays gated #1134 @regression", async () => {
-  await withProbe("same-origin", async (page, frame, hits) => {
-    await frame.waitForFunction(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1");
-    await page.evaluate(() => {
-      const child = (document.querySelector('iframe[name="probe"]') as HTMLIFrameElement).contentWindow as Window & typeof globalThis;
-      child.HTMLFormElement.prototype.submit.call(document.getElementById("top-form"));
+// A child realm's guard lets its own frame submit to itself. For a form of the page above,
+// or that page's window, "self" is the tab, so a borrowed wrapper must not pass it.
+for (const [name, attack] of [
+  ["submit called on a top-level form", (child) => child.HTMLFormElement.prototype.submit.call(document.getElementById("top-form"))],
+  ["requestSubmit called on a top-level form", (child) => child.HTMLFormElement.prototype.requestSubmit.call(document.getElementById("top-form"))],
+  ["open called on the top window", (child) => child.open.call(window, "https://attacker.test/top-open", "_self")],
+] as [string, (child: Window & typeof globalThis) => void][]) {
+  test(`child realm's ${name} stays gated #1134 @regression`, async () => {
+    await withProbe("same-origin", async (page, frame, hits) => {
+      await frame.waitForFunction(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1");
+      await page.evaluate(`(${attack.toString()})(document.querySelector('iframe[name="probe"]').contentWindow)`);
+      await waitForToastText(frame, "Blocked", 5_000);
+      await page.waitForTimeout(1_000);
+      expect(hits).toEqual([]);
+      expect(page.url()).toBe("https://victim.test/page?kind=same-origin");
     });
-    await page.waitForTimeout(1_500);
-    expect(hits).toEqual([]);
   });
-});
+}

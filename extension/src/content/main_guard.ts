@@ -1194,7 +1194,7 @@ function patchedOpen(
 
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
-  if (popupGuardOff() || (isSubframe() && isSubframeSelfTarget(target)) ||
+  if (popupGuardOff() || (isSubframe() && receiver === window && isSubframeSelfTarget(target)) ||
       consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
     notifyAllowedTarget(url);
@@ -1356,7 +1356,10 @@ function dispatchFormSubmit(
     postAllowed(kind, childReplay.actionUrl);
     return;
   }
-  const childSelf = isSubframe() && target !== null && isFormSelfTarget(target);
+  // "Self" is this frame only for this document's form. The page above can borrow the
+  // wrapper for its own form, whose "self" is the tab (#1134).
+  const childSelf = isSubframe() && target !== null && isFormSelfTarget(target) &&
+    nativeApply(nativeNodeOwnerDocumentGetter!, form, []) === document;
   // A click anywhere may resubmit a page's own form, but a form that opens a
   // window is a popup: it needs a click on a control, like window.open().
   if (childReplay.status === "not-child" &&
