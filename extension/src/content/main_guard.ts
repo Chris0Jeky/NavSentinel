@@ -140,7 +140,8 @@ let mode: "off" | "smart" | "strict" = "off";
 // more than ten seconds on a busy PC. Until then popups are held as in Smart
 // mode, with no time limit: a page used to open its ad in that gap. If the mode
 // turns out to be Off, the isolated world approves the held popups. Same-tab
-// form posts are not held here, because sign-in pages submit one while loading.
+// form posts are not held here, because sign-in pages submit one while loading,
+// unless a frame is used to send the form of the page above (#1134).
 let modeKnown = false;
 let debug = false;
 
@@ -849,11 +850,7 @@ function callNativeOpen(
 
 // Subframes skip guards only for self-navigations; top-level nav is caught by the SW's onCommitted.
 function isSubframe(): boolean {
-  try {
-    return window.top !== window;
-  } catch {
-    return true;
-  }
+  return window.top !== window; // Readable in every frame, whatever site the tab shows.
 }
 
 function isSubframeSelfTarget(target: string | undefined): boolean {
@@ -1194,10 +1191,12 @@ function patchedOpen(
 
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
-  if (popupGuardOff() || (isSubframe() && isSubframeSelfTarget(target)) ||
+  const childSelf = isSubframe() && receiver === window && isSubframeSelfTarget(target);
+  if (popupGuardOff() || childSelf ||
       consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
-    notifyAllowedTarget(url);
+    // Like a form (#1155): a frame that moves itself authorizes nothing for the tab.
+    if (!childSelf) notifyAllowedTarget(url);
     recordWindowOpen();
     return callNativeOpen(receiver, url, target, features);
   }
@@ -1311,6 +1310,17 @@ function formOpensWindow(form: HTMLFormElement, target: string | null): boolean 
   return target === null || (opensWindow(target) && resolveDirectChildFormTarget(form, target) === null);
 }
 
+/**
+ * The page above can borrow this frame's wrapper for its own form, whose "self" is the
+ * tab, also before this frame knows its mode (#1134). `top` and `location` cannot be
+ * patched and are readable across sites. A removed frame has no top, and its functions
+ * still work on the page's form.
+ */
+function isFormOfTab(form: HTMLFormElement): boolean {
+  const tab = window.top;
+  return tab !== window && (!tab || nativeApply(nativeNodeOwnerDocumentGetter!, form, [])!.location === tab.location);
+}
+
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
 function dispatchFormSubmit(
   form: HTMLFormElement,
@@ -1341,8 +1351,10 @@ function dispatchFormSubmit(
     (proceed ?? invokeNative)();
   };
   const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
-  if (isOff() && !opensPopup) {
-    allow();
+  const ofTab = isFormOfTab(form);
+  const childSelf = isSubframe() && !ofTab && target !== null && isFormSelfTarget(target);
+  if (isOff() && !opensPopup && (modeKnown || !ofTab)) {
+    allow(!childSelf);
     return;
   }
 
@@ -1356,7 +1368,6 @@ function dispatchFormSubmit(
     postAllowed(kind, childReplay.actionUrl);
     return;
   }
-  const childSelf = isSubframe() && target !== null && isFormSelfTarget(target);
   // A click anywhere may resubmit a page's own form, but a form that opens a
   // window is a popup: it needs a click on a control, like window.open().
   if (childReplay.status === "not-child" &&
