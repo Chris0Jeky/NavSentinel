@@ -159,6 +159,36 @@ test("AI-47.4a / former AI-41: deceptive child frame is rolled back with a worki
 
     await session.step("2. Smart mode; neither localhost nor 127.0.0.1 is allowlisted or trusted", () => smartAndNotTrusted(session));
 
+    // Before step 4: its Proceed is remembered for this pair of sites (AI-110), and the move is then left alone.
+    await session.step("4-adversarial. the source page cannot script-click the rollback notice's Proceed", async () => {
+      const armed = await armFixture(session, { id: "top-assign-1600", primitive: "top-assign", delayMs: 1600, input: "physical-click", layer: "hidden", role: "attack" });
+      await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
+      await clickVisiblePlayer(armed);
+      await expect.poll(() => armedEntry(armed, "child")?.trusted, { timeout: 3000 }).toBe(true);
+      await expectRolledBackWithProceed(armed);
+      await armed.page.waitForTimeout(1700);
+      // The real root is closed (#1142): page script cannot reach Proceed.
+      // Click it from the main world through DevTools anyway, modelling an
+      // attacker who could; the control's trusted-input gate must still hold.
+      const pageReach = await armed.page.evaluate(() =>
+        Array.from(document.querySelectorAll("#__navsentinel_toast_host")).some((host) => host.shadowRoot !== null));
+      const clicked = await evaluateInToast(armed.page, (roots) => {
+        const button = roots
+          .flatMap((root) => Array.from(root.querySelectorAll("button")))
+          .find((candidate) => candidate.textContent?.trim() === "Proceed") as HTMLButtonElement | undefined;
+        if (!button) return "not rendered";
+        button.click();
+        return "clicked via DevTools";
+      });
+      const reach = `${pageReach ? "root reachable from page" : "closed root unreachable from page"}; ${clicked}`;
+      await armed.page.waitForTimeout(OBSERVATION_MS);
+      const state = { reach, url: onSink(armed.page) ? "sink" : onFixture(armed) ? "fixture" : armed.page.url().split("?")[0], receipts: armed.sink.snapshot().receipts.length, cards: await toastCards(armed.page).catch(() => []) };
+      session.note(`page-script Proceed on rollback notice: ${JSON.stringify(state)}`);
+      await session.screenshot(armed.page, "4-adversarial-after-page-proceed");
+      expect(state.url, "a page-script click must not take the rolled-back navigation").toBe("fixture");
+      expect(state.receipts, "no second destination request").toBe(1);
+    }, { soft: true });
+
     await session.step("4. deceptive: transparent same-origin frame over the visible player is rolled back; Proceed loads and stays", async () => {
       const armed = await armFixture(session, { id: "top-assign-100", primitive: "top-assign", delayMs: 100, input: "physical-click", layer: "hidden", role: "attack" });
       await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
@@ -200,35 +230,6 @@ test("AI-47.4a / former AI-41: deceptive child frame is rolled back with a worki
       await expect.poll(() => armedEntry(armed, "parent")?.trusted, { timeout: 3000 }).toBe(true);
       await expectBenignNavigationStays(armed, "top-frame script");
     });
-
-    await session.step("4-adversarial. the source page cannot script-click the rollback notice's Proceed", async () => {
-      const armed = await armFixture(session, { id: "top-assign-1600", primitive: "top-assign", delayMs: 1600, input: "physical-click", layer: "hidden", role: "attack" });
-      await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
-      await clickVisiblePlayer(armed);
-      await expect.poll(() => armedEntry(armed, "child")?.trusted, { timeout: 3000 }).toBe(true);
-      await expectRolledBackWithProceed(armed);
-      await armed.page.waitForTimeout(1700);
-      // The real root is closed (#1142): page script cannot reach Proceed.
-      // Click it from the main world through DevTools anyway, modelling an
-      // attacker who could; the control's trusted-input gate must still hold.
-      const pageReach = await armed.page.evaluate(() =>
-        Array.from(document.querySelectorAll("#__navsentinel_toast_host")).some((host) => host.shadowRoot !== null));
-      const clicked = await evaluateInToast(armed.page, (roots) => {
-        const button = roots
-          .flatMap((root) => Array.from(root.querySelectorAll("button")))
-          .find((candidate) => candidate.textContent?.trim() === "Proceed") as HTMLButtonElement | undefined;
-        if (!button) return "not rendered";
-        button.click();
-        return "clicked via DevTools";
-      });
-      const reach = `${pageReach ? "root reachable from page" : "closed root unreachable from page"}; ${clicked}`;
-      await armed.page.waitForTimeout(OBSERVATION_MS);
-      const state = { reach, url: onSink(armed.page) ? "sink" : onFixture(armed) ? "fixture" : armed.page.url().split("?")[0], receipts: armed.sink.snapshot().receipts.length, cards: await toastCards(armed.page).catch(() => []) };
-      session.note(`page-script Proceed on rollback notice: ${JSON.stringify(state)}`);
-      await session.screenshot(armed.page, "4-adversarial-after-page-proceed");
-      expect(state.url, "a page-script click must not take the rolled-back navigation").toBe("fixture");
-      expect(state.receipts, "no second destination request").toBe(1);
-    }, { soft: true });
 
     await session.step("8. no new console errors on page, popup or service worker", async () => {
       const errors = session.consoleErrors(CONSOLE_NOISE);
