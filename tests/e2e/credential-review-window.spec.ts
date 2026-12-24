@@ -5,7 +5,7 @@ import path from "node:path";
 import { SUITE_SETTINGS_KEY, TRUSTED_DOMAINS_KEY } from "../../extension/src/shared/storage";
 import { DBLCLICK_WINDOW_MS } from "../../extension/src/shared/doubleclick_timing";
 import {
-  clickModalButton, decideInReviewWindow, getServiceWorker, readCredentialModal, reviewWindows,
+  clickModalButton, decideInReviewWindow, getServiceWorker, readCredentialModal, reviewWindows, skipWithoutWindows,
   waitForCredentialModal, waitForReviewWindow,
 } from "./extension_test_utils";
 
@@ -158,6 +158,7 @@ for (const key of ["Enter", "Space"]) {
 }
 
 test("a press that only brings the window back to the front approves nothing (#601) @regression", async () => {
+  skipWithoutWindows();
   test.setTimeout(90_000);
   await withPrompt(async (page, posts, context) => {
     await clickModalButton(page, "Review");

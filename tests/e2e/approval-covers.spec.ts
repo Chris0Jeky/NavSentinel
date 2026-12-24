@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { SUITE_SETTINGS_KEY } from "../../extension/src/shared/storage";
 import { DBLCLICK_WINDOW_MS } from "../../extension/src/shared/doubleclick_timing";
-import { evaluateInToast, frameViewportOffset, getServiceWorker, toastButtonPoint, waitForToastText } from "./extension_test_utils";
+import { evaluateInToast, skipWithoutWindows, frameViewportOffset, getServiceWorker, readToastText, toastButtonPoint, waitForToastText } from "./extension_test_utils";
 
 // #1236: surfaces that cover an approval without our observers seeing them.
 // All fixture requests are intercepted locally.
@@ -79,6 +79,44 @@ async function allowPoint(target: Page | Frame): Promise<{ x: number; y: number 
   return { x: point.x + offset.x, y: point.y + offset.y };
 }
 
+/** The press reached a notice that is still there, and it said no. */
+async function expectRefused(target: Page | Frame, opened: () => number, why: string): Promise<void> {
+  // Under Picture-in-Picture the notice says that instead, on its own line.
+  await expect.poll(() => evaluateInToast(target, (roots) => roots.map((root) => root.textContent ?? "").join(" ")), why)
+    .toMatch(/Not ready yet, press again|Close Picture-in-Picture to continue/);
+  expect(opened(), why).toBe(0);
+}
+
+/**
+ * The same notice, or a new one when the first ran out (it lasts a few seconds), approves.
+ * Closing a PiP window can refocus ours a moment later, which restarts arming, and a refused
+ * click restarts it too, so try a few armed clicks (~10 s). One stuck refused still fails.
+ */
+async function approvesSoon(target: Page | Frame, opened: () => number): Promise<void> {
+  const page = "mainFrame" in target ? target : target.page();
+  const log: string[] = [];
+  const text = () => evaluateInToast(target, (roots) => roots.map((root) => root.textContent ?? "").join(" ")).catch(() => "gone");
+  for (let attempt = 0; attempt < 4 && opened() === 0; attempt++) {
+    if (!(await readToastText(target))) await raisePrompt(target);
+    const gap = await target.evaluate((ms) => new Promise<number>((done) => {
+      let last = performance.now(), worst = 0;
+      const start = last;
+      const tick = () => {
+        const now = performance.now();
+        worst = Math.max(worst, now - last); last = now;
+        if (now - start < ms) requestAnimationFrame(tick); else done(Math.round(worst));
+      };
+      requestAnimationFrame(tick);
+    }), ARMED_MS);
+    if (!(await readToastText(target))) { log.push(`notice ran out, longest frame ${gap} ms`); continue; }
+    const point = await allowPoint(target);
+    await page.mouse.click(point.x, point.y);
+    await page.waitForTimeout(500);
+    log.push(`${(await text()).slice(-90)}, longest frame ${gap} ms`);
+  }
+  await expect.poll(opened, { timeout: 5000, message: `after each press the notice read: ${JSON.stringify(log)}` }).toBe(1);
+}
+
 /**
  * Chrome can dispatch an input event ahead of focus events queued behind a long
  * task, so a click sent at once may land before the page saw the blur (2 of 60
@@ -116,17 +154,15 @@ test("Allow once does not arm while a video Picture-in-Picture window is open (#
     await page.waitForTimeout(ARMED_MS);
     const point = await allowPoint(page);
     await page.mouse.click(point.x, point.y);
-    await page.waitForTimeout(1000);
-    expect(opened(), "an approval under an open PiP window must be refused").toBe(0);
+    await expectRefused(page, opened, "an approval under an open PiP window must be refused");
 
     await page.evaluate(() => document.exitPictureInPicture());
-    await page.waitForTimeout(ARMED_MS);
-    await page.mouse.click(point.x, point.y);
-    await expect.poll(opened, { timeout: 5000 }).toBe(1);
+    await approvesSoon(page, opened);
   });
 });
 
 test("Allow once is refused right after a short blur, then approves once re-armed (#1236) @regression", async () => {
+  skipWithoutWindows();
   test.setTimeout(90_000);
   await withExtension("blur", async (context, opened) => {
     await context.route("http://victim.test/**", (route) => route.fulfill({ contentType: "text/html", body: BODY }));
@@ -134,10 +170,10 @@ test("Allow once is refused right after a short blur, then approves once re-arme
     const cdp = await gotoWithRealFocus(context, page, "http://victim.test/login");
     await page.bringToFront();
     await page.waitForTimeout(300);
-    await raisePrompt(page);
     const popup = await openCoveringWindow(context, cdp);
     await page.bringToFront();
     await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+    await raisePrompt(page);
     await page.evaluate(() => {
       const probe = window as unknown as { focusLog: string[] };
       probe.focusLog = [];
@@ -164,16 +200,14 @@ test("Allow once is refused right after a short blur, then approves once re-arme
     const log = await page.evaluate(() => (window as unknown as { focusLog: string[] }).focusLog);
     // A window manager can add a later blur/focus pair; the scenario is the first three.
     expect(log.slice(0, 3).map((entry) => entry.split("@")[0]), "the blur happened during the long task").toEqual(["task", "blur", "focus"]);
-    await page.waitForTimeout(1000);
-    expect(opened(), "the click right after a short blur must be refused").toBe(0);
+    await expectRefused(page, opened, "the click right after a short blur must be refused");
 
-    await page.waitForTimeout(ARMED_MS);
-    await page.mouse.click(point.x, point.y);
-    await expect.poll(opened, { timeout: 5000 }).toBe(1);
+    await approvesSoon(page, opened);
   });
 });
 
 test("an iframe that had focus does not arm a later prompt behind a covering window (#1236) @regression", async () => {
+  skipWithoutWindows();
   test.setTimeout(90_000);
   await withExtension("frame-latch", async (context, opened) => {
     await context.route("http://parent.test/**", (route) => route.fulfill({ contentType: "text/html", body: `
@@ -198,16 +232,14 @@ test("an iframe that had focus does not arm a later prompt behind a covering win
     await page.bringToFront();
     const point = await allowPoint(frame);
     await page.mouse.click(point.x, point.y);
-    await page.waitForTimeout(1000);
-    expect(opened(), "the prompt armed behind the covering window must refuse").toBe(0);
+    await expectRefused(frame, opened, "the prompt armed behind the covering window must refuse");
 
-    await page.waitForTimeout(ARMED_MS);
-    await page.mouse.click(point.x, point.y);
-    await expect.poll(opened, { timeout: 5000 }).toBe(1);
+    await approvesSoon(frame, opened);
   });
 });
 
 test("a short blur stays refused when an early page listener stops blur and focus (#1242) @regression", async () => {
+  skipWithoutWindows();
   test.setTimeout(90_000);
   await withExtension("stopped-blur", async (context, opened) => {
     // The page registers window capture listeners from its first script, during the
@@ -225,10 +257,10 @@ test("a short blur stays refused when an early page listener stops blur and focu
     const cdp = await gotoWithRealFocus(context, page, "http://victim.test/login");
     await page.bringToFront();
     await page.waitForTimeout(300);
-    await raisePrompt(page);
     const popup = await openCoveringWindow(context, cdp);
     await page.bringToFront();
     await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+    await raisePrompt(page);
     await page.evaluate(() => { (window as unknown as { focusLog: string[] }).focusLog = []; });
     await page.waitForTimeout(ARMED_MS);
     const point = await allowPoint(page);
@@ -244,20 +276,17 @@ test("a short blur stays refused when an early page listener stops blur and focu
     await page.bringToFront();
     await focusReturned(page);
     await page.mouse.click(point.x, point.y);
-    await page.waitForTimeout(1000);
-    // Checked first: an accepted approval navigates away and loses the log.
-    expect(opened(), "a blur the page hid from later listeners must still refuse").toBe(0);
+    await expectRefused(page, opened, "a blur the page hid from later listeners must still refuse");
     const log = await page.evaluate(() => (window as unknown as { focusLog: string[] }).focusLog);
     // A window manager can add a later blur/focus pair; the scenario is the first three.
     expect(log.slice(0, 3).map((entry) => entry.split("@")[0]), "the blur happened during the long task").toEqual(["task", "blur", "focus"]);
 
-    await page.waitForTimeout(ARMED_MS);
-    await page.mouse.click(point.x, point.y);
-    await expect.poll(opened, { timeout: 5000 }).toBe(1);
+    await approvesSoon(page, opened);
   });
 });
 
 test("a short blur stays refused after the page rewrites itself with document.open() (#1244) @regression", async () => {
+  skipWithoutWindows();
   test.setTimeout(90_000);
   await withExtension("rewritten-blur", async (context, opened) => {
     // document.open() erases every listener the loader and the module added; only
@@ -274,10 +303,10 @@ test("a short blur stays refused after the page rewrites itself with document.op
     await page.waitForSelector("#go");
     await page.bringToFront();
     await page.waitForTimeout(300);
-    await raisePrompt(page);
     const popup = await openCoveringWindow(context, cdp);
     await page.bringToFront();
     await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+    await raisePrompt(page);
     await page.evaluate(() => { (window as unknown as { focusLog: string[] }).focusLog = []; });
     await page.waitForTimeout(ARMED_MS);
     const point = await allowPoint(page);
@@ -293,15 +322,11 @@ test("a short blur stays refused after the page rewrites itself with document.op
     await page.bringToFront();
     await focusReturned(page);
     await page.mouse.click(point.x, point.y);
-    await page.waitForTimeout(1000);
-    // Checked first: an accepted approval navigates away and loses the log.
-    expect(opened(), "a short blur after a rewrite must still refuse").toBe(0);
+    await expectRefused(page, opened, "a short blur after a rewrite must still refuse");
     const log = await page.evaluate(() => (window as unknown as { focusLog: string[] }).focusLog);
     expect(log.slice(0, 3).map((entry) => entry.split("@")[0]), "the blur happened during the long task").toEqual(["task", "blur", "focus"]);
 
-    await page.waitForTimeout(ARMED_MS);
-    await page.mouse.click(point.x, point.y);
-    await expect.poll(opened, { timeout: 5000 }).toBe(1);
+    await approvesSoon(page, opened);
   });
 });
 
@@ -347,10 +372,16 @@ async function refusedUnderFramePip(
     await page.waitForTimeout(ARMED_MS);
     const point = await allowPoint(page);
     await page.mouse.click(point.x, point.y);
-    await page.waitForTimeout(1000);
-    expect(opened(), "an approval under another frame's PiP window must be refused").toBe(0);
-    const hint = await evaluateInToast(page, (roots) => roots.map((root) => root.querySelector("p[role=status]")?.textContent).find(Boolean) ?? null);
-    expect(hint, "the refusal says why").toBe("Close Picture-in-Picture to continue");
+    await expectRefused(page, opened, "an approval under another frame's PiP window must be refused");
+    // A late answer from the frames is refused too, but in general words: press again for the reason.
+    const hint = () => evaluateInToast(page, (roots) => roots.map((root) => root.querySelector("p[role=status]")?.textContent).find(Boolean) ?? null);
+    for (let press = 0; press < 4 && !(await hint()); press++) {
+      await page.waitForTimeout(500);
+      const again = await allowPoint(page);
+      await page.mouse.click(again.x, again.y);
+      await expectRefused(page, opened, "every press under another frame's PiP window must be refused");
+    }
+    expect(await hint(), "the refusal says why").toBe("Close Picture-in-Picture to continue");
     await then(page, frame, point, opened);
   });
 }
@@ -358,21 +389,7 @@ async function refusedUnderFramePip(
 async function approvesAfterExit(page: Page, frame: Frame, point: { x: number; y: number }, opened: () => number) {
   await frame.evaluate(() => document.exitPictureInPicture());
   await expect.poll(() => frame.evaluate(() => !!document.pictureInPictureElement)).toBe(false);
-  await approvesSoon(page, point, opened);
-}
-
-/**
- * Closing a PiP window can refocus ours a moment later, which restarts arming, and
- * a refused click restarts it too, so try a few armed clicks (~10 s). An approval
- * stuck refused, as on main after a removed PiP frame, still fails.
- */
-async function approvesSoon(page: Page, point: { x: number; y: number }, opened: () => number) {
-  for (let attempt = 0; attempt < 4 && opened() === 0; attempt++) {
-    await page.waitForTimeout(ARMED_MS);
-    await page.mouse.click(point.x, point.y);
-    await page.waitForTimeout(500);
-  }
-  await expect.poll(opened, { timeout: 5000 }).toBe(1);
+  await approvesSoon(page, opened);
 }
 
 test("Allow once in the top frame refuses while a child frame's video PiP is open (#1242) @regression", async () => {
@@ -443,13 +460,14 @@ test("removing a frame with PiP open no longer leaves approvals refused (#1244) 
     // is seen; Chrome destroys the frame's player with the frame.
     await frame.evaluate(() => { document.open(); document.close(); });
     await page.evaluate(() => document.querySelector("iframe")!.remove());
-    await approvesSoon(page, point, opened);
+    await approvesSoon(page, opened);
   });
 });
 
 // #1225: a page can open a small popup over Allow once, let the 800 ms arming window fill
 // behind it, close it on the first press and harvest the second click.
 test("Allow once does not arm while another window has focus (#1225) @regression", async () => {
+  skipWithoutWindows();
   test.setTimeout(90_000);
   await withExtension("focus", async (context, opened) => {
     await context.route("http://victim.test/**", (route) => route.fulfill({ contentType: "text/html", body: BODY }));
@@ -482,9 +500,8 @@ test("Allow once does not arm while another window has focus (#1225) @regression
     await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
     const point = await allowPoint(page);
     await page.mouse.click(point.x, point.y);
-    await page.waitForTimeout(1000);
-    expect(opened(), "the click right after focus returns must be refused").toBe(0);
-    await approvesSoon(page, point, opened);
+    await expectRefused(page, opened, "the click right after focus returns must be refused");
+    await approvesSoon(page, opened);
   });
 });
 
@@ -547,10 +564,9 @@ for (const [construction, apply] of Object.entries(paintedCovers)) {
       // The construction still lets real input reach our host at this point.
       expect(await page.evaluate((at) => document.elementFromPoint(at.x, at.y)?.id, point)).toBe("__navsentinel_toast_host");
       await page.mouse.click(point.x, point.y);
-      await page.waitForTimeout(300);
-      expect(opened(), `trusted click under a ${construction}`).toBe(0);
+      await expectRefused(page, opened, `trusted click under a ${construction}`);
       await page.evaluate(() => document.getElementById("cover-1142")?.remove());
-      await approvesSoon(page, await allowPoint(page), opened);
+      await approvesSoon(page, opened);
     });
   });
 }

@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import fs from "fs";
 import * as http from "node:http";
 import path from "path";
@@ -685,4 +685,9 @@ export async function getGymBaseUrl(
 
   const gym = await startGymServer(gymRoot);
   return { baseUrl: gym.baseUrl, gym };
+}
+
+/** Chrome without windows has no real window focus or stacking; CI runs these with a display. */
+export function skipWithoutWindows(): void {
+  test.skip(process.env.NAVSENTINEL_HEADLESS === "1", "needs a real window: set NAVSENTINEL_HEADED=1");
 }
