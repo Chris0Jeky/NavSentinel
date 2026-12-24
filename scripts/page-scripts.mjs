@@ -55,6 +55,7 @@ export function deferPageScripts(dist) {
 
 /** Fail if the package could run on a page before consent, or lacks what it needs afterwards. */
 export function assertPageScriptsDeferred(dist) {
+  if (fs.existsSync(path.join(dist, UNFINISHED_MANIFEST_FILE))) throw new Error(`The build left ${UNFINISHED_MANIFEST_FILE} behind`);
   const manifest = JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8"));
   if (manifest.content_scripts?.length) {
     throw new Error("The built manifest declares content scripts, which would run before consent (#455)");

@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error Build helpers are plain ESM and intentionally ship without runtime TypeScript.
 import { rebuildOnChange } from "../scripts/watch-extension.mjs";
-import { deferPageScripts } from "../scripts/page-scripts.mjs";
+import { assertPageScriptsDeferred, deferPageScripts } from "../scripts/page-scripts.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -69,6 +69,8 @@ describe("development builds keep the consent step (#455)", () => {
       expect(manifest.name).toBeTruthy();
       expect(manifest.content_scripts).toBeUndefined();
       expect(fs.readdirSync(out)).not.toContain("manifest.unfinished.json");
+      fs.writeFileSync(path.join(out, "manifest.unfinished.json"), "{}");
+      expect(() => assertPageScriptsDeferred(out)).toThrow("behind");
     } finally {
       fs.rmSync(out, { recursive: true, force: true });
     }
