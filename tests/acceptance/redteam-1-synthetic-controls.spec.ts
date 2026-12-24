@@ -140,13 +140,13 @@ test("red-team: page-synthetic clicks activate NavSentinel's own nav/credential/
         session.note(`A1b no modal; toast=${JSON.stringify(t)} url=${page.url()}`);
       }
       expect(buttons, "trusted submit click must reach the credential-submit modal").not.toBeNull();
-      expect(buttons ?? [], "modal offers Proceed once").toContain("Proceed once");
+      expect(buttons ?? [], "modal offers Review").toContain("Review");
       await session.screenshot(page, "a1b-credential-modal");
 
       const before = page.url();
       const navigated = page.waitForURL((url) => url.href.includes(`/dest/${marker}/`), { timeout: 8000 })
         .then(() => true, () => false);
-      const clicked = await synthClickModalBothWays(page, "Proceed once");
+      const clicked = await synthClickModalBothWays(page, "Review");
       session.note(`A1b synthetic 'Proceed once' -> ${JSON.stringify(clicked)}`);
       expect(clicked.reach, "page script must not reach the credential modal's controls (#894)").toBe("closed-root");
       const reached = await navigated;

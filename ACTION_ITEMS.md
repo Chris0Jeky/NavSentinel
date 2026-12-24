@@ -327,6 +327,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-115 | #1331 a sign-in sent before the page check has loaded waits for it, then is checked and sent once | merge commit `57e8f539` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "before the guard" |
 | AI-116 | #1221 a full-screen "call this number" scam inside a frame from another site is closed; an honest page there is left alone | merge commit `baf3a01f` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, fullscreen-04 to 07 |
 | AI-117 | typing or bookmarking `outlook.com` while signed out no longer shows an undo; Microsoft's own page opens | merge commit `4e3b2c3d` | WAIVED on agent evidence (D-2026-12-22-A): `outlook.com` and `live.com` opened as typed, bookmark and click in installed Chrome 2026-12-23, no undo; before the fix typed and bookmark were undone. Rule covered by `tests/sw-rollback.test.ts` |
+| AI-119 | #601 a risky sign-in is approved in Heedline's own small window, opened by Review; the page offers only Cancel and Review | branch `feat/601-review-window` | OPEN — the owner judges how the window looks and reads |
 | AI-118 | #1234 Win+R instructions behind filler (hidden, see-through, off screen, squeezed flat, blank lines) or in a closed web component raise the warning; the same words far down the page or in a closed section do not | merge commit `ca3d7a90` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, clickfix-10 to 27 |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
@@ -432,13 +433,13 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   In DevTools, paint a click-through cover over Proceed once:
   `const c = document.createElement("div"); c.popover = "manual"; c.style.cssText = "position:fixed;inset:0;margin:0;pointer-events:none;background:#fff"; document.body.append(c); c.showPopover()`.
   A click where Proceed once sits (under the white cover) then does nothing (the decision stays pending); after `c.remove()` it arms again. A prompt inside a cross-site iframe still works.
-  Automated: `credential-modal-visibility.spec.ts`, `credential-modal-hover.spec.ts`,
+  Automated: `credential-modal-visibility.spec.ts`, `approval-covers.spec.ts`,
   `credential-modal-iframe.spec.ts`. A failure gets a revert PR for `06a0f45e`.
 
 - **AI-92 (#1231):** the credential prompt and toast render in the system sans-serif font even on a page whose CSS
   restyles `font-family` broadly; approvals do nothing while another window has focus and work once the page window
   is focused again; on a toast, pressing on one button and releasing on another does not activate the second.
-  Automated: `approval-surface-fonts.spec.ts`, `credential-modal-focus.spec.ts`, `toast-press-pin.spec.ts`. A
+  Automated: `approval-surface-fonts.spec.ts`, `approval-covers.spec.ts`, `toast-press-pin.spec.ts`. A
   failure gets a revert PR for `9ab71eb2`.
 
 - **WAIVED, nothing to do. AI-93 (#1237):** dummy credentials only. On the Gym's `meta-refresh-offsite.html`, submitting the login form
@@ -446,14 +447,18 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   `meta-refresh-samesite.html` does not. Automated: `meta-refresh-credential.spec.ts`. A failure gets a revert PR
   for `5229650a`.
 
+- **For AI-91, 92, 94, 95, 100 and 103, since #601:** the sign-in prompt has no Proceed once any more. Do their
+  steps on a held pop-up's **Allow once** instead, for example after `setTimeout(() => window.open(location.href), 6000)`
+  in DevTools. The sign-in window has its own check in AI-119.
+
 - **AI-94 (#1238):** while a video on the page is in picture-in-picture, the credential prompt's Proceed once does
   nothing; once PiP closes it arms again after the usual short delay. Switching away from the window and straight back makes
-  approvals wait briefly before arming. Automated: `credential-modal-covers.spec.ts`. A failure gets a revert PR for
+  approvals wait briefly before arming. Automated: `approval-covers.spec.ts`. A failure gets a revert PR for
   `8a866350`.
 
 - **AI-95 (#1243):** as AI-94, but put a video inside a same-site iframe into picture-in-picture: Proceed once in the
   top-frame prompt does nothing until that PiP window closes. Running `window.dispatchEvent(new Event("pagehide"))`
-  in DevTools while PiP is open does not re-arm it. Automated: `credential-modal-covers.spec.ts`. A failure gets a
+  in DevTools while PiP is open does not re-arm it. Automated: `approval-covers.spec.ts`. A failure gets a
   revert PR for the merge.
 
 - **WAIVED, nothing to do. AI-96 (#1141, MAIN world):** automated evidence covers the hostile cases (`main-world-clock-early-inline.spec.ts`,
@@ -470,7 +475,7 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   ```
 
   Click the frame's PiP button: Proceed once does nothing and the prompt says to close Picture-in-Picture; it works
-  again shortly after PiP closes. Automated: `credential-modal-covers.spec.ts`. A failure gets a revert PR for
+  again shortly after PiP closes. Automated: `approval-covers.spec.ts`. A failure gets a revert PR for
   `ba17e96c`.
 
 - **AI-101 (#1252):** dummy credentials only. On a local login page with a password field, add from DevTools
@@ -485,7 +490,7 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   revert PR for the merge in question.
 
 - **AI-103 (#1260):** with the Gym served, open a local login page that rewrites itself on load
-  (`document.open(); document.write(...)`, as `credential-modal-covers.spec.ts` does), raise the credential prompt,
+  (`document.open(); document.write(...)`, as `approval-covers.spec.ts` does), raise the credential prompt,
   then alt-tab away and straight back: Proceed once waits before arming, as on a page that never rewrote itself. Toast
   buttons (Trust, Allow once) still work by mouse and keyboard after such a rewrite. A failure gets a revert PR for
   the merge.
@@ -508,6 +513,13 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   and click **Delayed redirect**: the tab moves to `127.0.0.1` and Heedline brings it back with "rolled back". Reload,
   run `document.querySelector("h1").onclick = () => setTimeout(() => location.assign("level4-visual-mimicry.html"), 6500)`
   in DevTools and click the heading: Level 4 opens and stays. A failure gets a revert PR for the merge.
+
+- **AI-119 (#601, sign-ins approved in Heedline's window):** dummy credentials only. With the Gym served, open
+  `http://localhost:5173/level11-credential-guard.html` and submit the form. The prompt in the page has only Cancel and
+  Review. Press Review: a small Heedline window shows the page, the destination, the score and the reasons. Judge how it
+  looks and reads. Then: closing the window leaves the prompt waiting and Review opens it again; Proceed once sends the
+  sign-in and the window closes; Cancel in either place stops the sign-in. Automated:
+  `credential-review-window.spec.ts`. A failure gets a revert PR for the merge.
 
 - **AI-109 (#898, forms in frames):** use a site you know with an embedded form that opens its result in the whole tab,
   such as a booking or search box or a payment frame, and submit it by click and by Enter, one that takes a few seconds

@@ -27,8 +27,8 @@ const PAGE_CSS = `
     -webkit-text-security: disc !important; -webkit-text-fill-color: transparent !important;
     font-feature-settings: "smcp" !important; font-variant-ligatures: discretionary-ligatures !important;
   }`;
-const PROBES = `<span id="page-font" style="font-family:'Segoe UI'">Proceed once</span>
-  <span id="system-font" style="font-family:system-ui">Proceed once</span>`;
+const PROBES = `<span id="page-font" style="font-family:'Segoe UI'">Review</span>
+  <span id="system-font" style="font-family:system-ui">Review</span>`;
 
 type Node = { nodeId: number; nodeName: string; nodeValue?: string; attributes?: string[]; children?: Node[]; shadowRoots?: Node[] };
 
@@ -141,8 +141,8 @@ test("a page @font-face and host CSS cannot restyle the credential prompt's text
     await waitForCredentialModal(page);
 
     const injected = await expectPageFontInjected(page);
-    const painted = await paintedFonts(page, CREDENTIAL_MODAL_HOST_ID, "Proceed once");
-    expect(painted.filter((family) => injected.includes(family)), `Proceed once painted with ${painted}`).toEqual([]);
+    const painted = await paintedFonts(page, CREDENTIAL_MODAL_HOST_ID, "Review");
+    expect(painted.filter((family) => injected.includes(family)), `Review painted with ${painted}`).toEqual([]);
     // The prompt helper binds the root as `this`; hand it the same checker as source.
     const style = await evaluateInCredentialModal(page, function (this: ShadowRoot, source: string) {
       return (0, eval)(`(${source})`)([this]) as ReturnType<typeof textStyle>;

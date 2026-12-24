@@ -9,7 +9,7 @@ import {
 } from "../shared/storage";
 import { computeCredentialRisk, getRegistrableDomain, normalizeHost, recalcSeverity } from "../shared/domain";
 import { showToast } from "./ui_toast";
-import { showCredentialModal } from "./credential_modal";
+import { askInReviewWindow } from "./review_prompt";
 import {
   deriveCredentialPasteState,
   getCredentialPageUrl,
@@ -569,7 +569,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       console.warn("[NavSentinel] event log append failed (cred_submit_prompt):", err);
     });
 
-    const choice = await showCredentialModal({
+    const choice = await askInReviewWindow({
       title: "Credential submit blocked",
       subtitle: "You are about to submit a form containing a password field. Verify the domain before proceeding.",
       kv: [
@@ -595,8 +595,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
               }
             ]
           : [])
-      ],
-      outsideAction: "cancel"
+      ]
     });
 
     const credDomain = risk.page.registrableDomain || risk.page.host;

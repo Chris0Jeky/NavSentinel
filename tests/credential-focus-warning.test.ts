@@ -14,7 +14,7 @@ vi.mock("../extension/src/shared/storage", () => ({
   onGuardSettingsChange: vi.fn(),
 }));
 vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
-vi.mock("../extension/src/content/credential_modal", () => ({ showCredentialModal: vi.fn() }));
+vi.mock("../extension/src/content/review_prompt", () => ({ askInReviewWindow: vi.fn() }));
 
 import { appendEvent, getCredentialSettings, getTrustedDomains, type CredentialSettings } from "../extension/src/shared/storage";
 import { showToast } from "../extension/src/content/ui_toast";

@@ -219,6 +219,46 @@ describe("credential and toast visible approval (#1139)", () => {
     expect(p.settled).toHaveBeenCalledWith("proceed");
   });
 
+  it("keeps the prompt when Review is pressed, and closes on the answer from elsewhere (#601)", async () => {
+    const modal = await import("../extension/src/content/credential_modal");
+    const settled = vi.fn();
+    const onPress = vi.fn().mockResolvedValue("Decide in the Heedline window");
+    let answer!: (id: string) => void;
+    void modal.showCredentialModal({
+      title: "Credentials", actions: [{ id: "review", label: "Review", onPress }],
+      until: new Promise((resolve) => { answer = resolve; }),
+    }).then(settled);
+    const host = document.getElementById("__sentinelsuite_cred_modal_host__")!;
+    const root = modal.credentialModalRoot()!;
+    const button = root.querySelector("button")!;
+    button.focus();
+    vi.advanceTimersByTime(1000);
+    modal.activateOwnedModalControl(host, [button], new MouseEvent("click", { detail: 1, clientX: 120, clientY: 40 }));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(root.querySelector("[role=status]")?.textContent).toBe("Decide in the Heedline window");
+    expect(settled).not.toHaveBeenCalled();
+    answer("proceed_once");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledWith("proceed_once");
+    expect(root.querySelector(".overlay")).toBeNull();
+  });
+
+  it("a late answer for a replaced prompt leaves the new prompt alone (#601)", async () => {
+    const modal = await import("../extension/src/content/credential_modal");
+    let answer!: (id: string) => void;
+    const first = modal.showCredentialModal({
+      title: "First", actions: [{ id: "cancel", label: "Cancel" }], until: new Promise((resolve) => { answer = resolve; }),
+    });
+    const settled = vi.fn();
+    void modal.showCredentialModal({ title: "Second", actions: [{ id: "cancel", label: "Cancel" }] }).then(settled);
+    await expect(first).resolves.toBe("cancel");
+    answer("proceed_once");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).not.toHaveBeenCalled();
+    expect(modal.credentialModalRoot()!.querySelector(".title")?.textContent).toBe("Second");
+  });
+
   it.each(["Enter", " "])("refuses hidden toast Undo, then accepts armed keyup %s", async (key) => {
     const toast = await import("../extension/src/content/ui_toast");
     const undo = vi.fn();
