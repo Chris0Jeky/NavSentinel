@@ -299,7 +299,7 @@ function nodeAround(node: Node): Node | null {
   if (node instanceof ShadowRoot) return node.host;
   const parent: Node | null = Reflect.get(Node.prototype, "parentNode", node);
   const slots = parent && shadowRootOf(parent)?.querySelectorAll("slot");
-  return (slots && Array.from(slots).find((slot) => slot.assignedNodes().includes(node as Element))) ?? parent;
+  return (slots && Array.from(slots).find((slot) => slot instanceof HTMLSlotElement && slot.assignedNodes().includes(node as Element))) ?? parent;
 }
 
 /** Whether characters `from` to `to` of a text node are drawn inside the window. */
@@ -353,7 +353,11 @@ function isLureOnScreen(text: string, pieces: TextPiece[], patterns: RegExp[]): 
       while (i + 1 < pieces.length && pieces[i + 1]!.start <= match.index) i++;
       const { node, start } = pieces[i]!;
       const from = match.index - start;
-      if (isOnScreen(node, from, Math.min(from + match[0].length, node.nodeValue!.length))) return true;
+      try {
+        if (isOnScreen(node, from, Math.min(from + match[0].length, node.nodeValue!.length))) return true;
+      } catch {
+        // One odd place must not end the search.
+      }
     }
   }
   return false;

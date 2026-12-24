@@ -496,6 +496,7 @@ test.describe("ClickFix", () => {
     ["24 drawn by a component outside its own flat box", "display:none", "slotted", true],
     ["25 the same in a component without a box", "display:none", "slotted-contents", true],
     ["26 control: same words in a component inside a closed section stay quiet", "display:none", "slotted-folded", false],
+    ["27 after a decoy component with an SVG element named slot", "display:none", "svg-slot", true],
   ] as const) {
     test(`clickfix-${name} @phase2`, async () => {
       test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
@@ -528,6 +529,12 @@ test.describe("ClickFix", () => {
             decoy.innerHTML = '<form style="display:contents"><input name="parentElement"><input name="parentElement"><input name="parentNode"><input name="getRootNode">Win + R</form>';
             body.append(decoy.cloneNode(true));
             afterFiller = [decoy, lure]; // after the filler, so that only the search on screen meets it
+          } else if (shape === "svg-slot") {
+            const decoy = document.createElement("div");
+            decoy.attachShadow({ mode: "closed" }).innerHTML =
+              '<svg width="1" height="1"><slot></slot></svg><div style="position:absolute;top:0;opacity:0"><slot></slot></div>';
+            decoy.append("Win + R, verify you are human");
+            afterFiller = [decoy, lure];
           } else if (shape === "shown") {
             const words = document.createElement("span");
             words.style.cssText = "display:contents;visibility:visible";
