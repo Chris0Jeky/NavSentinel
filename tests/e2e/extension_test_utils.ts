@@ -491,16 +491,17 @@ export async function waitForCredentialModal(
   }
 }
 
-/** Heedline's own review window, opened by Review in a sign-in prompt (#601). */
-export async function waitForReviewWindow(page: Page): Promise<Page> {
+/** Heedline's own review window, opened by Review in a sign-in prompt or a paste notice (#601). */
+export async function waitForReviewWindow(page: Page, title = "Credential submit blocked"): Promise<Page> {
   const find = () => page.context().pages().find((p) => p.url().includes("/src/review/review.html"));
   await expect.poll(() => !!find(), { timeout: 10_000, message: "the review window opens" }).toBe(true).catch(async (error: unknown) => {
-    const note = await evaluateInCredentialModal(page, function (this: ShadowRoot) { return this.querySelector(".wait")?.textContent ?? "none"; });
+    const note = await evaluateInCredentialModal(page, function (this: ShadowRoot) { return this.querySelector(".wait")?.textContent ?? "none"; })
+      .catch(() => "no prompt");
     throw new Error(`${String(error)}
 The prompt's note: ${note}`);
   });
   const review = find()!;
-  await expect(review.locator("#title")).toHaveText("Credential submit blocked", { timeout: 10_000 });
+  await expect(review.locator("#title")).toHaveText(title, { timeout: 10_000 });
   return review;
 }
 
@@ -510,12 +511,18 @@ export function reviewWindows(context: BrowserContext): number {
 }
 
 /** Approves in the review window that is already open. */
-export async function decideInReviewWindow(page: Page, label: string): Promise<void> {
-  const review = await waitForReviewWindow(page);
+export async function decideInReviewWindow(page: Page, label: string, title?: string): Promise<void> {
+  const review = await waitForReviewWindow(page, title);
   if (label !== "Cancel") await review.waitForTimeout(DBLCLICK_WINDOW_MS + 300);
   // The window closes itself on the answer, which can end the click call early.
   await review.getByRole("button", { name: label, exact: true }).click({ noWaitAfter: true })
     .catch((error: unknown) => { if (!review.isClosed()) throw error; });
+}
+
+/** Presses Review on a paste notice and answers in the window it opens (#601). */
+export async function reviewPasteNotice(page: Page, title: string, label: string): Promise<void> {
+  await clickToastButton(page, "Review");
+  await decideInReviewWindow(page, label, title);
 }
 
 /** Answers the prompt: Cancel in the page, anything else through the review window. */

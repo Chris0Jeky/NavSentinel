@@ -25,8 +25,8 @@ current development paths are not production-capable:
 
 - RI-01 remains incomplete. The #601 first vertical moves **Proceed once** for a
   suspicious isolated `_blank` navigation to the extension popup, leaving the
-  injected toast warning/Dismiss-only for that path. A risky sign-in is now
-  approved in Heedline's own window (below). Other navigation, paste-warning trust,
+  injected toast warning/Dismiss-only for that path. A risky sign-in and the
+  two paste warnings are now approved in Heedline's own window (below). Other navigation,
   resume, and security-relevant Undo paths still authorize through page-injected UI. AI-39 retains the real-Chrome activation gate.
 - RI-02 removes the non-functional visual-sim viewport-capture path, its
   public asset, scoring hook, and persisted state. Local artifact proof is
@@ -546,6 +546,8 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
    document, shows the same details, and only there can the user proceed once or trust a domain. `review_prompt.ts`
    accepts a port only from that page of Heedline. The window approves after 800 ms focused and in view, never while a
    Picture-in-Picture window of the tab is open. Closing it decides nothing; leaving the page or cancelling closes it.
+   The two paste warnings (a password on an untrusted site, a stopped sign-in code) are notices with only **Review**
+   and **Dismiss**. The same window trusts the site or allows the code once, for one minute. There, closing it refuses.
 5. `storage.ts` records the event locally.
 
 ### Redirect rollback

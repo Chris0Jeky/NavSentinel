@@ -11,10 +11,10 @@ import {
 } from "../../extension/src/shared/storage";
 import {
   assertNoToastFor,
-  clickToastButton,
   getExtensionId,
   getGymBaseUrl,
   getServiceWorker,
+  reviewPasteNotice,
   waitForCredentialModal,
   waitForNavSentinelBridge,
   waitForToastText
@@ -373,7 +373,7 @@ test("credential guard warns on password paste and trust action persists @regres
       });
 
       await waitForToastText(page, "You pasted into a password field on an untrusted domain", 4000);
-      await clickToastButton(page, "Trust 127.0.0.1");
+      await reviewPasteNotice(page, "Password pasted on an untrusted site", "Trust 127.0.0.1");
 
       const serviceWorker = await getServiceWorker(context);
       await expect
