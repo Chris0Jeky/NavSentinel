@@ -42,7 +42,10 @@ export function decodePslTrie(text: string): TrieNode {
 /** Expand one line written by packTrie (scripts/update-psl.mjs) to text decodePslTrie reads. */
 export function unpackPslLine(line: string, words: string): string {
   // A word may use the symbols of earlier words, so the last one is expanded first.
-  for (const word of words.split(" ").reverse()) line = line.replaceAll(word[0] as string, word.slice(1));
+  for (const word of words.split(" ").reverse()) {
+    const size = word[0] === "'" ? 2 : 1; // the symbol: one character, or "'" and one character
+    line = line.replaceAll(word.slice(0, size), word.slice(size));
+  }
   return `${line}}`;
 }
 
