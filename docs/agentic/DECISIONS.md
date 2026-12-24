@@ -14,6 +14,36 @@ When a decision changes, edit it in place and date the change.
 
 ---
 
+## 2026-12-24 — Approval window, guard level choices and the false-alarm bar
+
+### D-2026-12-24-A — What moves to Heedline's window, how levels are chosen, when step-up may start
+
+**Decisions (Chris):**
+
+- **Approval window (#601):** it offers Cancel, Proceed once, Trust site and, when the password goes
+  elsewhere, Trust destination. The two paste warnings (a password on an unknown site, a sign-in code)
+  move to the same window as well.
+- **Company list:** moves between a company's main sites are free both ways. Landing on an
+  address where strangers can publish is still checked, from any page. Such an address is not listed.
+- **Choosing a level:** in the popup, one level for all sites and an optional different one for the
+  current site. Lowering to Watch or Off asks for confirmation and says what stops working. Moves
+  between Light, Smart and Strict are instant.
+- **Step-up may start** once a fresh count of 500 sites has zero real false alarms left: each one
+  found is fixed and its site checked again first.
+- **Order:** paste warnings and the 500-site count, then the guard levels, then the step-up. At most
+  two sessions at a time, each in its own files.
+- **Hand checks of looks and wording:** all together, just before the beta.
+- **Browser tests run without visible windows** on Chris's PC. The few that need real window focus
+  run in CI, or with `NAVSENTINEL_HEADED=1` when Chris agrees.
+
+**Evidence:** Chris's answers to three rounds of questions on 2026-12-24. On the company list Chris
+first chose "Allow both ways", then "Keep checking it" for the publishable addresses once the
+difference was explained. The code already did both.
+
+**To reverse:** Chris says so; record it as a new entry.
+
+---
+
 ## 2026-12-23 — Guard levels, frame moves, approvals and the next work
 
 ### D-2026-12-23-A — Frame moves, stored addresses, approvals and the next work
@@ -57,10 +87,9 @@ When a decision changes, edit it in place and date the change.
 - **One company, several addresses:** all three together. "Proceed" stays remembered, a
   count shows how often it happens, and a short built-in list ships with well-known
   companies as well as proven cases. An entry covers all of a company's main sites.
-  Whether an address where anyone can publish may be on it is not decided yet, so none
-  goes on until it is. (Agent's reading, not Chris's decision: such an address may still send
-  people to the company's listed main sites, as outlook.live.com does to microsoft.com. Only
-  the page they land on has to be on the list.)
+  An address where anyone can publish does not go on it (decided in D-2026-12-24-A). Such an
+  address may still send people to the company's listed main sites, as outlook.live.com does
+  to microsoft.com: only the page they land on has to be on the list.
 - **Next count:** 500 sites. Sign-ins and payments are covered by Chris's own browsing.
 - **Service worker size:** trim first, then raise the limit up to 25 KB. Code moves out later.
 - **Hand checks:** automate what we can first. Looks and wording stay with Chris, live in Chrome.
