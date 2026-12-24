@@ -151,7 +151,7 @@
           </article>
           <article>
             <h3>Password submits to the wrong place</h3>
-            <p>Before a password leaves the page, Heedline checks for insecure HTTP posts, look-alike or punycode domains, IP-address hosts, untrusted destinations and forms that post to another site. You approve a risky sign-in in Heedline's own window, not in the page, and you decide which sites you trust.</p>
+            <p>Before a password leaves the page, Heedline checks for insecure HTTP posts, look-alike or punycode domains, IP-address hosts, untrusted destinations and forms that post to another site. You approve a blocked password submit in Heedline's own window, not in the page, and you decide which sites you trust.</p>
             <p class="state"><b>Passwords</b> On in Smart and Strict</p>
           </article>
           <article>
@@ -213,7 +213,7 @@
           <li><strong>Not a sole security control.</strong> Keep your browser's own protections and a password manager. Heedline adds a check; it does not replace them.</li>
           <li><strong>Some redirects can't be stopped in advance.</strong> Chrome does not let extensions intercept every kind of scripted navigation. For those, Heedline can only roll the main tab back afterwards, and only under specific conditions.</li>
           <li><strong>It doesn't vet sign-in apps.</strong> It watches the shape of OAuth redirects and pop-ups, not which app you are granting access to or what it asks for.</li>
-          <li><strong>A hostile page shares the room.</strong> Risky sign-ins are approved in Heedline's own window, but most other prompts are still approved inside the page. A page can also reach unguarded functions in a frame that is still loading. This work is still open.</li>
+          <li><strong>A hostile page shares the room.</strong> Blocked password submits are approved in Heedline's own window, but most other prompts are still approved inside the page. A page can also reach unguarded functions in a frame that is still loading. This work is still open.</li>
           <li><strong>False positives happen.</strong> A legitimate page that copies a command next to similar wording may have that copy replaced; you can copy it again by hand.</li>
         </ul>
       </div>
@@ -241,7 +241,7 @@
             <dt>tabs</dt><dd>To relate a new tab or pop-up to the page that opened it, which DoubleClickjacking and pop-under checks depend on.</dd>
             <dt>webNavigation</dt><dd>To notice redirects and cross-site page loads, and roll the main tab back when that is the safe call.</dd>
             <dt>storage</dt><dd>To keep your settings, trusted sites and the local journal in Chrome's own extension storage.</dd>
-            <dt>scripting</dt><dd>To start Heedline's own bundled scripts on pages once you turn protection on, and to stop them if you withdraw.</dd>
+            <dt>scripting</dt><dd>To start Heedline's own bundled scripts on pages once you turn protection on, and to stop loading them if you withdraw.</dd>
           </dl>
           <p class="callout">Found a security problem? Please use a <a href="https://github.com/Chris0Jeky/NavSentinel/security/advisories/new">private vulnerability report</a> rather than a public issue.</p>
         </div>
