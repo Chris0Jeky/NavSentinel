@@ -94,7 +94,7 @@ flowchart TB
 
 The page guard creates a `MessageChannel` and hands one end to the extension's isolated world in a synchronous event at `document_start`, before any page script exists. Neither side accepts a port from the page afterwards (#186). This relies on Chrome running `document_start` scripts first. Recovery after an extension reload (#175) remains a beta gate.
 
-Steady-state traffic is type-allowlisted and session-scoped. Page-injected toasts can warn or dismiss; protection-lowering proceed / allow / trust / resume belongs on extension-origin UI bound to the intended tab, destination, and one-use authority. That boundary is still open (RI-01). One suspicious `_blank` “Proceed once” path lives in the popup, and risky sign-ins are approved in Heedline's own window. Paste warnings and other navigation prompts still approve in the page.
+Steady-state traffic is type-allowlisted and session-scoped. Page-injected toasts can warn or dismiss; protection-lowering proceed / allow / trust / resume belongs on extension-origin UI bound to the intended tab, destination, and one-use authority. That boundary is still open (RI-01). One suspicious `_blank` “Proceed once” path lives in the popup, and risky sign-ins are approved in Heedline's own window. Most other prompts still approve in the page ([#601](https://github.com/Chris0Jeky/NavSentinel/issues/601)).
 
 The Gym (`gym/`) and Evidence Observatory (`experiments/evidence-observatory/`) are development infrastructure. They have no authority to click, submit, install, package, or change protection settings.
 
