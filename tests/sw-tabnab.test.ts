@@ -257,4 +257,113 @@ describe("reverse tabnabbing warning (#1172)", () => {
     expect(warnings()).toHaveLength(2);
     expect(swState.tabnabPendingByTab.has(10)).toBe(false);
   });
+
+  // Answers a warning only when told to, as a busy page would.
+  function holdReplies(browser: Awaited<ReturnType<typeof setup>>["browser"]) {
+    const held: Array<(shown?: boolean) => void> = [];
+    browser.tabs.sendMessage.mockImplementation((_t: number, m: Message, callback?: (shown?: boolean) => void) => {
+      if (m.type === "ns-tabnab-warning") held.push(callback!);
+      else callback?.(true);
+    });
+    return held;
+  }
+  const loaded = (browser: Awaited<ReturnType<typeof setup>>["browser"]) =>
+    browser.tabs.onUpdated.emit(10, { status: "complete" }, { id: 10, active: true, url: SWAPPED });
+
+  it("warns once when activation and load-complete come together (#1205)", async () => {
+    const { browser, swap, warnings, swState } = await setup();
+    await swap();
+    browser.tabs.onActivated.emit({ tabId: 10 });
+    loaded(browser);
+    await flush();
+    expect(warnings()).toHaveLength(1);
+    expect(swState.tabnabPendingByTab.has(10)).toBe(false);
+  });
+
+  it("warns once when load-complete comes while the first send waits for its reply (#1205)", async () => {
+    const { browser, swap, activate, warnings, swState } = await setup();
+    const held = holdReplies(browser);
+    await swap();
+    await activate();
+    loaded(browser);
+    await flush();
+    expect(warnings()).toHaveLength(1);
+    held[0]!(true);
+    await flush();
+    expect(warnings()).toHaveLength(1);
+    expect(swState.tabnabPendingByTab.has(10)).toBe(false);
+  });
+
+  it("sends again when the first send fails after another trigger asked (#1205)", async () => {
+    const { browser, swap, activate, warnings, swState } = await setup();
+    const held = holdReplies(browser);
+    await swap();
+    await activate();
+    loaded(browser);
+    await flush();
+    held[0]!(undefined);
+    await flush();
+    expect(warnings()).toHaveLength(2);
+    held[1]!(undefined);
+    await flush();
+    // Nothing asked during the second send: wait for the next load or return.
+    expect(warnings()).toHaveLength(2);
+    expect(swState.tabnabPendingByTab.has(10)).toBe(true);
+  });
+
+  it("keeps a tab swap that replaced a device-code entry while that warning was being sent (#1205)", async () => {
+    const { browser, swap, activate, warnings, swState } = await setup();
+    const held = holdReplies(browser);
+    swState.tabnabPendingByTab.set(10, { origReg: "lure.example", ts: Date.now(), k: 1 });
+    await activate();
+    await swap();
+    held[0]!(true);
+    expect(swState.tabnabPendingByTab.get(10)).toMatchObject({ origReg: "bank.example" });
+    await activate();
+    expect(warnings()[1]![1]).toEqual({ type: "ns-tabnab-warning", from: "bank.example" });
+  });
+
+  it("keeps the first record when a later child writes again (#1205)", async () => {
+    const { browser, swap, swState, tabs } = await setup();
+    await swap();
+    const first = swState.tabnabPendingByTab.get(10);
+    // The second child is opened from the swapped page, so its own record would name that page.
+    swState.lastUrlByTab.set(10, SWAPPED);
+    tabs.set(21, { url: "https://child2.example/", active: true });
+    browser.tabs.onCreated.emit({ id: 21, openerTabId: 10 });
+    await flush();
+    await swap(21, "https://third.example/");
+    expect(swState.childWindowByTab.get(21)?.openerReg).toBe("bank-example.test");
+    expect(swState.tabnabPendingByTab.get(10)).toBe(first);
+  });
+
+  it.each([
+    ["the domain is the same", { url: "https://www.bank.example/account" }, 0],
+    ["the page is not http(s)", { url: "about:blank" }, 0],
+    ["the entry is too old", { url: SWAPPED }, 31 * 60_000],
+  ])("deletes the entry when %s (#1205)", async (_why, tab, age) => {
+    const { swap, activate, warnings, swState, tabs } = await setup();
+    await swap();
+    Object.assign(tabs.get(10)!, tab);
+    swState.tabnabPendingByTab.get(10)!.ts -= age;
+    await activate();
+    expect(warnings()).toHaveLength(0);
+    expect(swState.tabnabPendingByTab.has(10)).toBe(false);
+  });
+
+  it("does not deliver to a tab that finished loading in the background (#1205)", async () => {
+    const { browser, swap, warnings, swState } = await setup();
+    await swap();
+    browser.tabs.onUpdated.emit(10, { status: "complete" }, { id: 10, active: false, url: SWAPPED });
+    await flush();
+    expect(warnings()).toHaveLength(0);
+    expect(swState.tabnabPendingByTab.has(10)).toBe(true);
+  });
+
+  it("asks for no tabs on a window focus while nothing is pending (#1205)", async () => {
+    const { browser } = await setup();
+    browser.windows.onFocusChanged.emit(1);
+    await flush();
+    expect(browser.tabs.query).not.toHaveBeenCalled();
+  });
 });

@@ -1668,28 +1668,38 @@ chrome.tabs.onActivated.addListener(whenConsented(({ tabId }) => {
   if (!swState.hydrated) { void hydrateReady.then(() => onActivatedHandler(tabId)); return; }
   onActivatedHandler(tabId);
 }));
+// Warnings now being sent, and whether another trigger asked meanwhile. Activation, load and
+// ns-ready can come together; without this the same warning shows twice (#1205).
+const tabnabSending = new Map<TabnabPendingEntry, boolean>();
 function onActivatedHandler(tabId: number): void {
   const pending = tabnabPendingByTab.get(tabId);
   if (!pending) return;
   // Reached by an activation, a window refocus or a non-w load: the user is on the tab now.
   delete pending.w;
   const drop = () => {
+    if (tabnabPendingByTab.get(tabId) !== pending) return; // replaced while this one was sent
     tabnabPendingByTab.delete(tabId);
     swState.persistMap(tabnabPendingByTab, "tabnabPending");
   };
   if (Date.now() - pending.ts > TABNAB_MAX_AGE_MS) return drop();
   chrome.tabs.get(tabId).then((tab) => {
     // Keep the entry while loading (onUpdated retries) or until delivery succeeds.
-    if (tab.status === "loading") return;
+    if (tab.status === "loading" || tabnabPendingByTab.get(tabId) !== pending) return;
     const reg = httpRegistrable(tab.url);
     // A device-code entry's source was already vetted (a provider's own Docs or repo pages warn).
     if (!reg || (reg === pending.origReg && !pending.k)) return drop();
+    const sending = tabnabSending.has(pending);
+    tabnabSending.set(pending, sending);
+    if (sending) return;
     chrome.tabs.sendMessage(tabId, { type: "ns-tabnab-warning", from: pending.origReg, ...(pending.k && { kind: "devicecode" }) }, (shown) => {
       // Only the warning listener's own reply means it was shown: an early send can reach a
       // document whose other listeners are up but not this one ("message port closed").
       // Unshown entries are retried on the page's ns-ready and on the next load or return.
       void chrome.runtime.lastError;
+      const askedAgain = tabnabSending.get(pending);
+      tabnabSending.delete(pending);
       if (shown === true) drop();
+      else if (askedAgain) onActivatedHandler(tabId);
     });
   }).catch(() => {});
 }
