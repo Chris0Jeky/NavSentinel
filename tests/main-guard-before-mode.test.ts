@@ -96,6 +96,8 @@ describe("before the mode is known", () => {
     expect(requestSubmit).toHaveBeenCalledTimes(1);
     expect(requestSubmit.mock.contexts[0]).toBe(document.querySelector("form"));
     requestSubmit.mockClear();
+    await sync();
+    expect(messages.map((message) => message.type), "a frame's own form clears nothing for the tab").not.toContain("ns-allow-target-nav");
     expect(await held()).toEqual([expect.objectContaining({ kind: "form_request_submit", url: AD })]);
   });
 

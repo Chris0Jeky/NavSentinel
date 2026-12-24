@@ -140,7 +140,8 @@ let mode: "off" | "smart" | "strict" = "off";
 // more than ten seconds on a busy PC. Until then popups are held as in Smart
 // mode, with no time limit: a page used to open its ad in that gap. If the mode
 // turns out to be Off, the isolated world approves the held popups. Same-tab
-// form posts are not held here, because sign-in pages submit one while loading.
+// form posts are not held here, because sign-in pages submit one while loading,
+// unless a frame is used to send the form of the page above (#1134).
 let modeKnown = false;
 let debug = false;
 
@@ -1351,8 +1352,9 @@ function dispatchFormSubmit(
   };
   const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
   const ofTab = isFormOfTab(form);
+  const childSelf = isSubframe() && !ofTab && target !== null && isFormSelfTarget(target);
   if (isOff() && !opensPopup && (modeKnown || !ofTab)) {
-    allow();
+    allow(!childSelf);
     return;
   }
 
@@ -1366,7 +1368,6 @@ function dispatchFormSubmit(
     postAllowed(kind, childReplay.actionUrl);
     return;
   }
-  const childSelf = isSubframe() && !ofTab && target !== null && isFormSelfTarget(target);
   // A click anywhere may resubmit a page's own form, but a form that opens a
   // window is a popup: it needs a click on a control, like window.open().
   if (childReplay.status === "not-child" &&
