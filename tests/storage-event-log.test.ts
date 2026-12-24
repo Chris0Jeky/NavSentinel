@@ -52,6 +52,22 @@ describe("retained event assessments", () => {
     expect((await storage.getEventLog())[0]?.assessment).toEqual({ kind: "uncertain", ts: 10001 });
   });
 
+  it("acknowledges its own retry when storage returns the keys in another order (#1263)", async () => {
+    const { store, storage } = await setup();
+    const save = { type: "ns-event-log-assess" as const, snapshot: JSON.stringify(entry), kind: "should-block" as const, ts: 10000 };
+    const sortStored = (): void => {
+      store[storage.EVENT_LOG_KEY] = (store[storage.EVENT_LOG_KEY] as object[]).map((row) =>
+        Object.fromEntries(Object.entries(row).sort(([a], [b]) => a < b ? -1 : 1)));
+    };
+    expect((await storage.handleEventLogControlMessage(save, sender)).ok).toBe(true);
+    sortStored();
+    expect(Object.keys((await storage.getEventLog())[0]!)[0]).toBe("assessment");
+    expect((await storage.handleEventLogControlMessage(save, sender)).ok).toBe(true);
+    await storage.setEventAssessment(JSON.stringify((await storage.getEventLog())[0]), null);
+    sortStored();
+    expect((await storage.handleEventLogControlMessage(save, sender)).ok, "a later removal still wins").toBe(false);
+  });
+
   it("keeps content scripts from assigning opinions and rejects malformed requests", async () => {
     const { storage } = await setup();
     const message = { type: "ns-event-log-assess" as const, snapshot: JSON.stringify(entry), kind: "should-block" as const, ts: 10000 };

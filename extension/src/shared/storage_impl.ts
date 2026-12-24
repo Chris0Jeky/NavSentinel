@@ -1449,8 +1449,10 @@ function assessEventDirect(message: Extract<EventLogControlMessage, { type: "ns-
     // Keep removals versioned so a delayed save cannot resurrect an older opinion.
     const updated = { ...before, assessment: { kind: message.kind, ts: message.ts } };
     // A repeated delivery may acknowledge its own write, never overwrite a later opinion.
-    if (current && JSON.stringify(current) === JSON.stringify(updated)) return;
-    if (!current || JSON.stringify(current) !== message.snapshot) throw new Error("Observation changed. Refresh and try again.");
+    // Chrome returns stored keys sorted, so key order says nothing (#1263).
+    const stored = canonicalJson(current);
+    if (stored === canonicalJson(updated)) return;
+    if (!current || stored !== canonicalJson(before)) throw new Error("Observation changed. Refresh and try again.");
     await chrome.storage.local.set({ [EVENT_LOG_KEY]: log.map(entry => entry === current ? updated : entry) });
   });
 }

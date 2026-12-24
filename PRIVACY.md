@@ -88,6 +88,11 @@ iframe URLs. They are removed from new records, imports, stored rows (by
 migration) and exports; the alert's reason and severity stay (#902, fixed by #910
 after v0.5.0). The v0.5.0 pre-release still stored them.
 
+In the Protection Center you can mark a recorded event "Should block", "Should
+allow" or "Unsure". The mark and its time are stored with that event, on your
+device only, and change nothing about protection. Choosing "Not assessed" again
+keeps only the time of that change. The marks go when the event goes.
+
 Detection also transiently processes bounded page text/HTML, title/form/image
 signals, structural click/element properties, and clipboard text/selection in
 the page's MAIN world, plus a page-rewritten copy-event payload in the isolated
@@ -168,6 +173,12 @@ The options page supports local JSON export and import of:
 - prompt outcomes
 - adaptive per-domain scores (exported for inspection; recomputed on import
   from prompt outcomes rather than trusted as imported state)
+
+Your marks on events are part of the event log, so they are in this export too.
+The Protection Center has a second, smaller export for sharing your marks. It
+shows you the exact file first, and holds only marked events: the kind of event,
+the time, known reason codes, your mark and its time. It leaves out hostnames,
+addresses, scores and internal ids.
 
 Domain behavior profiles, navigation-category profiles, smart-default
 cooldowns, and session state are not included in the current export.
