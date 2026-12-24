@@ -42,11 +42,6 @@ export function rebuildOnChange(build, settleMs = SETTLE_MS) {
   };
 }
 
-/** A build that stopped half way can still hold Vite's manifest: remove it, so Chrome cannot load it. */
-export function discardFailedBuild(dist) {
-  fs.rmSync(path.join(dist, "manifest.json"), { force: true });
-}
-
 function buildOnce() {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(root, "scripts", "build-extension.mjs"), ...process.argv.slice(2)], {
@@ -55,11 +50,7 @@ function buildOnce() {
     });
     child.on("error", (error) => console.error(`[watch] ${error.message}`));
     child.on("close", (code) => {
-      if (code === 0) console.log("[watch] built; waiting for changes");
-      else {
-        discardFailedBuild(path.join(root, "extension", "dist"));
-        console.error("[watch] build failed; extension/dist cannot be loaded until the next good build");
-      }
+      console.log(code === 0 ? "[watch] built; waiting for changes" : "[watch] build failed; waiting for changes");
       resolve();
     });
   });
@@ -67,14 +58,16 @@ function buildOnce() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const changed = rebuildOnChange(buildOnce);
+  const watch = (target, options, listener) => fs.watch(target, options, listener)
+    .on("error", (error) => console.error(`[watch] ${target}: ${error.message}`));
   for (const directory of ["extension/src", "extension/public", "extension/assets", "config", "scripts"]) {
     const target = path.join(root, directory);
-    if (fs.existsSync(target)) fs.watch(target, { recursive: true }, changed);
+    if (fs.existsSync(target)) watch(target, { recursive: true }, changed);
   }
   // Editors replace files, so watch the folders of the two single files.
   for (const file of ["extension/manifest.json", "vite.config.ts"]) {
     const target = path.join(root, file);
-    fs.watch(path.dirname(target), (_event, name) => { if (name === path.basename(target)) changed(); });
+    watch(path.dirname(target), {}, (_event, name) => { if (name === path.basename(target)) changed(); });
   }
   changed();
 }

@@ -14,7 +14,7 @@ import {
   uiGuardLoaderTemplate,
 } from "./content-loader-contract.mjs";
 import { compactKnownOptionsHtml } from "./packaged-html.mjs";
-import { deferPageScripts } from "./page-scripts.mjs";
+import { deferPageScripts, UNFINISHED_MANIFEST_FILE } from "./page-scripts.mjs";
 import { RELEASE_PROFILE_ENV, resolveReleaseProfile } from "./release-profile.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -87,7 +87,7 @@ function compactPackagedHtml() {
 // count against the total-dist budget.
 function installEarlyUiFence() {
   const dist = path.join(root, "extension", "dist");
-  const manifestPath = path.join(dist, "manifest.json");
+  const manifestPath = path.join(dist, UNFINISHED_MANIFEST_FILE);
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const captureEntry = manifest.content_scripts?.find(
     (entry) => entry.world === "ISOLATED" && /capture_isolated/.test(entry.js?.[0] ?? ""),
@@ -115,7 +115,7 @@ function installEarlyUiFence() {
 /** Replace CRXJS's credential-guard loader with one that holds early password forms. */
 function installCredentialSubmitHold() {
   const dist = path.join(root, "extension", "dist");
-  const manifestPath = path.join(dist, "manifest.json");
+  const manifestPath = path.join(dist, UNFINISHED_MANIFEST_FILE);
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const entry = manifest.content_scripts?.find((candidate) => /credential_guard/.test(candidate.js?.[0] ?? ""));
   if (!entry) throw new Error("Credential-guard content-script loader is missing");
@@ -138,7 +138,7 @@ function installCredentialSubmitHold() {
  */
 async function installSynchronousMainGuard() {
   const dist = path.join(root, "extension", "dist");
-  const manifestPath = path.join(dist, "manifest.json");
+  const manifestPath = path.join(dist, UNFINISHED_MANIFEST_FILE);
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const mainEntry = manifest.content_scripts?.find(
     (entry) => entry.world === "MAIN" && /main_guard/.test(entry.js?.[0] ?? ""),

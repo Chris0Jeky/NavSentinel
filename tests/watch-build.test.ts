@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error Build helpers are plain ESM and intentionally ship without runtime TypeScript.
-import { discardFailedBuild, rebuildOnChange } from "../scripts/watch-extension.mjs";
+import { rebuildOnChange } from "../scripts/watch-extension.mjs";
+import { deferPageScripts } from "../scripts/page-scripts.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -57,12 +58,19 @@ describe("development builds keep the consent step (#455)", () => {
     }
   });
 
-  it("leaves nothing Chrome can load after a failed build", () => {
-    const dist = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-failed-build-"));
-    fs.writeFileSync(path.join(dist, "manifest.json"), "{}");
-    discardFailedBuild(dist);
-    expect(fs.readdirSync(dist)).toEqual([]);
-    discardFailedBuild(dist);
-    fs.rmSync(dist, { recursive: true });
-  });
+  it("leaves no manifest Chrome can load if the build stops after Vite", () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-vite-only-"));
+    try {
+      const env = { ...process.env, NAVSENTINEL_BUILD_SCRIPT: "1" };
+      execFileSync(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "build", "--outDir", out], { cwd: root, env, stdio: "pipe" });
+      expect(fs.existsSync(path.join(out, "manifest.json"))).toBe(false);
+      deferPageScripts(out);
+      const manifest = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8")) as { name: string; content_scripts?: unknown };
+      expect(manifest.name).toBeTruthy();
+      expect(manifest.content_scripts).toBeUndefined();
+      expect(fs.readdirSync(out)).not.toContain("manifest.unfinished.json");
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
