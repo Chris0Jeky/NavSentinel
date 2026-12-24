@@ -155,23 +155,35 @@ describe("native navigation dispatch through real main_guard", () => {
       expect(await childSubmit({ own: "_top" })).toEqual({ native: 1, blocked: 0 });
     });
 
-    it.each(["submit", "requestSubmit"] as const)("holds %s called on a form of the page above (#1134)", async (method) => {
-      const above = document.implementation.createHTMLDocument("above");
-      const element = above.body.appendChild(above.createElement("form"));
+    it.each([
+      ["submit", "the page above", { native: 0, blocked: 1 }],
+      ["requestSubmit", "the page above", { native: 0, blocked: 1 }],
+      ["submit", "the page above, after the frame was removed", { native: 0, blocked: 1 }],
+      ["submit", "a frame inside this one", { native: 1, blocked: 0 }],
+    ] as const)("judges %s called on a form of %s (#1134)", async (method, owner, expected) => {
+      const other = document.implementation.createHTMLDocument("other");
+      const location = {} as Location;
+      Object.defineProperty(other, "location", { value: location });
+      const element = other.body.appendChild(other.createElement("form"));
       element.setAttribute("action", "https://attacker.test/collect");
       const start = messages.length;
-      const top = vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+      const top = vi.spyOn(window, "top", "get").mockReturnValue(owner.includes("removed")
+        ? null
+        : { location: owner === "the page above" ? location : {} } as Window);
       try {
         HTMLFormElement.prototype[method].call(element);
       } finally {
         top.mockRestore();
       }
       await send("ns-config", { mode: "smart" });
-      expect((method === "submit" ? submit : requestSubmit), "its self is the tab, not this frame").not.toHaveBeenCalled();
-      expect(messages.slice(start).filter((message) => message.type === "ns-nav-blocked")).toHaveLength(1);
+      expect({
+        native: (method === "submit" ? submit : requestSubmit).mock.calls.length,
+        blocked: messages.slice(start).filter((message) => message.type === "ns-nav-blocked").length,
+      }).toEqual(expected);
     });
 
-    it("lets a frame reopen itself, but not the window of the page above (#1134)", async () => {
+    it("lets a frame reopen itself, authorizing nothing for the tab, but not the window of the page above (#1134)", async () => {
+      const start = messages.length;
       const above = { closed: false } as unknown as Window;
       const top = vi.spyOn(window, "top", "get").mockReturnValue(above);
       try {
@@ -182,6 +194,8 @@ describe("native navigation dispatch through real main_guard", () => {
       } finally {
         top.mockRestore();
       }
+      await send("ns-config", { mode: "smart" });
+      expect(messages.slice(start).map((message) => message.type)).not.toContain("ns-allow-target-nav");
     });
 
     it("sends a held top submit once after approval, however often it is approved", async () => {

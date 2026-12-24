@@ -186,3 +186,21 @@ for (const [name, attack] of [
     });
   });
 }
+
+// The page can use a new frame's guard at once, before that frame has heard its mode.
+for (const removed of [false, true]) {
+  test(`a new ${removed ? "and removed " : ""}frame's submit called on a top-level form stays gated #1134 @regression`, async () => {
+    await withProbe("same-origin", async (page, _frame, hits) => {
+      await page.evaluate((remove) => {
+        const frame = document.body.appendChild(document.createElement("iframe"));
+        const child = frame.contentWindow as Window & typeof globalThis;
+        const submit = child.HTMLFormElement.prototype.submit;
+        if (remove) frame.remove();
+        submit.call(document.getElementById("top-form") as HTMLFormElement);
+      }, removed);
+      await page.waitForTimeout(2_000);
+      expect(hits).toEqual([]);
+      expect(page.url()).toBe("https://victim.test/page?kind=same-origin");
+    });
+  });
+}

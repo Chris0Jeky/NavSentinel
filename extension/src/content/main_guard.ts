@@ -849,11 +849,7 @@ function callNativeOpen(
 
 // Subframes skip guards only for self-navigations; top-level nav is caught by the SW's onCommitted.
 function isSubframe(): boolean {
-  try {
-    return window.top !== window;
-  } catch {
-    return true;
-  }
+  return window.top !== window; // Readable in every frame, whatever site the tab shows.
 }
 
 function isSubframeSelfTarget(target: string | undefined): boolean {
@@ -1194,10 +1190,12 @@ function patchedOpen(
 
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
-  if (popupGuardOff() || (isSubframe() && receiver === window && isSubframeSelfTarget(target)) ||
+  const childSelf = isSubframe() && receiver === window && isSubframeSelfTarget(target);
+  if (popupGuardOff() || childSelf ||
       consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
-    notifyAllowedTarget(url);
+    // Like a form (#1155): a frame that moves itself authorizes nothing for the tab.
+    if (!childSelf) notifyAllowedTarget(url);
     recordWindowOpen();
     return callNativeOpen(receiver, url, target, features);
   }
@@ -1311,6 +1309,17 @@ function formOpensWindow(form: HTMLFormElement, target: string | null): boolean 
   return target === null || (opensWindow(target) && resolveDirectChildFormTarget(form, target) === null);
 }
 
+/**
+ * The page above can borrow this frame's wrapper for its own form, whose "self" is the
+ * tab, also before this frame knows its mode (#1134). `top` and `location` cannot be
+ * patched and are readable across sites. A removed frame has no top, and its functions
+ * still work on the page's form.
+ */
+function isFormOfTab(form: HTMLFormElement): boolean {
+  const tab = window.top;
+  return tab !== window && (!tab || nativeApply(nativeNodeOwnerDocumentGetter!, form, [])!.location === tab.location);
+}
+
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
 function dispatchFormSubmit(
   form: HTMLFormElement,
@@ -1341,7 +1350,8 @@ function dispatchFormSubmit(
     (proceed ?? invokeNative)();
   };
   const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
-  if (isOff() && !opensPopup) {
+  const ofTab = isFormOfTab(form);
+  if (isOff() && !opensPopup && (modeKnown || !ofTab)) {
     allow();
     return;
   }
@@ -1356,10 +1366,7 @@ function dispatchFormSubmit(
     postAllowed(kind, childReplay.actionUrl);
     return;
   }
-  // "Self" is this frame only for this document's form. The page above can borrow the
-  // wrapper for its own form, whose "self" is the tab (#1134).
-  const childSelf = isSubframe() && target !== null && isFormSelfTarget(target) &&
-    nativeApply(nativeNodeOwnerDocumentGetter!, form, []) === document;
+  const childSelf = isSubframe() && !ofTab && target !== null && isFormSelfTarget(target);
   // A click anywhere may resubmit a page's own form, but a form that opens a
   // window is a popup: it needs a click on a control, like window.open().
   if (childReplay.status === "not-child" &&
