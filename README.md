@@ -10,9 +10,10 @@ Local-first Chrome MV3 interaction guard: it checks deceptive navigation and ris
 [![License: GPL-3.0](https://img.shields.io/github/license/Chris0Jeky/NavSentinel)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Chris0Jeky/NavSentinel?include_prereleases)](https://github.com/Chris0Jeky/NavSentinel/releases)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](extension/manifest.json)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)](package.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](package.json)
 [![Node](https://img.shields.io/badge/node-%5E20.19%20%7C%7C%20%5E22.13%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white)](package.json)
 
+[Quickstart](#quickstart) ·
 [Product strategy](docs/Product_Strategy.md) ·
 [Architecture](docs/Architecture_and_Data_Flow.md) ·
 [Testing and Gym](docs/Testing_and_Gym.md) ·
@@ -41,11 +42,11 @@ Implemented on `main` is not the same as proven on the open web. These are the r
 - **Deceptive navigation.** Hidden overlays, click retargeting, popunders, delayed redirects, synthetic popup attempts, suspicious `_blank` behaviour, and selected cross-domain rollback. Scoring is the Click Deception Score (CDS) plus a Navigation Risk Score (NRS).
 - **Foreground overlay suppression.** Optional. Classifier-identified high-severity layers, including qualifying child-frame cases, are hidden with one grouped Undo and no synthetic click replay.
 - **Programmatic navigation.** Main-world interception of `window.open` and form `submit` / `requestSubmit`. Chromium will not let an extension replace `location.assign` or `location.replace`; those are `[LegacyUnforgeable]`. The service worker may roll a **top-frame** commit back afterwards, under documented conditions — post-commit recovery, not a pre-navigation intercept.
-- **Credential submissions.** Local risk checks for insecure password posts, untrusted or lookalike destinations, suspicious cross-site actions, and selected paste-into-password risks. Trusted domains are registrable domains the user is willing to submit credentials to, not a generic “good site” list.
+- **Credential submissions.** Local risk checks for insecure password posts, untrusted or lookalike destinations, suspicious cross-site actions, and selected paste-into-password risks. Trusted domains are registrable domains the user is willing to submit credentials to, not a generic “good site” list. A risky sign-in can only be approved in Heedline's own window, not in the page.
 - **DoubleClickjacking.** Correlation across the main world, isolated world, and service worker for attacks that move a sensitive control under the second click (`window.opener.location` plus child-tab timing).
 - **ClickFix / fake CAPTCHA.** Page-level correlation of clipboard writes, overlay presence, and “paste this command” instruction text. Clipboard bytes are inspected transiently in the page’s main world to derive metadata; they are not bridged, stored, or transmitted.
 - **OAuth / redirect context.** Local monitoring of likely OAuth popup and redirect behaviour, plus NRS modifiers from redirect-chain shape, CSP, and SRI. This does not validate app identity or requested scopes.
-- **Operator surfaces.** Popup, options, first-install onboarding, Protection Center (bounded local journal), trusted-domain management, navigation allowlists, import/export, and prompt outcomes.
+- **Operator surfaces.** Popup, options, sign-in review window, first-install onboarding and consent, Protection Center (bounded local journal), trusted-domain management, navigation allowlists, import/export, and prompt outcomes.
 - **Build-profile receipts.** `npm run build` emits an `interaction-only` receipt. Packaging refuses a non-release profile.
 
 JavaScript-behaviour instrumentation (`fetch` / XHR / `sendBeacon` wrappers) is **off** in every committed profile, including the default. Do not describe it as shipped protection.
@@ -77,12 +78,14 @@ flowchart TB
     options["options"]
     pc["Protection Center"]
     onboard["onboarding"]
+    review["sign-in review window"]
   end
 
   isoNav --> score
   isoCred --> score
   score --> persist
   isoNav <--> sw
+  isoCred <--> review
   sw --> persist
   popup --> persist
   options --> persist
@@ -91,7 +94,7 @@ flowchart TB
 
 The page guard creates a `MessageChannel` and hands one end to the extension's isolated world in a synchronous event at `document_start`, before any page script exists. Neither side accepts a port from the page afterwards (#186). This relies on Chrome running `document_start` scripts first. Recovery after an extension reload (#175) remains a beta gate.
 
-Steady-state traffic is type-allowlisted and session-scoped. Page-injected toasts can warn or dismiss; protection-lowering proceed / allow / trust / resume belongs on extension-origin UI bound to the intended tab, destination, and one-use authority. That boundary is still open (RI-01). One suspicious `_blank` “Proceed once” path already lives in the popup; other classes do not.
+Steady-state traffic is type-allowlisted and session-scoped. Page-injected toasts can warn or dismiss; protection-lowering proceed / allow / trust / resume belongs on extension-origin UI bound to the intended tab, destination, and one-use authority. That boundary is still open (RI-01). One suspicious `_blank` “Proceed once” path lives in the popup, and risky sign-ins are approved in Heedline's own window. Paste warnings and other navigation prompts still approve in the page.
 
 The Gym (`gym/`) and Evidence Observatory (`experiments/evidence-observatory/`) are development infrastructure. They have no authority to click, submit, install, package, or change protection settings.
 
@@ -130,14 +133,11 @@ npm run build
 1. Open `chrome://extensions`.
 2. Enable Developer Mode.
 3. Load unpacked → select `extension/dist`.
+4. Press **Turn on protection** on the page that opens. Until then Heedline runs on no page and the toolbar badge shows a red "!".
 
 After every rebuild, click **Reload** on Heedline *before* reloading an open test page. Reloading only the page can keep an old hashed content-script loader alive. Loading or reloading the unpacked extension is a human-owned step; agents build `extension/dist` and stop there.
 
-Watch mode:
-
-```bash
-npm run watch
-```
+Rebuild with `npm run build`. `npm run watch` bundles on every change but skips the steps that write `page-scripts.json`, so protection cannot be turned on in its output.
 
 Deterministic Gym (Vite, port 5173):
 
@@ -146,6 +146,12 @@ npm run gym:serve
 ```
 
 Start with the served index in a test profile. You do not need a real account or real credentials to try the local fixtures. It covers navigation levels, real-world and stress scenarios, ClickFix, DoubleClickjacking, redirect chains, content fingerprinting, DOM mutation, pushState abuse, OAuth fixtures, evasion composites, CSP/SRI, history traversal, URL userinfo models, and contained identity URL models. Fixtures are local and inert; ClickFix pages use a sentinel clipboard value, not a runnable command.
+
+To try Heedline as a user would, browse a small fake web that tries to trick you (needs a build and installed Google Chrome; see [Gym play](docs/testing/GYM_PLAY.md)):
+
+```bash
+npm run gym:play
+```
 
 The following is local research only and produces a **non-release** artifact:
 
@@ -163,6 +169,7 @@ npm run build:research-reputation
 | `npm run test:e2e` | Playwright smoke + regression + phase2 (needs `extension/dist`) |
 | `npm run test:e2e:rollback` | Rollback lane (`playwright.rollback.config.ts`) |
 | `npm run test:e2e:branded` | Current branded Chrome (`playwright.branded.config.ts`) |
+| `npm run gym:play` | Fake web with tricks and honest lookalikes, in a throwaway Chrome profile |
 | `npm run test:acceptance` | Owner-browser acceptance evidence, not a Gate-3 result |
 | `npm run verify:versions` | Aligns `package.json`, `extension/manifest.json`, lockfile |
 | `npm run package:ext` | MV3 worker + content-loader checks, then zip |
@@ -182,7 +189,7 @@ There is no hosted live demo. `demo:showcase` drives a local Playwright session 
 | Bundler | Vite `^8.2.2` + `@crxjs/vite-plugin` | `vite.config.ts` |
 | Unit tests | Vitest `^4` + happy-dom | `vitest.config.ts` |
 | Browser tests | Playwright `^1.49` (Chromium; branded Chrome optional) | `playwright.config.ts` |
-| UI | Extension pages in TypeScript + CSS tokens; no React runtime | `extension/src/popup`, `options`, `evidence`, `onboarding` |
+| UI | Extension pages in TypeScript + CSS tokens; no React runtime | `extension/src/popup`, `options`, `evidence`, `onboarding`, `review` |
 | Permissions | `storage`, `scripting`, `webNavigation`, `tabs`, host `<all_urls>` | `extension/manifest.json` |
 | License | GNU GPLv3 | `LICENSE` |
 | Runtime Node | engines: `^20.19.0` or `^22.13.0` or `>=24` | `package.json` |
@@ -209,8 +216,8 @@ Outcome gates, from [`docs/Project_Roadmap.md`](docs/Project_Roadmap.md) and liv
 | Gate / milestone | State |
 | --- | --- |
 | Release profile (interaction-only) | Implemented |
-| Release integrity (RI-01 authority, bridge #175, consent, package identity) | Blocked |
-| Brand / store (AI-19 name clearance, #455 disclosure) | Blocked |
+| Release integrity (RI-01 authority, bridge recovery #175, package identity) | Blocked |
+| Brand / store (AI-19 name clearance, #455 store-listing disclosure) | Blocked |
 | Detection validation and comparative value | Open |
 | `M0-proving-ground-foundation` | Active — hermetic browser evidence |
 | `v0.5.0-unlisted-beta` | Active — interaction-only unlisted beta integrity |
@@ -250,12 +257,12 @@ Those are evidence questions, not marketing defaults. CONTRIBUTING’s verified-
 - no reputation lookup in the interaction-only profile;
 - no runtime network lookup in the research reputation profile either;
 - no password-value storage;
-- clipboard content is inspected transiently in the page’s main world only to derive ClickFix metadata;
+- clipboard, pasted and dropped text is checked in the moment for harmful commands and sign-in codes, and is never stored or sent;
 - persistent configuration, bounded event history, and prompt outcomes stay in `chrome.storage.local`; short-lived pending decisions and per-tab security state use `chrome.storage.session` and clear when the browser closes;
 - the MessagePort challenge proves possession/liveness, not a hard authenticated identity boundary;
 - local history, export, deletion, and retention limitations are documented rather than implied away.
 
-Nothing runs on a page until the person accepts the in-product disclosure, and withdrawing stops it again. #455 / PM-03 still blocks beta on the store listing's own disclosure and on removing sign-in secrets from recorded addresses.
+Nothing runs on a page until the person accepts the in-product disclosure, and withdrawing stops it again. #455 / PM-03 still blocks beta on the store listing's own disclosure.
 
 Read [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and the [threat model](docs/Threat_Model_and_Cases.md) before treating any local build as protection.
 

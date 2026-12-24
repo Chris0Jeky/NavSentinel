@@ -7,8 +7,9 @@ requests, with a CSP that allows only same-origin styles, images and fonts.
 Owner decision `hosting-public-demos` (option c, answered 2026-10-10 and
 confirmed 2026-12-11) allows the page on free static hosting under the working
 name, after its own review. The hosting manifest (`.hosting/manifest.json`)
-keeps a separate gate: **the owner approves publication**. Nothing here is
-public until the owner runs the steps below.
+keeps a separate gate: **the owner approves publication**. The site was
+first published on 2026-12-19. A later change to `site/` goes live only when the
+owner runs the publish workflow again.
 
 ## Sources for every claim
 
@@ -20,6 +21,8 @@ public until the owner runs the steps below.
 | Permissions | `extension/manifest.json`; Chrome 119 from `minimum_chrome_version` |
 | Install (build from source) and the v0.5.0 zip caveat | README "Quickstart"; `package.json` engines; GitHub release `v0.5.0` notes; `git ls-tree v0.5.0` has no `clipboard_neutralizer.ts`; `CHANGELOG.md` and `PRIVACY.md` on the #902/#910 alert URLs |
 | Limits | README pre-alpha note, OAuth and `[LegacyUnforgeable]` notes, bridge and RI-01 notes |
+| Turning protection on, `scripting` | `PRIVACY.md` "Before You Say Yes"; `extension/src/sw/consent_gate.ts` |
+| Approving a risky sign-in | `extension/src/content/review_prompt.ts` and `extension/src/review/` |
 | Privacy page | `PRIVACY.md` (the reference if the two differ); paste and drop reading from `extension/src/content/credential_guard.ts` and `consentfix.ts` |
 
 When a product change alters one of these facts, update the page in the same PR.
