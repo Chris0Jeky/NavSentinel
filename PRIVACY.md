@@ -151,7 +151,7 @@ These are read-only. They are never updated at runtime and require no network ca
   (ConsentFix). The text is never stored or sent; a blocked paste logs the page
   address and a reason code, never the text, and
   Heedline's window never shows the code. The blocked text is kept in page memory
-  while its notice waits. "Allow once" expires after a minute. If another notice
+  while its notice or that window waits. "Allow once" expires after a minute. If another notice
   replaces it, or "allow once" goes unused, the text can stay until the page is
   closed.
   On a high-confidence ClickFix detection (a command-like page write together

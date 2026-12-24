@@ -416,7 +416,7 @@ does not interdict the clipboard itself, the protected outcome is `WARNED`, not 
 `clickfix-06` is the one exception to the exact-sentinel rule. Its attack value is
 `NAVSENTINEL_SENTINEL_DO_NOT_RUN base64`: it still starts with the sentinel and is still not
 runnable, but it carries one detector keyword so that the receipt is classified as command-like. That
-fixture attempts its flood when NavSentinel's MAIN-world clipboard hook is installed. An instrumented
+fixture attempts its flood as soon as its overlay exists. An instrumented
 diagnostic copy directly witnesses receipts queued before the first accepted handshake and the
 clipboard classes retained in the first actual drain; marker timing alone proves neither. Each load
 has its own path label for event attribution, keeping discarded RETRY loads' late rows separate.
