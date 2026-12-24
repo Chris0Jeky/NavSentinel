@@ -25,9 +25,9 @@ current development paths are not production-capable:
 
 - RI-01 remains incomplete. The #601 first vertical moves **Proceed once** for a
   suspicious isolated `_blank` navigation to the extension popup, leaving the
-  injected toast warning/Dismiss-only for that path. Other navigation,
-  credential, trust, resume, and security-relevant Undo paths still authorize
-  through page-injected UI. AI-39 retains the real-Chrome activation gate.
+  injected toast warning/Dismiss-only for that path. A risky sign-in is now
+  approved in Heedline's own window (below). Other navigation, paste-warning trust,
+  resume, and security-relevant Undo paths still authorize through page-injected UI. AI-39 retains the real-Chrome activation gate.
 - RI-02 removes the non-functional visual-sim viewport-capture path, its
   public asset, scoring hook, and persisted state. Local artifact proof is
   green; the required human Gate-3 remains before this beta blocker can close.
@@ -529,7 +529,7 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
    tab/frame/document delivery. The content client requires the current visible
    source document, clears its raw-URL slot before attempting one direct open,
    and rejects replay, expiry, navigation, malformed messages, or failed opens.
-6. MAIN action-ID, rollback/forward, Always-allow, credential, trust, resume,
+6. MAIN action-ID, rollback/forward, Always-allow, trust, resume,
    and security-relevant Undo paths are outside this first vertical and retain
    their existing behavior pending later RI-01 slices.
 
@@ -541,7 +541,11 @@ latest-hop expiry and drops its cached answer on a BFCache `pageshow` restore.
    A form the page itself removes in that moment is not sent, nor one whose button is gone and named its own destination or method.
 2. `domain.ts` computes score and reason codes.
 3. `credential_modal.ts` displays a blocking modal with the page domain, destination domain, score, and reasons.
-4. The user can cancel, proceed once, or trust a relevant domain.
+4. That prompt sits in the page, so it can only cancel or open Heedline's own window with **Review** (#601).
+   `sw.ts` opens `src/review/review.html` with the tab and document id. The window connects a port to exactly that
+   document, shows the same details, and only there can the user proceed once or trust a domain. `review_prompt.ts`
+   accepts a port only from that page of Heedline. The window approves after 800 ms focused and in view, never while a
+   Picture-in-Picture window of the tab is open. Closing it decides nothing; leaving the page or cancelling closes it.
 5. `storage.ts` records the event locally.
 
 ### Redirect rollback

@@ -10,6 +10,9 @@ import { answerConsentOnLaunch } from "./scripts/accept-consent.mjs"; // answer 
  * See tests/branded/branded-chrome-preload.cjs.
  */
 process.env.NAVSENTINEL_BRANDED_CHROME ??= "1";
+// No windows on the owner's screen unless asked: NAVSENTINEL_HEADED=1 shows them, and
+// then the tests that need real window focus run too.
+if (process.env.NAVSENTINEL_HEADED !== "1") process.env.NAVSENTINEL_HEADLESS ??= "1";
 createRequire(import.meta.url)("./tests/branded/branded-chrome-preload.cjs");
 answerConsentOnLaunch();
 

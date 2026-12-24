@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 90
     env:
       NAVSENTINEL_REALISTIC_CHROME: "1"
+      NAVSENTINEL_HEADED: "1" # a display is there, so the tests that need window focus run too
       NAVSENTINEL_LIVE: "0"
       NAVSENTINEL_BRANDED_RECORD: test-results/branded-chrome-launches.jsonl
       NAVSENTINEL_ACCEPTANCE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}

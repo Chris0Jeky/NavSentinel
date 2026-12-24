@@ -9,7 +9,7 @@ import {
 } from "../shared/storage";
 import { computeCredentialRisk, getRegistrableDomain, normalizeHost, recalcSeverity } from "../shared/domain";
 import { showToast } from "./ui_toast";
-import { showCredentialModal } from "./credential_modal";
+import { askInReviewWindow } from "./review_prompt";
 import {
   deriveCredentialPasteState,
   getCredentialPageUrl,
@@ -557,7 +557,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     // #227.4: guard the pre-modal log so a storage hiccup here cannot throw the
     // whole handler into the fail-open catch (which would resume without ever
     // showing the prompt).
-    await appendEvent({
+    // Not awaited: on a busy disk this write takes seconds, and the prompt must not wait for it.
+    void appendEvent({
       kind: "cred_submit_prompt",
       site: pageSite,
       url: risk.page.url,
@@ -569,7 +570,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       console.warn("[NavSentinel] event log append failed (cred_submit_prompt):", err);
     });
 
-    const choice = await showCredentialModal({
+    const choice = await askInReviewWindow({
       title: "Credential submit blocked",
       subtitle: "You are about to submit a form containing a password field. Verify the domain before proceeding.",
       kv: [
@@ -595,8 +596,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
               }
             ]
           : [])
-      ],
-      outsideAction: "cancel"
+      ]
     });
 
     const credDomain = risk.page.registrableDomain || risk.page.host;

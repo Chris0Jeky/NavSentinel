@@ -37,8 +37,8 @@ vi.mock("../extension/src/content/ui_toast", () => ({
   showToast: vi.fn(),
 }));
 
-vi.mock("../extension/src/content/credential_modal", () => ({
-  showCredentialModal: vi.fn(),
+vi.mock("../extension/src/content/review_prompt", () => ({
+  askInReviewWindow: vi.fn(),
 }));
 
 vi.mock("../extension/src/content/credential_guard_model", async (importOriginal) => ({
@@ -73,7 +73,7 @@ import {
   recalcSeverity,
 } from "../extension/src/shared/domain";
 import { showToast } from "../extension/src/content/ui_toast";
-import { showCredentialModal } from "../extension/src/content/credential_modal";
+import { askInReviewWindow } from "../extension/src/content/review_prompt";
 import {
   deriveCredentialPasteState,
   getCredentialReasonLines,
@@ -93,7 +93,7 @@ const mockGetRegDomain = vi.mocked(getRegistrableDomain);
 const mockNormalizeHost = vi.mocked(normalizeHost);
 const mockRecalcSeverity = vi.mocked(recalcSeverity);
 const mockShowToast = vi.mocked(showToast);
-const mockShowModal = vi.mocked(showCredentialModal);
+const mockShowModal = vi.mocked(askInReviewWindow);
 const mockShouldPrompt = vi.mocked(shouldPromptCredentialSubmit);
 const mockGetReasonLines = vi.mocked(getCredentialReasonLines);
 const mockIsCrossSite = vi.mocked(isCrossSiteCredentialAction);
@@ -465,7 +465,6 @@ describe("credential_guard", () => {
       expect(mockShowModal).toHaveBeenCalledWith(
         expect.objectContaining({
           title: "Credential submit blocked",
-          outsideAction: "cancel",
         }),
       );
     });
@@ -486,7 +485,7 @@ describe("credential_guard", () => {
       expect(requestSubmitSpy).not.toHaveBeenCalled();
     });
 
-    it("logs cred_submit_prompt event before showing modal", async () => {
+    it("logs cred_submit_prompt when it asks", async () => {
       const form = createPasswordForm();
       await dispatchSubmit(form);
 
@@ -496,6 +495,12 @@ describe("credential_guard", () => {
           site: "example.com",
         }),
       );
+    });
+
+    it("shows the prompt while the event log is still being written", async () => {
+      mockAppendEvent.mockReturnValue(new Promise(() => {}));
+      await dispatchSubmit(createPasswordForm());
+      expect(mockShowModal).toHaveBeenCalledTimes(1);
     });
 
     it("handles cancel choice — does not resume submit", async () => {

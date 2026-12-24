@@ -59,7 +59,7 @@ Avoid bulk-reading `node_modules/`, generated output, `test-results/`,
 | Content-loader identity, MV3 worker imports | `npm run check:content-loader` and `npm run check:mv3-worker` |
 | MAIN-world guard, bridge, detections | `npm run build` then `npm run test:e2e` |
 | Service-worker lifecycle/rollback | `npm run build` then `npm run test:e2e:rollback` |
-| Behavior on current branded Chrome | `npm run build` then `npm run test:e2e:branded` (`NAVSENTINEL_REALISTIC_CHROME=1` enables the back/forward cache and Chrome's popup blocker) |
+| Behavior on current branded Chrome | `npm run build` then `npm run test:e2e:branded` (`NAVSENTINEL_REALISTIC_CHROME=1` enables the back/forward cache and Chrome's popup blocker). Runs without windows; `NAVSENTINEL_HEADED=1` shows them and adds the tests that need real window focus, which CI always runs |
 | Owner browser procedures (automated evidence, never a Gate-3 result) | `npm run build` then `npm run test:acceptance`; see `docs/testing/BRANDED_CHROME_VALIDATION_2026-09-24.md` |
 | Release profiles | `npm run build`, `npm run check:release-profile -- --release`, then `npm run build:research-reputation` |
 | Reputation/corpus research data | `npm run check:topsites`, `npm run build:bloom:test`, `npm run check:bloom-size` |

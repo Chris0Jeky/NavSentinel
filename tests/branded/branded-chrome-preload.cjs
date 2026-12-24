@@ -160,7 +160,9 @@ if (browserChoice.channel || browserChoice.executablePath) {
         ...browserChoice,
         ignoreDefaultArgs: ignore,
         ...(realistic ? { chromiumSandbox: true } : {}),
-        args: [...kept, "--enable-unsafe-extension-debugging", "--no-first-run", "--no-default-browser-check"],
+        args: [...kept, "--enable-unsafe-extension-debugging", "--no-first-run", "--no-default-browser-check",
+          // Full Chrome without windows on the owner's screen (playwright.branded.config.ts).
+          ...(process.env.NAVSENTINEL_HEADLESS === "1" ? ["--headless=new"] : [])],
       });
       try {
         const browser = context.browser();

@@ -1,9 +1,20 @@
 # NavSentinel handoff
 
-Updated 2026-10-30 23:10 UTC. This is an optional short snapshot; live Git/GitHub state,
+Updated 2026-12-24. This is an optional short snapshot; live Git/GitHub state,
 product tests, `docs/Project_Roadmap.md`, and `ACTION_ITEMS.md` are authoritative.
 Historical cycle detail is linked from `ORCHESTRATOR.md` to its archive and is not
 required reading.
+
+## 2026-12-24 next work
+
+Decided in D-2026-12-24-A (`DECISIONS.md`), in this order:
+
+1. Move the two paste warnings to Heedline's review window (#601), and repeat the 500-site
+   false-alarm count on current `main`. These two can run side by side.
+2. Guard levels Off, Watch, Light, Smart and Strict, chosen in the popup for all sites and per site.
+3. The automatic step-up, once the count has zero real false alarms left.
+
+Hand checks of looks and wording wait until just before the beta.
 
 ## 2026-10-30 flagship builder checkpoint (23:10 UTC)
 

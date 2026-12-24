@@ -8,7 +8,7 @@ import { chromium, expect, test, type BrowserContext, type Frame, type Page } fr
 import fs from "node:fs";
 import path from "node:path";
 import { DBLCLICK_WINDOW_MS } from "../../extension/src/shared/doubleclick_timing";
-import { evaluateInCredentialModal, frameViewportOffset, getServiceWorker, waitForToastText } from "./extension_test_utils";
+import { decideInReviewWindow, evaluateInCredentialModal, frameViewportOffset, getServiceWorker, waitForToastText } from "./extension_test_utils";
 
 const extensionPath = path.resolve(process.env.EXTENSION_PATH ?? "extension/dist");
 const PARENT = "http://parent.test/";
@@ -48,9 +48,10 @@ const answerPrompt = async (frame: Frame, page: Page, label: string): Promise<vo
       return { label: b.textContent, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     });
   });
-  const point = buttons!.find((b) => b.label === label)!;
+  const point = buttons!.find((b) => b.label === (label === "Cancel" ? label : "Review"))!;
   const offset = await frameViewportOffset(frame);
   await page.mouse.click(point.x + offset.x, point.y + offset.y);
+  if (label !== "Cancel") await decideInReviewWindow(page, label);
 };
 const PASSWORD = '<input name="password" type="password" value="dummy">';
 

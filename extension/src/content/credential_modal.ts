@@ -11,6 +11,8 @@ export type ModalAction = {
   id: string;
   label: string;
   kind?: ModalActionKind;
+  /** Runs instead of answering: the prompt stays, showing the note this returns (#601). */
+  onPress?: (say: (text: string) => void) => Promise<string>;
 };
 
 export type ModalSpec = {
@@ -20,6 +22,8 @@ export type ModalSpec = {
   reasons?: string[];
   actions: ModalAction[];
   outsideAction?: string;
+  /** An answer given elsewhere; it closes the prompt like a press of that action. */
+  until?: Promise<string>;
 };
 
 let host: HTMLElement | null = null;
@@ -360,6 +364,17 @@ export function showCredentialModal(spec: ModalSpec): Promise<string> {
       }
     }
 
+    // Outside the card, so a note never moves a button.
+    function say(text: string): void {
+      let wait = overlay.querySelector(".wait");
+      if (!wait) {
+        wait = overlay.appendChild(document.createElement("p"));
+        wait.className = "wait";
+        wait.setAttribute("role", "status");
+      }
+      wait.textContent = text;
+    }
+
     window.addEventListener("keydown", onKeyDown, true);
     overlay.addEventListener("mousedown", (e) => {
       // Trusted input only (see the button listener below). (#826)
@@ -378,14 +393,14 @@ export function showCredentialModal(spec: ModalSpec): Promise<string> {
       // Keyboard activation (Enter/Space) produces trusted clicks, so
       // keyboard and assistive-technology users are unaffected.
       const activate = (event?: MouseEvent) => {
+        // Review only opens Heedline's window, which has its own wait, so it needs none
+        // here. Anything that answers in the page still does (#601).
+        if (action.onPress) {
+          void action.onPress(say).then(say);
+          return true;
+        }
         if (action.id !== outside && !visibility.accepts(btn, event)) {
-          // Outside the card, so explaining the refusal never moves a button.
-          if (!overlay.querySelector(".wait")) {
-            const wait = overlay.appendChild(document.createElement("p"));
-            wait.className = "wait";
-            wait.setAttribute("role", "status");
-            wait.textContent = "Not ready yet, press again";
-          }
+          say("Not ready yet, press again");
           return false;
         }
         done(action.id);
@@ -423,6 +438,9 @@ export function showCredentialModal(spec: ModalSpec): Promise<string> {
       activeDispose = null;
       resolve(outside);
     };
+    const dispose = activeDispose;
+    // A prompt that was already answered or replaced ignores a late answer.
+    void spec.until?.then((id) => { if (activeDispose === dispose) done(id); });
 
     window.setTimeout(() => {
       const firstFocusable = listFocusable(card)[0];

@@ -35,6 +35,7 @@ import {
 import { handleSmartDefaultCooldownMessage } from "../shared/smart_defaults";
 import { CHAIN_STALE_MS, RedirectChainTracker } from "../shared/redirect_chain";
 import type { PendingDecisionRuntimeMessage } from "../shared/pending_decision";
+import { REVIEW_PAGE, REVIEW_PORT } from "../shared/review_protocol";
 import {
   isOAuthUrl,
   extractRedirectUri,
@@ -791,6 +792,14 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
   // the tab is asked. Only one that covers the screen with a scam answers.
   if (message.type === "ns-fullscreen") {
     chrome.tabs.sendMessage(sender.tab!.id!, message).then(sendResponse, () => sendResponse());
+    return true;
+  }
+
+  // #601: the prompt in a page asks for Heedline's own window. The window talks to
+  // that prompt itself, so nothing here can be lost when the worker stops.
+  if (message.type === REVIEW_PORT) {
+    chrome.windows.create({ url: `${REVIEW_PAGE}#${sender.tab!.id}/${sender.documentId}/${message.name}`, type: "popup", width: 520, height: 560 })
+      .then(() => sendResponse(true), () => sendResponse(false));
     return true;
   }
 

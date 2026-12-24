@@ -84,7 +84,8 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         onboarding: resolve(import.meta.dirname, "extension/src/onboarding/onboarding.html"),
-        evidence: resolve(import.meta.dirname, "extension/src/evidence/evidence.html")
+        evidence: resolve(import.meta.dirname, "extension/src/evidence/evidence.html"),
+        review: resolve(import.meta.dirname, "extension/src/review/review.html")
       },
       output: {
         // CRXJS 3 names manifest entries from their full relative paths. Keep

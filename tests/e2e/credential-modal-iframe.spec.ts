@@ -3,11 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { SUITE_SETTINGS_KEY } from "../../extension/src/shared/storage";
 import { DBLCLICK_WINDOW_MS } from "../../extension/src/shared/doubleclick_timing";
-import { evaluateInCredentialModal, frameViewportOffset, getServiceWorker } from "./extension_test_utils";
+import { decideInReviewWindow, evaluateInCredentialModal, frameViewportOffset, getServiceWorker } from "./extension_test_utils";
 
 // #1214 review: Chrome judges a cross-site iframe's IntersectionObserver v2 occlusion for
 // the whole frame box, so a parent element over one corner (a sticky header, a cookie bar)
-// kept an embedded login's Proceed once from ever arming. Subframes use the explicit checks.
+// kept an embedded login's Review from ever arming. Subframes use the explicit checks.
 const CORNER = '<div style="position:fixed;left:0;top:0;width:120px;height:40px;background:#c00;z-index:5"></div>';
 for (const [name, cover] of [["with nothing over it", ""], ["with a parent element over one iframe corner", CORNER]] as const) {
 test(`a cross-site iframe login still approves ${name} (#1142) @regression`, async () => {
@@ -58,7 +58,7 @@ test(`a cross-site iframe login still approves ${name} (#1142) @regression`, asy
     }), { timeout: 5000 }).toBe(true);
     await page.waitForTimeout(DBLCLICK_WINDOW_MS + 700);
     const point = await evaluateInCredentialModal(frame, function (this: ShadowRoot) {
-      const button = Array.from(this.querySelectorAll("button")).find((b) => b.textContent === "Proceed once")!;
+      const button = Array.from(this.querySelectorAll("button")).find((b) => b.textContent === "Review")!;
       button.focus();
       const rect = button.getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -66,6 +66,7 @@ test(`a cross-site iframe login still approves ${name} (#1142) @regression`, asy
     const offset = await frameViewportOffset(frame);
     if (cover) await page.keyboard.press("Enter");
     else await page.mouse.click(point!.x + offset.x, point!.y + offset.y);
+    await decideInReviewWindow(page, "Proceed once");
     await expect.poll(() => posts, { timeout: 5000 }).toBe(1);
   } finally {
     await context?.close();
