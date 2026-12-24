@@ -327,7 +327,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-115 | #1331 a sign-in sent before the page check has loaded waits for it, then is checked and sent once | merge commit `57e8f539` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "before the guard" |
 | AI-116 | #1221 a full-screen "call this number" scam inside a frame from another site is closed; an honest page there is left alone | merge commit `baf3a01f` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, fullscreen-04 to 07 |
 | AI-117 | typing or bookmarking `outlook.com` while signed out no longer shows an undo; Microsoft's own page opens | merge commit `4e3b2c3d` | WAIVED on agent evidence (D-2026-12-22-A): `outlook.com` and `live.com` opened as typed, bookmark and click in installed Chrome 2026-12-23, no undo; before the fix typed and bookmark were undone. Rule covered by `tests/sw-rollback.test.ts` |
-| AI-118 | #1234 Win+R instructions behind filler (hidden, see-through, off screen, squeezed flat, blank lines) or in a closed web component raise the warning; the same words far down the page or in a closed section do not | branch `fix/1234-clickfix-padding` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, clickfix-10 to 24 |
+| AI-118 | #1234 Win+R instructions behind filler (hidden, see-through, off screen, squeezed flat, blank lines) or in a closed web component raise the warning; the same words far down the page or in a closed section do not | merge commit `ca3d7a90` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, clickfix-10 to 27 |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 

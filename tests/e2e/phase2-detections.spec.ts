@@ -490,10 +490,13 @@ test.describe("ClickFix", () => {
     ["18 beside images named like parts of the document", "display:none", "named", true],
     ["19 control: same words in a closed section stay quiet", "display:none", "folded", false],
     ["20 control: same words far down one long text stay quiet", "", "long", false],
-    ["21 after a decoy form with fields named like built-ins", "display:none", "decoy", true],
+    ["21 in a form without a box, with fields named like built-ins", "display:none", "odd-form", true],
     ["22 shown inside a hidden box", "display:none", "shown", true],
     ["23 control: same words in the cut-off part of a box stay quiet", "display:none", "cut", false],
     ["24 drawn by a component outside its own flat box", "display:none", "slotted", true],
+    ["25 the same in a component without a box", "display:none", "slotted-contents", true],
+    ["26 control: same words in a component inside a closed section stay quiet", "display:none", "slotted-folded", false],
+    ["27 in a component with an SVG element named slot", "display:none", "svg-slot", true],
   ] as const) {
     test(`clickfix-${name} @phase2`, async () => {
       test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
@@ -506,6 +509,7 @@ test.describe("ClickFix", () => {
           const host = document.createElement("div");
           const fox = "The quick brown fox jumps over the lazy dog. ".repeat(500);
           const { body } = document;
+          let afterFiller: Node[] = [lure];
           if (shape === "closed") host.attachShadow({ mode: "closed" }).append(lure);
           else if (shape === "blank") lure.textContent = "\n".repeat(20_000) + lure.textContent;
           else if (shape === "form") {
@@ -519,12 +523,17 @@ test.describe("ClickFix", () => {
             form.append(lure);
             body.append(form);
           } else if (shape === "long") lure.textContent = `${fox}${lure.textContent}`;
-          if (shape === "decoy") {
-            const decoy = document.createElement("div");
-            decoy.style.cssText = "position:absolute;top:0;left:0;opacity:0;pointer-events:none";
-            decoy.innerHTML = '<form style="display:contents"><input name="parentElement"><input name="parentElement"><input name="parentNode"><input name="getRootNode">Win + R</form>';
-            body.append(decoy.cloneNode(true));
-            host.append(decoy);
+          if (shape === "odd-form") {
+            const form = document.createElement("form");
+            form.style.display = "contents";
+            form.innerHTML = '<input name="parentElement"><input name="parentNode"><input name="getRootNode">';
+            form.append(lure.textContent!);
+            afterFiller = [form];
+          } else if (shape === "svg-slot") {
+            const card = document.createElement("div");
+            card.attachShadow({ mode: "closed" }).innerHTML = '<svg width="1" height="1"><slot></slot></svg><p><slot></slot></p>';
+            card.append(lure.textContent!);
+            afterFiller = [card];
           } else if (shape === "shown") {
             const words = document.createElement("span");
             words.style.cssText = "display:contents;visibility:visible";
@@ -532,9 +541,15 @@ test.describe("ClickFix", () => {
             lure.textContent = "";
             lure.style.visibility = "hidden";
             lure.append(words);
-          } else if (shape === "slotted") {
+          } else if (shape.startsWith("slotted")) {
+            const card = document.createElement("div");
+            const folded = shape === "slotted-folded";
+            card.attachShadow({ mode: "closed" }).innerHTML =
+              `<div style="${folded ? "" : "position:fixed;top:0;left:0;background:#fff"}"><slot></slot></div>`;
+            if (shape === "slotted-contents") card.style.display = "contents";
             host.style.cssText = "height:0;overflow:hidden";
-            host.attachShadow({ mode: "closed" }).innerHTML = '<div style="position:fixed;top:0;left:0;background:#fff"><slot></slot></div>';
+            card.append(lure);
+            afterFiller = [card];
           } else if (shape === "cut") {
             lure.style.cssText = "max-height:100px;overflow:hidden;white-space:pre";
             lure.textContent = "\n".repeat(10) + lure.textContent;
@@ -544,7 +559,7 @@ test.describe("ClickFix", () => {
             const pad = document.createElement("div");
             pad.style.cssText = filler;
             pad.textContent = filler ? fox : "";
-            host.append(pad, lure);
+            host.append(pad, ...afterFiller);
           }
           body.prepend(host);
           if (shape === "named") {
