@@ -557,7 +557,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     // #227.4: guard the pre-modal log so a storage hiccup here cannot throw the
     // whole handler into the fail-open catch (which would resume without ever
     // showing the prompt).
-    await appendEvent({
+    // Not awaited: on a busy disk this write takes seconds, and the prompt must not wait for it.
+    void appendEvent({
       kind: "cred_submit_prompt",
       site: pageSite,
       url: risk.page.url,

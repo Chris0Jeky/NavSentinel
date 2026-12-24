@@ -541,6 +541,15 @@ const paintedCovers = {
     document.body.append(cover);
     cover.showPopover();
   },
+  // Tiny but "visible": the button keeps a non-zero box and still hit-tests.
+  "shrunken host": (point: Point) => {
+    const style = document.createElement("style");
+    style.id = "cover-1142";
+    const host = document.getElementById("__navsentinel_toast_host")!.getBoundingClientRect();
+    style.textContent = "#__navsentinel_toast_host{transform:scale(0.15)!important;" +
+      `transform-origin:${point.x - host.x}px ${point.y - host.y}px!important}`;
+    document.head.append(style);
+  },
   "invisible host": () => {
     const style = document.createElement("style");
     style.id = "cover-1142";

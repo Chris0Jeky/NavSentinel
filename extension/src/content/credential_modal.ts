@@ -12,7 +12,7 @@ export type ModalAction = {
   label: string;
   kind?: ModalActionKind;
   /** Runs instead of answering: the prompt stays, showing the note this returns (#601). */
-  onPress?: () => Promise<string>;
+  onPress?: (say: (text: string) => void) => Promise<string>;
 };
 
 export type ModalSpec = {
@@ -396,7 +396,7 @@ export function showCredentialModal(spec: ModalSpec): Promise<string> {
         // Review only opens Heedline's window, which has its own wait, so it needs none
         // here. Anything that answers in the page still does (#601).
         if (action.onPress) {
-          void action.onPress().then(say);
+          void action.onPress(say).then(say);
           return true;
         }
         if (action.id !== outside && !visibility.accepts(btn, event)) {

@@ -798,7 +798,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
   // #601: the prompt in a page asks for Heedline's own window. The window talks to
   // that prompt itself, so nothing here can be lost when the worker stops.
   if (message.type === REVIEW_PORT) {
-    chrome.windows.create({ url: `${REVIEW_PAGE}#${sender.tab!.id}/${sender.documentId}`, type: "popup", width: 520, height: 560 })
+    chrome.windows.create({ url: `${REVIEW_PAGE}#${sender.tab!.id}/${sender.documentId}/${message.name}`, type: "popup", width: 520, height: 560 })
       .then(() => sendResponse(true), () => sendResponse(false));
     return true;
   }

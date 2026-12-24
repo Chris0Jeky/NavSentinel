@@ -485,7 +485,7 @@ describe("credential_guard", () => {
       expect(requestSubmitSpy).not.toHaveBeenCalled();
     });
 
-    it("logs cred_submit_prompt event before showing modal", async () => {
+    it("logs cred_submit_prompt when it asks", async () => {
       const form = createPasswordForm();
       await dispatchSubmit(form);
 
@@ -495,6 +495,12 @@ describe("credential_guard", () => {
           site: "example.com",
         }),
       );
+    });
+
+    it("shows the prompt while the event log is still being written", async () => {
+      mockAppendEvent.mockReturnValue(new Promise(() => {}));
+      await dispatchSubmit(createPasswordForm());
+      expect(mockShowModal).toHaveBeenCalledTimes(1);
     });
 
     it("handles cancel choice — does not resume submit", async () => {

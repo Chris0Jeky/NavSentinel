@@ -1,5 +1,5 @@
 import { DBLCLICK_WINDOW_MS } from "../shared/doubleclick_timing";
-import { REVIEW_PORT, type ReviewDetails } from "../shared/review_protocol";
+import type { ReviewDetails } from "../shared/review_protocol";
 
 // #601: the page being judged cannot reach this document. It can still put its own
 // windows over it, so an approval needs this window focused and shown for a while:
@@ -7,7 +7,7 @@ import { REVIEW_PORT, type ReviewDetails } from "../shared/review_protocol";
 // click, approves nothing.
 const byId = (id: string) => document.getElementById(id)!;
 const status = byId("status");
-const [tabPart = "", documentId = ""] = location.hash.slice(1).split("/");
+const [tabPart = "", documentId = "", name = ""] = location.hash.slice(1).split("/");
 const tabId = Number(tabPart);
 
 let shownSince = Infinity;
@@ -22,8 +22,9 @@ document.addEventListener("visibilitychange", restart);
 
 /** A Picture-in-Picture window stays above this one without taking its focus (#1236). */
 async function askPip(): Promise<void> {
-  const open = await chrome.tabs.sendMessage(tabId, { type: "ns-pip", any: true }).catch(() => false);
-  if (open === true || pip) restart();
+  const open = await chrome.tabs.sendMessage(tabId, { type: "ns-pip", any: true }).catch(() => null);
+  // No answer means no frame sees one; a query that failed is not known, so wait.
+  if (open === true || open === null || pip) restart();
   pip = open === true;
 }
 
@@ -73,7 +74,7 @@ window.addEventListener("keydown", (event) => {
   if (event.isTrusted && event.key === "Escape") window.close();
 });
 
-const port = chrome.tabs.connect(tabId, { name: REVIEW_PORT, documentId });
+const port = chrome.tabs.connect(tabId, { name, documentId });
 port.onMessage.addListener((details: ReviewDetails) => render(details, (id) => port.postMessage(id)));
 // The page left, or its prompt was answered there or here.
 port.onDisconnect.addListener(() => window.close());

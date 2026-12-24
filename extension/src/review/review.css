@@ -16,7 +16,7 @@ ul { margin: 0; padding-left: 18px; color: #c4b69c; }
 li { margin-bottom: 6px; }
 #status { min-height: 19px; margin: 0; padding: 0 20px 8px; color: #f6efe1; }
 footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid #2a2530; background: #110f13; }
-button { padding: 8px 14px; border: 1px solid #2a2530; border-radius: 7px; background: transparent; color: #f6efe1; font: inherit; font-weight: 500; cursor: pointer; }
+button { max-width: 100%; overflow-wrap: anywhere; padding: 8px 14px; border: 1px solid #2a2530; border-radius: 7px; background: transparent; color: #f6efe1; font: inherit; font-weight: 500; cursor: pointer; }
 button:hover { background: rgba(255, 255, 255, 0.08); }
 button:focus-visible { outline: 2px solid #f5a623; outline-offset: 2px; }
 button.primary { border-color: #7ab787; color: #7ab787; }

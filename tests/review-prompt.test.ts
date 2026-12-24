@@ -5,10 +5,13 @@ import { showCredentialModal, type ModalSpec } from "../extension/src/content/cr
 import { askInReviewWindow } from "../extension/src/content/review_prompt";
 
 const PAGE = "chrome-extension://heedline/src/review/review.html";
+const OWN = "own";
 const DETAILS = { title: "Credentials", actions: [{ id: "cancel", label: "Cancel" }, { id: "proceed_once", label: "Proceed once" }] };
 
 type Listener = (value?: unknown) => void;
-function fakePort(name = "ns-review", sender: object = { id: "heedline", url: `${PAGE}#7/doc` }) {
+const portName = () => `ns-review:${prompt}`;
+let prompt = 0;
+function fakePort(name = portName(), sender: object = { id: "heedline", url: `${PAGE}#7/doc` }) {
   const onMessage: Listener[] = [];
   const onDisconnect: Listener[] = [];
   return {
@@ -32,7 +35,7 @@ describe("askInReviewWindow (#601)", () => {
       id: "heedline", getURL: (path: string) => `chrome-extension://heedline/${path}`, sendMessage,
       onConnect: { addListener: (fn: (port: unknown) => void) => connect.add(fn), removeListener: (fn: (port: unknown) => void) => connect.delete(fn) },
     } });
-    vi.mocked(showCredentialModal).mockImplementation((given) => { spec = given; return given.until!; });
+    vi.mocked(showCredentialModal).mockImplementation((given) => { spec = given; prompt++; return given.until!; });
   });
   const open = (port: ReturnType<typeof fakePort>) => { for (const fn of connect) fn(port); return port; };
 
@@ -66,22 +69,36 @@ describe("askInReviewWindow (#601)", () => {
 
   it.each([
     ["another port name", "other", { id: "heedline", url: PAGE }],
-    ["another extension", "ns-review", { id: "other", url: PAGE }],
-    ["another page of Heedline", "ns-review", { id: "heedline", url: "chrome-extension://heedline/src/popup/popup.html" }],
-    ["a content script", "ns-review", { id: "heedline", url: "https://evil.example/src/review/review.html" }],
+    ["a window opened for an earlier prompt", "ns-review:0", { id: "heedline", url: `${PAGE}#7/doc/ns-review:0` }],
+    ["another extension", OWN, { id: "other", url: PAGE }],
+    ["another page of Heedline", OWN, { id: "heedline", url: "chrome-extension://heedline/src/popup/popup.html" }],
+    ["a content script", OWN, { id: "heedline", url: "https://evil.example/src/review/review.html" }],
   ])("sends nothing to %s", (_label, name, sender) => {
     void askInReviewWindow(DETAILS);
-    expect(open(fakePort(name, sender)).posted).toEqual([]);
+    expect(open(fakePort(name === OWN ? portName() : name, sender)).posted).toEqual([]);
   });
 
   it("says so when the window did not open", async () => {
     void askInReviewWindow(DETAILS);
     const review = spec.actions[1]!.onPress!;
-    expect(await review()).toBe("Decide in the Heedline window");
-    expect(sendMessage).toHaveBeenCalledWith({ type: "ns-review" });
+    const say = vi.fn();
+    expect(await review(say)).toBe("Decide in the Heedline window");
+    expect(sendMessage).toHaveBeenCalledWith({ type: "ns-review", name: portName() });
     sendMessage.mockResolvedValueOnce(false);
-    expect(await review()).toContain("could not open");
+    expect(await review(say)).toContain("could not open");
     sendMessage.mockRejectedValueOnce(new Error("gone"));
-    expect(await review()).toContain("could not open");
+    expect(await review(say)).toContain("could not open");
+  });
+
+  it("says so when its window was closed, not when it was replaced", async () => {
+    void askInReviewWindow(DETAILS);
+    const say = vi.fn();
+    await spec.actions[1]!.onPress!(say);
+    const first = open(fakePort());
+    const second = open(fakePort());
+    first.drop();
+    expect(say).not.toHaveBeenCalled();
+    second.drop();
+    expect(say).toHaveBeenCalledWith("The Heedline window closed. Press Review to decide");
   });
 });

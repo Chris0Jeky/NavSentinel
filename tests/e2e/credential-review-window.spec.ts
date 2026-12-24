@@ -43,6 +43,7 @@ async function withPrompt(
     }, SUITE_SETTINGS_KEY);
     let posts = 0;
     await context.route("http://victim.test/**", (route) => route.fulfill({ contentType: "text/html", body }));
+    await context.route("http://player.test/**", (route) => route.fulfill({ contentType: "text/html", body: PIP }));
     await context.route("http://collector.test/**", async (route) => {
       if (route.request().method() === "POST") posts++;
       await route.fulfill({ contentType: "text/html", body: "<p>Fixture received</p>" });
@@ -197,6 +198,43 @@ test("a Picture-in-Picture window from the page blocks approval in the window (#
     await decideInReviewWindow(page, "Proceed once");
     await expect.poll(posts).toBe(1);
   }, LOGIN + PIP);
+});
+
+test("a sign-in that opens a new tab is still sent after a slow approval (#601) @regression", async () => {
+  test.setTimeout(90_000);
+  await withPrompt(async (page, posts) => {
+    await clickModalButton(page, "Review");
+    const review = await waitForReviewWindow(page);
+    // Chrome blocks a new tab 5 s after the page's own click. The press in our window reaches the
+    // page with the answer and counts as one. Playwright's evaluate() counts too, so the wait is
+    // longer than that and touches neither page.
+    const box = (await review.getByRole("button", { name: "Proceed once" }).boundingBox())!;
+    await new Promise((resolve) => setTimeout(resolve, 12_000));
+    await review.mouse.click(box.x + box.width / 2, box.y + box.height / 2).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    expect(posts(), "sent once").toBe(1);
+  }, LOGIN.replace("<form", '<form target="_blank"'));
+});
+
+test("Picture-in-Picture in a frame from another site blocks approval in the window (#601) @regression", async () => {
+  test.setTimeout(90_000);
+  await withPrompt(async (page, posts) => {
+    await clickModalButton(page, "Review");
+    const review = await waitForReviewWindow(page);
+    const player = page.frames().find((frame) => frame.url().startsWith("http://player.test"))!;
+    const cdp = await page.context().newCDPSession(player);
+    await cdp.send("Runtime.evaluate", { expression: "v.requestPictureInPicture()", userGesture: true });
+    await expect.poll(() => player.evaluate(() => !!document.pictureInPictureElement)).toBe(true);
+    await review.waitForTimeout(DBLCLICK_WINDOW_MS + 300);
+    await review.getByRole("button", { name: "Proceed once" }).click();
+    await expect(review.locator("#status")).toHaveText("Close Picture-in-Picture to continue");
+    expect(posts()).toBe(0);
+    // Removing the frame closes its window; approvals must come back.
+    await page.evaluate(() => document.querySelector("iframe")!.remove());
+    await review.waitForTimeout(500);
+    await decideInReviewWindow(page, "Proceed once");
+    await expect.poll(posts).toBe(1);
+  }, `${LOGIN}<iframe src="http://player.test/" allow="picture-in-picture" width="300" height="200"></iframe>`);
 });
 
 test("a web page can neither frame nor open the review window (#601) @regression", async () => {
