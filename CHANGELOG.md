@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A trusted click on a visible, named new-tab link now lets the page open that link's own origin and path once, within one second, in a new window only.
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).
   - Another destination, a `_top`/`_self`/`_parent` or named target, a late open, a replayed or untrusted click, and a click elsewhere all stay gated.
+- **The Protection Center says when a sign-in code was stopped.** A pasted sign-in code that Heedline kept out of a page was listed as a password paste warning "without a block" (#1217).
 
 ### Security
 

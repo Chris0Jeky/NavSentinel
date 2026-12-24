@@ -17,7 +17,7 @@ an uncategorized observation. No new correlation ID is minted.
 | Overlay interventions | The #562 exact-boolean `overlayAutoDismissed` contract: detected or injected overlay, or cleanup accompanying a held click | Reassertions/already-hidden follow-ups are not new interceptions; ambiguous reasons do not count |
 | Clicks blocked | `nav_click_block` without qualifying overlay cleanup | Overlay cleanup takes priority, so the same record does not count twice |
 | Redirect / popup interventions | `nav_blank_prompt` or `nav_rollback` without qualifying overlay cleanup | A held or rolled-back navigation is not independent proof that a harmful consequence was prevented |
-| Warnings only | `cred_paste_warn`, `clickfix_detected`, `nav_reputation_late_warn`, or a recorded high-severity overlay warning / cleanup-budget warning | Detection-only double-click and pushState observations, credential evaluations/prompts, ordinary mutation observations |
+| Warnings only | `cred_paste_warn` (a stopped sign-in code says that it was kept out of the page), `clickfix_detected`, `nav_reputation_late_warn`, or a recorded high-severity overlay warning / cleanup-budget warning | Detection-only double-click and pushState observations, credential evaluations/prompts, ordinary mutation observations |
 | Choices & corrections | Undo / settings restoration records, navigation allowlist edits, credential allow-once and trust edits | These are user choices, not wins and not automatic proof that an earlier decision was wrong |
 
 Undo context uses the existing `restored` boolean. `true` means restoration was

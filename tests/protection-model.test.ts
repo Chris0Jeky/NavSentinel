@@ -22,6 +22,17 @@ describe("deduplicated retained protection activity", () => {
     expect(events.map(event => event.activity)).toEqual(["overlays", "overlays", "overlays", "clicks", "redirects", "redirects", "warnings", "warnings", "warnings", "warnings"]);
   });
 
+  it("says that a stopped sign-in code was kept out, and still counts it as a warning (#1217)", () => {
+    const { events } = projectProtection([
+      row("code", { kind: "cred_paste_warn", reasons: ["CONSENTFIX_PASTE_BLOCKED"] }),
+      row("password", { kind: "cred_paste_warn" }),
+    ]);
+    expect(events.map(({ activity, activityDetail }) => [activity, activityDetail])).toEqual([
+      ["warnings", "The sign-in code was kept out of the page."],
+      ["warnings", "Warning recorded without a block in this record."],
+    ]);
+  });
+
   it("uses the last valid retained row of an existing ID, even when it is a correction", () => {
     const snapshot = projectProtection([
       row("same", { kind: "nav_blank_prompt", extra: { overlayAutoDismissed: true } }), row("same"),
