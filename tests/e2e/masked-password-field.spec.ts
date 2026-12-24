@@ -150,6 +150,22 @@ test("a password field flipped to text by script before it is ever focused still
   );
 });
 
+test("a prefilled password field flipped to text and submitted in one script still raises the prompt #1228 @regression", async () => {
+  await withVictimPage(
+    `${FORM_HEAD}<input name="pw" id="pw" type="password" value="dummy-canary">${FORM_TAIL}`,
+    async (page, posts) => {
+      await page.evaluate(() => {
+        const field = document.getElementById("pw") as HTMLInputElement;
+        field.type = "text";
+        field.form!.requestSubmit();
+      });
+      await waitForCredentialModal(page);
+      await page.waitForTimeout(500);
+      expect(posts(), "no POST before a decision").toBe(0);
+    },
+  );
+});
+
 test("a plain cross-site search form with no masked field stays quiet @regression", async () => {
   await withVictimPage(
     `${FORM_HEAD}<input name="q" type="search" value="weather"><input name="n" type="text" value="plain">${FORM_TAIL}`,

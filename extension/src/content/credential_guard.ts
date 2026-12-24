@@ -85,6 +85,8 @@ function consumeAllowNext(form: HTMLFormElement): boolean {
 
 function isPasswordForm(form: HTMLFormElement): boolean {
   try {
+    // A flip and a submit in one page task: the observer has not been told yet (#1228).
+    rememberFlips(typeFlips.takeRecords());
     // #1220: a form whose password field was seen stays a password form after the
     // page flips, swaps, disables or copies that field.
     if (isRememberedPasswordForm(form)) return true;
@@ -804,7 +806,9 @@ addPersistentListener(window, "submit", (e) => {
 const rememberWhenOn = (e: Event): void => { if (cachedCredMode !== "off") rememberPasswordInput(e); };
 addPersistentListener(window, "focusin", rememberWhenOn);
 addPersistentListener(window, "input", rememberWhenOn);
-new MutationObserver((records) => { if (!consentWithdrawn()) rememberFlippedPasswords(records); }).observe(document, {
+const rememberFlips = (records: MutationRecord[]): void => { if (!consentWithdrawn()) rememberFlippedPasswords(records); };
+const typeFlips = new MutationObserver(rememberFlips);
+typeFlips.observe(document, {
   subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true,
 });
 addPersistentListener(document, "paste", (e) => void handlePaste(e as ClipboardEvent));
