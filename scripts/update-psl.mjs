@@ -204,7 +204,7 @@ export function renderTrieModule({ words, lines }) {
 
 // Never part of a label or of the text form; quotes, backslash, backtick and "$" would need care in a JS string.
 const SHORT_SYMBOLS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#%&()./:;<=>?@[]^_|~"];
-// "'" is safe only because the module holds the table in double quotes or a template literal.
+// "'" costs nothing extra because the built module holds the table in double quotes or a template literal.
 const PACK_SYMBOLS = [...SHORT_SYMBOLS, ...[..."abcdefghijklmnopqrstuvwxyz0123456789", ...SHORT_SYMBOLS].map((code) => `'${code}`)];
 const MAX_RUN = 40;
 
