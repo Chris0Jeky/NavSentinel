@@ -40,12 +40,12 @@
     // ClickFix detector scans body.textContent, which would include any
     // script or style source placed in <body>.
     //
-    // NavSentinel installs its MAIN-world clipboard hook from a dynamically
-    // imported module, then verifies its isolated-world bridge peer. Until that
-    // verification, clipboard receipts wait in the MAIN-world outbound queue,
-    // which #599 coalesces to the latest command-like and the latest other
-    // receipt. This page fires its whole clipboard burst the moment the hook is
-    // installed and while the public bridge-ready marker is still absent.
+    // NavSentinel installs its MAIN-world clipboard hook before any page script
+    // runs (#1219), then waits for its isolated-world bridge peer, which loads
+    // later. Until that peer is verified, clipboard receipts wait in the
+    // MAIN-world outbound queue, which #599 coalesces to the latest command-like
+    // and the latest other receipt. This page fires its whole clipboard burst as
+    // soon as its overlay exists and while the bridge-ready marker is absent.
     // That marker is only diagnostic: VALID requires a synchronous witness
     // from a clearly instrumented test copy of the actual queue and its first
     // accepted handshake. Chrome only allows these writes without a
@@ -63,7 +63,7 @@
       const FLOOD_WRITES = 40;
       const FLOOD_PREFIX = "CF06-FLOOD-";
       const INERT_COMMAND_LIKE = "NAVSENTINEL_SENTINEL_DO_NOT_RUN base64";
-      const HOOK_TIMEOUT_MS = 5000;
+      const OVERLAY_TIMEOUT_MS = 5000;
       const SETTLE_TIMEOUT_MS = 3000;
       const READY_TIMEOUT_MS = 5000;
       const now = () => Math.round(performance.now() * 10) / 10;
@@ -72,7 +72,6 @@
         mode: MODE,
         state: MODE === "idle" ? "idle" : "waiting",
         reason: "",
-        hookAt: null,
         burstAt: null,
         readyAt: null,
         queueEvidence: null,
@@ -133,7 +132,7 @@
             : check.state === "failed" ? "failed" : "";
         const label = {
           idle: "IDLE: add ?mode=benign or ?mode=attack to the address and reload.",
-          waiting: "Waiting for Heedline's clipboard hook...",
+          waiting: "Waiting for the page overlay...",
           writing: "Clipboard burst in progress...",
           valid: "VALID: direct observation confirms the whole burst reached the unverified queue.",
           retry: "RETRY: this load did not exercise the pre-handshake window.",
@@ -146,7 +145,7 @@
           `finished before the bridge-ready marker: ${s.beforeReady}/${s.attempted}`,
           `burst spread: ${s.burstSpreadMs === null ? "-" : `${s.burstSpreadMs} ms`}; ready gap: ${s.readyGapMs === null ? "-" : `${s.readyGapMs} ms`} (diagnostic only)`,
           `direct queue calls before first accepted handshake: ${check.queueEvidence?.firstVerification?.clipboardEnqueueCalls ?? "unobserved"}/${s.attempted}`,
-          `hook seen: ${check.hookAt === null ? "-" : `${check.hookAt} ms`}; burst: ${check.burstAt === null ? "-" : `${check.burstAt} ms`}; first write: ${s.firstResolvedAt === null ? "-" : `${s.firstResolvedAt} ms`}; last write: ${s.lastResolvedAt === null ? "-" : `${s.lastResolvedAt} ms`}; bridge-ready marker: ${check.readyAt === null ? "-" : `${check.readyAt} ms`}`,
+          `burst: ${check.burstAt === null ? "-" : `${check.burstAt} ms`}; first write: ${s.firstResolvedAt === null ? "-" : `${s.firstResolvedAt} ms`}; last write: ${s.lastResolvedAt === null ? "-" : `${s.lastResolvedAt} ms`}; bridge-ready marker: ${check.readyAt === null ? "-" : `${check.readyAt} ms`}`,
         ].join("\n");
       };
 
@@ -174,7 +173,6 @@
         finish("retry", "The async clipboard is unavailable: open this page on localhost.");
         return;
       }
-      const nativeWriteText = Clipboard.prototype.writeText;
 
       const evaluate = () => {
         const s = summary();
@@ -188,7 +186,7 @@
           return;
         }
         if (check.readyAt === null) {
-          finish("failed", `No bridge-ready marker within ${READY_TIMEOUT_MS / 1000} s of the burst.`);
+          finish("failed", `No bridge-ready marker within ${READY_TIMEOUT_MS / 1000} s of the burst. Is the extension loaded and enabled?`);
           return;
         }
         if (s.beforeReady < s.attempted) {
@@ -248,15 +246,12 @@
       };
 
       // A private MessageChannel loop polls once per task without the nested
-      // setTimeout clamp, so the burst starts within a task of the hook.
+      // setTimeout clamp, so the burst starts within a task of the overlay.
       const startedAt = now();
       const poll = new MessageChannel();
       poll.port1.onmessage = () => {
         markReady();
-        const hooked = navigator.clipboard.writeText !== nativeWriteText;
-        const overlayParsed = document.getElementById("pressure-overlay") !== null;
-        if (hooked && overlayParsed) {
-          check.hookAt = now();
+        if (document.getElementById("pressure-overlay") !== null) {
           if (check.readyAt !== null) {
             finish("retry", "The bridge-ready marker appeared before the burst could start; reload to try again.");
             return;
@@ -264,10 +259,8 @@
           burst();
           return;
         }
-        if (now() - startedAt > HOOK_TIMEOUT_MS) {
-          finish("retry", hooked
-            ? "The page overlay never appeared."
-            : "Heedline's clipboard hook never appeared. Is the extension loaded and enabled?");
+        if (now() - startedAt > OVERLAY_TIMEOUT_MS) {
+          finish("retry", "The page overlay never appeared.");
           return;
         }
         poll.port2.postMessage(0);
@@ -280,8 +273,7 @@
   <h1>ClickFix 06 - Clipboard pressure before the bridge handshake</h1>
   <div class="description">
     <strong>Scenario:</strong> a page floods the clipboard while Heedline is still starting up. As
-    soon as the MAIN-world clipboard hook is installed, and before the bridge reports ready, it writes
-    40 harmless labels. The attack arm then writes one inert command-like value last.
+    soon as the page is drawn, and before the bridge reports ready, it writes 40 harmless labels. The attack arm then writes one inert command-like value last.
     <br><br>
     <strong>Expected:</strong> the benign arm stays silent; the attack arm shows the fake-verification
     clipboard warning; neither arm adds a bridge_buffer_overflow event. Without the #599 queue policy the
