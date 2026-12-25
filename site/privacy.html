@@ -36,7 +36,7 @@
       <div class="prose">
         <h1>Nothing leaves your browser.</h1>
         <p class="lede">Heedline has no servers. The extension makes no network requests, so there is nowhere for your data to go. This page explains what it looks at, what it keeps on your own computer, and how to remove it.</p>
-        <p class="meta">Last updated 24 December 2026 · describes the current code (see the note on v0.5.0 below)</p>
+        <p class="meta">Last updated 25 December 2026 · describes the current code (see the note on v0.5.0 below)</p>
 
         <ul class="summary">
           <li><b>No telemetry</b>No analytics, crash reports, usage pings or background sync.</li>
@@ -56,7 +56,7 @@
         <p>To judge a risky moment, Heedline briefly examines parts of the page you are on: bounded page text and markup, the page title, form and image signals, and properties of the element you clicked. This happens inside the page, at the moment it matters, and the raw content is <strong>not stored, exported or transmitted</strong>.</p>
         <h3>The clipboard</h3>
         <p>When a page writes to your clipboard, Heedline looks at that text inside the page only long enough to work out two things: how long it is and whether it looks like a command. Only those two facts are passed on. If a page swaps out what you selected during a copy (a trick called pastejacking), the extension reads the swapped-in text for the same two facts and drops it at once. Ordinary copies, where the page leaves your selection alone, are not read at all.</p>
-        <p>Pasting and dropping text is different. Heedline reads the text of each paste or drop into a page, and while password protection is on it checks whether that text is a sign-in authorization code being handed to the wrong site, a known account-takeover trick. It examines at most the first 4,096 characters, in memory, and never stores or sends the text. If it blocks a paste, the journal records the page address, not the text; if you then choose to allow that paste once, the text stays in the page's memory until you paste it again or leave the page.</p>
+        <p>Pasting and dropping text is different. Heedline reads the text of each paste or drop into a page, and while password protection is on it checks whether that text is a sign-in authorization code being handed to the wrong site, a known account-takeover trick. It examines at most the first 4,096 characters, in memory, and never stores or sends the text. If it blocks a paste, the journal records the page address, not the text. The text stays in Heedline's memory on that page while its notice or window waits. If you allow the paste once, that lasts one minute; an unused text can stay in memory until you leave the page.</p>
         <p>On a high-confidence fake-CAPTCHA detection in Smart or Strict mode, Heedline tries to overwrite the clipboard with a fixed warning sentence so that pasting runs nothing. It does not read the clipboard to do this.</p>
 
         <h2>What it keeps on your computer</h2>
@@ -67,7 +67,7 @@
             <tbody>
               <tr><td>Settings</td><td>Until you change them or remove the extension. This includes your answer to the opening question, with its date.</td></tr>
               <tr><td>Trusted sites and allowlist</td><td>Sites you chose to trust for passwords, and navigations you allowed. Kept until you remove them.</td></tr>
-              <tr><td>Event journal</td><td>What Heedline did and why, including page moves and sign-ins that gave no warning. 300 entries by default (you can set 50 to 5,000); the oldest drop off.</td></tr>
+              <tr><td>Event journal</td><td>What Heedline did and why, including page moves and sign-ins that gave no warning, and your own marks on events. 300 entries by default (you can set 50 to 5,000); the oldest drop off.</td></tr>
               <tr><td>Prompt outcomes</td><td>Your answers to its prompts, by site name only. The latest 500.</td></tr>
               <tr><td>Per-site scores and profiles</td><td>Adaptive scores for up to 200 sites and behaviour profiles for up to 500, which decay over time.</td></tr>
               <tr><td>Short-term counters</td><td>Navigation-category counts and 24-hour cooldowns that inform its scoring and allowlist suggestions.</td></tr>
@@ -92,6 +92,7 @@
           <li><strong>Clear behavioural data</strong> (Options → Analytics) erases the journal, prompt outcomes, per-site scores, site profiles and short-term counters in one step. It keeps your settings, trusted sites and allowlist, because erasing choices you made on purpose would be data loss.</li>
           <li>Narrower controls clear just the journal, just the statistics, or just the site profiles.</li>
           <li><strong>Export and import</strong> let you save your settings, lists, journal, prompt outcomes and per-site scores to a JSON file on your computer. Treat that file with care: it can reveal browsing-related history.</li>
+          <li><strong>Review assessments</strong> (Protection Center) saves a smaller file with only the events you marked "Should block", "Should allow" or "Unsure". It leaves out site names, addresses and scores, and shows you the exact file first.</li>
           <li><strong>Removing the extension</strong> deletes everything it stored.</li>
         </ul>
         <h3>Known gaps</h3>

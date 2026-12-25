@@ -42,7 +42,7 @@ Implemented on `main` is not the same as proven on the open web. These are the r
 - **Deceptive navigation.** Hidden overlays, click retargeting, popunders, delayed redirects, synthetic popup attempts, suspicious `_blank` behaviour, and selected cross-domain rollback. Scoring is the Click Deception Score (CDS) plus a Navigation Risk Score (NRS).
 - **Foreground overlay suppression.** Optional. Classifier-identified high-severity layers, including qualifying child-frame cases, are hidden with one grouped Undo and no synthetic click replay.
 - **Programmatic navigation.** Main-world interception of `window.open` and form `submit` / `requestSubmit`. Chromium will not let an extension replace `location.assign` or `location.replace`; those are `[LegacyUnforgeable]`. The service worker may roll a **top-frame** commit back afterwards, under documented conditions — post-commit recovery, not a pre-navigation intercept.
-- **Credential submissions.** Local risk checks for insecure password posts, untrusted or lookalike destinations, suspicious cross-site actions, and selected paste-into-password risks. Trusted domains are registrable domains the user is willing to submit credentials to, not a generic “good site” list. A blocked password submit is approved in Heedline's own window, not in the page.
+- **Credential submissions.** Local risk checks for insecure password posts, untrusted or lookalike destinations, suspicious cross-site actions, and selected paste-into-password risks. Trusted domains are registrable domains the user is willing to submit credentials to, not a generic “good site” list. Approving a blocked password submit or a stopped sign-in code, or trusting a site from the password paste warning, happens in Heedline's own window, not in the page.
 - **DoubleClickjacking.** Correlation across the main world, isolated world, and service worker for attacks that move a sensitive control under the second click (`window.opener.location` plus child-tab timing).
 - **ClickFix / fake CAPTCHA.** Page-level correlation of clipboard writes, overlay presence, and “paste this command” instruction text. Clipboard bytes are inspected transiently in the page’s main world to derive metadata; they are not bridged, stored, or transmitted.
 - **OAuth / redirect context.** Local monitoring of likely OAuth popup and redirect behaviour, plus NRS modifiers from redirect-chain shape, CSP, and SRI. This does not validate app identity or requested scopes.
@@ -94,7 +94,7 @@ flowchart TB
 
 The page guard creates a `MessageChannel` and hands one end to the extension's isolated world in a synchronous event at `document_start`, before any page script exists. Neither side accepts a port from the page afterwards (#186). This relies on Chrome running `document_start` scripts first. Recovery after an extension reload (#175) remains a beta gate.
 
-Steady-state traffic is type-allowlisted and session-scoped. Page-injected toasts can warn or dismiss; protection-lowering proceed / allow / trust / resume belongs on extension-origin UI bound to the intended tab, destination, and one-use authority. That boundary is still open (RI-01). One suspicious `_blank` “Proceed once” path lives in the popup, and blocked password submits are approved in Heedline's own window. Most other prompts still approve in the page ([#601](https://github.com/Chris0Jeky/NavSentinel/issues/601)).
+Steady-state traffic is type-allowlisted and session-scoped. Page-injected toasts can warn or dismiss; protection-lowering proceed / allow / trust / resume belongs on extension-origin UI bound to the intended tab, destination, and one-use authority. That boundary is still open (RI-01). One suspicious `_blank` “Proceed once” path lives in the popup, and blocked password submits and the two paste warnings are approved in Heedline's own window. Most other prompts still approve in the page ([#601](https://github.com/Chris0Jeky/NavSentinel/issues/601)).
 
 The Gym (`gym/`) and Evidence Observatory (`experiments/evidence-observatory/`) are development infrastructure. They have no authority to click, submit, install, package, or change protection settings.
 
@@ -137,7 +137,7 @@ npm run build
 
 After every rebuild, click **Reload** on Heedline *before* reloading an open test page. Reloading only the page can keep an old hashed content-script loader alive. Loading or reloading the unpacked extension is a human-owned step; agents build `extension/dist` and stop there.
 
-Rebuild with `npm run build`. `npm run watch` bundles on every change but skips the steps that write `page-scripts.json`, so protection cannot be turned on in its output. Do not load that output: its scripts run on pages without asking first.
+Rebuild with `npm run build`, or leave `npm run watch` running: it does the same full build after every change.
 
 Deterministic Gym (Vite, port 5173):
 
