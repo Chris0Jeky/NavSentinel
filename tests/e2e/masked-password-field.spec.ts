@@ -150,6 +150,26 @@ test("a password field flipped to text by script before it is ever focused still
   );
 });
 
+test("a prefilled password field flipped to text and submitted in one script still raises the prompt #1228 @regression", async () => {
+  await withVictimPage(
+    // The page guard holds a scripted submit without a click, so a click starts it.
+    // The field itself is never focused or typed in: only its type change shows what it was.
+    `${FORM_HEAD}<input name="pw" id="pw" type="password" value="dummy-canary"><button id="go" type="button">Continue</button></form>
+     <script>document.getElementById("go").addEventListener("click", () => {
+       const pw = document.getElementById("pw");
+       pw.type = "text";
+       pw.form.requestSubmit();
+     });</script>`,
+    async (page, posts) => {
+      await page.click("#go", { noWaitAfter: true });
+      expect(await page.evaluate(() => (document.getElementById("pw") as HTMLInputElement).type)).toBe("text");
+      await waitForCredentialModal(page);
+      await page.waitForTimeout(500);
+      expect(posts(), "no POST before a decision").toBe(0);
+    },
+  );
+});
+
 test("a plain cross-site search form with no masked field stays quiet @regression", async () => {
   await withVictimPage(
     `${FORM_HEAD}<input name="q" type="search" value="weather"><input name="n" type="text" value="plain">${FORM_TAIL}`,

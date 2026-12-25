@@ -887,6 +887,14 @@ describe("credential_guard", () => {
       expect(mockComputeRisk).toHaveBeenCalledWith(expect.objectContaining({ actionUrl: action }));
     });
 
+    it("prompts when the page flips the password field and submits in one task (#1228)", async () => {
+      const form = createPasswordForm();
+      await flushMicrotasks();
+      form.querySelector("input")!.setAttribute("type", "text");
+      await dispatchSubmit(form);
+      expect(mockShowModal).toHaveBeenCalledTimes(1);
+    });
+
     it("passes submitter through to requestSubmit", async () => {
       mockShowModal.mockResolvedValue("proceed_once");
       const form = createPasswordForm();

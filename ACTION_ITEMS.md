@@ -330,6 +330,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-117 | typing or bookmarking `outlook.com` while signed out no longer shows an undo; Microsoft's own page opens | merge commit `4e3b2c3d` | WAIVED on agent evidence (D-2026-12-22-A): `outlook.com` and `live.com` opened as typed, bookmark and click in installed Chrome 2026-12-23, no undo; before the fix typed and bookmark were undone. Rule covered by `tests/sw-rollback.test.ts` |
 | AI-119 | #601 a risky sign-in is approved in Heedline's own small window, opened by Review; the page offers only Cancel and Review | branch `feat/601-review-window` | OPEN — the owner judges how the window looks and reads |
 | AI-118 | #1234 Win+R instructions behind filler (hidden, see-through, off screen, squeezed flat, blank lines) or in a closed web component raise the warning; the same words far down the page or in a closed section do not | merge commit `ca3d7a90` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, clickfix-10 to 27 |
+| AI-122 | #1228 a prefilled password box that a script turns into a text box and sends in the same step still raises the sign-in warning | branch `fix/1228-same-task-flip` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/masked-password-field.spec.ts`, "in one script", run by the installed-Chrome job on the PR |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 

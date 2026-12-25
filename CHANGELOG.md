@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A page's own `submit` listener can still change the destination after the check (#898).
 - **The MAIN-world clock is captured before the guard's async import**, so an early inline page script can no longer replace `Date.now` first (#877, #921). Follow-ups are tracked in #942.
 - **Page script can no longer reach the credential prompt's buttons.** The prompt now sits in a closed shadow root, so a page cannot move focus onto Trust or Proceed once just before the user's next Enter or Space (#894). Keyboard use is unchanged, and the prompt stays in the accessibility tree that screen readers read; no screen reader was run. The notice toasts still use an open root (#601).
+- **A page can no longer change a password box into a text box and send the form in one step.** Heedline remembers a password box that changes its type, but heard of the change only after the page's own script had finished. It now checks for changes the moment a form is sent (#1228).
 
 ### Changed
 
