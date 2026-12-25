@@ -95,6 +95,24 @@ describe("deduplicated retained protection activity", () => {
     expect(summarizeProtection([], "history", now)).toEqual(zeros);
   });
 
+  it("preserves last-retained tie order at displayed millisecond precision across the full Date range", () => {
+    const entries = [
+      row("future", { ts: 8.64e15 }),
+      row("replaced", { ts: -10 }),
+      row("a", { ts: 3.9 }),
+      row("zero-a", { ts: 0.6 }),
+      row("b", { ts: 3.2 }),
+      row("zero-b", { ts: -0.6 }),
+      row("replaced", { ts: 3.1 }),
+      row("past", { ts: -8.64e15 }),
+    ];
+    const result = projectProtection(entries);
+    expect(result).toMatchObject({ excluded: 0, duplicates: 1 });
+    const ids = result.events.map(event => (JSON.parse(event.record) as EventLogEntry).id);
+    expect(ids).toEqual(["past", "zero-a", "zero-b", "a", "b", "replaced", "future"]);
+    expect(entries[0]?.id).toBe("future"); // A projection must not reorder the caller's log.
+  });
+
   it("keeps display categories and correction metadata out of the existing evidence export", () => {
     const events = projectProtection([row("private-id", { kind: "mutation_alert", reasons: ["overlay_cleanup_undo"], extra: { restored: false, password: "private" }, url: "https://fictional.test/private?token=private" })]).events;
     const exported = createEvidenceExport(events, now);
