@@ -2,12 +2,42 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Plain ESM CI helper, intentionally without type declarations.
-import { hasNoBrowserEffect, listSpecs, planShards, selectSpecs, SHARD_COUNT } from "../scripts/ci-e2e-plan.mjs";
+import { hasNoBrowserEffect, listSpecs, planSelectedShards, planShards, selectSpecs, SHARD_COUNT } from "../scripts/ci-e2e-plan.mjs";
 
 type Shard = { shard: number; files: string };
 const specs: string[] = listSpecs();
 const seconds = JSON.parse(readFileSync("scripts/ci-e2e-seconds.json", "utf8")) as Record<string, number>;
 const filesOf = (shards: Shard[]) => shards.flatMap((shard) => shard.files.split(" "));
+
+describe("runner use on a narrowed spec-only PR", () => {
+  const fixtures = Array.from({ length: 6 }, (_, i) => `tests/e2e/s${i}.spec.ts`);
+  const weights = (values: number[]) => Object.fromEntries(values.map((v, i) => [`s${i}.spec.ts`, v]));
+  const plan = (values: number[], mode = "specs") => planSelectedShards({ mode, specs: fixtures }, weights(values)) as Shard[];
+
+  it("fits an uneven workload on two runners without dropping or repeating files", () => {
+    const compact = plan([100, 25, 22, 19, 17, 15]);
+    expect(compact).toHaveLength(2);
+    expect(filesOf(compact).sort()).toEqual(fixtures);
+    expect(compact[0]?.files).toBe(fixtures[0]);
+    expect(compact.map(({ shard }) => shard)).toEqual([1, 2]);
+  });
+
+  it("adds back runners when fewer would lengthen the estimated critical path", () => {
+    expect(plan([10, 8, 7, 2, 1, 1])).toHaveLength(3);
+    expect(plan([10, 10, 10, 10, 10, 1])).toHaveLength(5);
+  });
+
+  it("keeps the old assignment for unmeasured files, nonpositive weights, or full mode", () => {
+    for (const [values, mode] of [
+      [[100, 25, 22, 19, 17], "specs"],
+      [[100, 25, 22, 19, 17, 0], "specs"],
+      [[100, 25, 22, 19, 17, 15], "full"],
+    ] as const) {
+      expect(plan([...values], mode)).toEqual(planShards(fixtures, weights([...values])));
+    }
+    expect(planSelectedShards({ mode: "none", specs: [] }, {})).toEqual([]);
+  });
+});
 
 describe("browser-test shard plan", () => {
   it("puts every spec in exactly one shard", () => {
