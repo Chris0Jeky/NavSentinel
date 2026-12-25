@@ -42,12 +42,17 @@ by monitoring click context and navigation patterns locally.
 - Bounded event log (50–5,000 entries) and latest 500 prompt outcomes. These can
   contain timestamps, domains, outcomes, scores, reasons, bounded structural
   click context, and—in some credential/event paths—the submitting page URL.
+  An event can also carry your own mark ("Should block", "Should allow",
+  "Unsure") and its time.
 - Adaptive per-domain scores (up to 200), domain behavior profiles (up to 500),
   navigation-category counts/bursts, and 24-hour smart-default cooldown pairs
   (up to 200).
 - Ephemeral session state, including gesture/allow tokens and exact rollback,
   forward, redirect, and OAuth URLs needed for correctness. It is cleared on
   browser close.
+
+The Protection Center can also save a small review file that holds only the events
+you marked, without hostnames, addresses, scores or internal ids.
 
 The current export includes settings, allow/trust lists, event log, prompt
 outcomes, and adaptive scores. Domain/category profiles and cooldowns are not

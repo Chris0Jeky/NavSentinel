@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Heedline remembers when you choose "Proceed" on a move it undid.** A shop that is slow to open its payment page was interrupted on every order, and again on the way back. Now you are asked once. After "Proceed", moves between those two addresses, such as `shop.example` and `pay.example`, are left alone in both directions. A move to any other address is still undone, another subdomain included. The pair is on the Allowlist in Options, where you can remove it. Pairs already on that list are no longer undone either.
 
+- **You can say what you think of a recorded warning.** Each event in the Protection Center can be marked "Should block", "Should allow" or "Unsure". The mark stays on your device and changes nothing about protection. "Review assessments" saves only the events you marked, without site names, addresses or scores, and shows you the exact file first (#591).
+
 ### Fixed
 
 - **A click that opens a tab no longer also sends the old tab to an ad.** Many sites open what you wanted in a new tab and move the page you came from to an advert. Heedline let that pass, because it was the same click. Now one click pays for one move: the old tab comes back with the usual message, also when the page sends a form. The new tab stays open. Your next click, and moves within the same site, work as before.
