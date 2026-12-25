@@ -342,7 +342,7 @@ export async function focusToastButton(target: Page | Frame, label: string): Pro
 }
 
 /** Wait for a toast button to render, then (except Dismiss) for its entrance animation and visible-exposure arming window. */
-async function waitForArmedToastButton(target: Page | Frame, label: string): Promise<void> {
+export async function waitForArmedToastButton(target: Page | Frame, label: string): Promise<void> {
   await toastButtonPoint(target, label, 10_000);
   if (label !== "Dismiss") await new Promise((resolve) => setTimeout(resolve, DBLCLICK_WINDOW_MS + 700));
 }

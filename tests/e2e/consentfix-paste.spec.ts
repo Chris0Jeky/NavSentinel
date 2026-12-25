@@ -3,7 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { assertNoToastFor, attemptSyntheticToastClick, clickToastButton, waitForNavSentinelBridge, waitForToastMatch } from "./extension_test_utils";
+import { assertNoToastFor, attemptSyntheticToastClick, clickToastButton, focusToastButton, waitForArmedToastButton, waitForNavSentinelBridge, waitForToastMatch } from "./extension_test_utils";
 
 // ConsentFix: a page asks the user to paste the localhost URL a real sign-in redirected to.
 // The guard must stop the paste before the page's own capture listener reads the code.
@@ -71,7 +71,11 @@ test("ConsentFix: a pasted localhost sign-in URL with a code is stopped @regress
     await page.waitForTimeout(300);
     expect(await page.inputValue("#box")).toBe("");
     // A click the page makes up allows nothing (#1217).
+    // Shown long enough and focused, so only its being made up can refuse it.
+    await waitForArmedToastButton(page, "Allow once (I meant to)");
+    await focusToastButton(page, "Allow once (I meant to)");
     await attemptSyntheticToastClick(page, "Allow once (I meant to)");
+    await waitForToastMatch(page, /^Heedline stopped this: it is a sign-in code/i, 1000);
     await page.click("#box");
     await page.keyboard.press("Control+V");
     await page.waitForTimeout(300);
@@ -88,7 +92,7 @@ test("ConsentFix: a pasted localhost sign-in URL with a code is stopped @regress
     await clickToastButton(page, "Allow once (I meant to)");
     await page.click("#box");
     await page.keyboard.press("Control+V");
-    await expect.poll(() => page.inputValue("#box")).toContain("localhost:8400");
+    await expect.poll(() => page.inputValue("#box")).toContain("AXoA_example");
     await page.fill("#box", "");
     await page.click("#box");
     await page.keyboard.press("Control+V");
