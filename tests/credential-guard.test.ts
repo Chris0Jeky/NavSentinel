@@ -39,6 +39,7 @@ vi.mock("../extension/src/content/ui_toast", () => ({
 
 vi.mock("../extension/src/content/review_prompt", () => ({
   askInReviewWindow: vi.fn(),
+  noticeWithReview: vi.fn(),
 }));
 
 vi.mock("../extension/src/content/credential_guard_model", async (importOriginal) => ({
@@ -73,7 +74,7 @@ import {
   recalcSeverity,
 } from "../extension/src/shared/domain";
 import { showToast } from "../extension/src/content/ui_toast";
-import { askInReviewWindow } from "../extension/src/content/review_prompt";
+import { askInReviewWindow, noticeWithReview } from "../extension/src/content/review_prompt";
 import {
   deriveCredentialPasteState,
   getCredentialReasonLines,
@@ -94,6 +95,7 @@ const mockNormalizeHost = vi.mocked(normalizeHost);
 const mockRecalcSeverity = vi.mocked(recalcSeverity);
 const mockShowToast = vi.mocked(showToast);
 const mockShowModal = vi.mocked(askInReviewWindow);
+const mockNotice = vi.mocked(noticeWithReview);
 const mockShouldPrompt = vi.mocked(shouldPromptCredentialSubmit);
 const mockGetReasonLines = vi.mocked(getCredentialReasonLines);
 const mockIsCrossSite = vi.mocked(isCrossSiteCredentialAction);
@@ -184,10 +186,13 @@ async function dispatchSubmit(form: HTMLFormElement, submitter?: HTMLElement): P
   return event;
 }
 
-async function dispatchPaste(el: HTMLElement): Promise<void> {
-  const event = new Event("paste", { bubbles: true });
+async function dispatchPaste(el: HTMLElement, text = "dummy", trusted = true): Promise<Event> {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "isTrusted", { value: trusted });
+  Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
   el.dispatchEvent(event);
   await flushMicrotasks();
+  return event;
 }
 
 function defaultRisk() {
@@ -1689,7 +1694,7 @@ describe("credential_guard", () => {
       const input = createPasswordInput();
       await dispatchPaste(input);
 
-      expect(mockShowToast).not.toHaveBeenCalled();
+      expect(mockNotice).not.toHaveBeenCalled();
     });
 
     it("ignores paste when warnOnPaste is false", async () => {
@@ -1698,7 +1703,7 @@ describe("credential_guard", () => {
       const input = createPasswordInput();
       await dispatchPaste(input);
 
-      expect(mockShowToast).not.toHaveBeenCalled();
+      expect(mockNotice).not.toHaveBeenCalled();
     });
 
     it("ignores paste on non-password inputs", async () => {
@@ -1720,7 +1725,7 @@ describe("credential_guard", () => {
       expect(mockDeriveCredPaste).not.toHaveBeenCalled();
     });
 
-    it("shows toast when pasting into password field on untrusted domain", async () => {
+    it("shows a notice when pasting into password field on untrusted domain", async () => {
       mockDeriveCredPaste.mockReturnValue({
         shouldWarn: true,
         siteLabel: "suspicious-site.com",
@@ -1730,15 +1735,18 @@ describe("credential_guard", () => {
       await dispatchPaste(input);
 
       expect(mockGetTrusted).toHaveBeenCalled();
-      expect(mockShowToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining("suspicious-site.com"),
-          timeoutMs: 10000,
-        }),
+      expect(mockNotice).toHaveBeenCalledWith(
+        expect.stringContaining("suspicious-site.com"), 10000, expect.anything(), expect.any(Function),
       );
     });
 
-    it("does not show toast when shouldWarn is false", async () => {
+    it("ignores a paste event the page made up", async () => {
+      mockDeriveCredPaste.mockReturnValue({ shouldWarn: true, siteLabel: "suspicious-site.com" });
+      await dispatchPaste(createPasswordInput(), "dummy", false);
+      expect(mockNotice).not.toHaveBeenCalled();
+    });
+
+    it("shows no notice when shouldWarn is false", async () => {
       mockDeriveCredPaste.mockReturnValue({
         shouldWarn: false,
         siteLabel: "trusted-site.com",
@@ -1748,7 +1756,7 @@ describe("credential_guard", () => {
       await dispatchPaste(input);
 
       expect(mockGetTrusted).toHaveBeenCalled();
-      expect(mockShowToast).not.toHaveBeenCalled();
+      expect(mockNotice).not.toHaveBeenCalled();
     });
 
     it("logs cred_paste_warn event when warning is shown", async () => {
@@ -1768,48 +1776,86 @@ describe("credential_guard", () => {
       );
     });
 
-    it("toast trust action calls addTrustedDomain", async () => {
+    it("trusts the site only when Heedline's window says so (#601)", async () => {
       mockGetRegDomain.mockReturnValue("suspicious-site.com");
       mockDeriveCredPaste.mockReturnValue({
         shouldWarn: true,
         siteLabel: "suspicious-site.com",
       });
 
-      const input = createPasswordInput();
-      await dispatchPaste(input);
+      await dispatchPaste(createPasswordInput());
 
-      const toastCall = mockShowToast.mock.calls[0]![0];
-      expect(toastCall.actions).toHaveLength(1);
-
-      await toastCall.actions![0]!.onClick();
-
+      const [, , details, approve] = mockNotice.mock.calls[0]!;
+      expect(details.actions.map((action) => action.label)).toEqual(["Cancel", "Trust suspicious-site.com"]);
+      expect(mockAddTrusted).not.toHaveBeenCalled();
+      approve("trust_site");
+      await flushMicrotasks();
       expect(mockAddTrusted).toHaveBeenCalledWith("suspicious-site.com");
-      expect(mockAppendEvent).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: "cred_trust_domain" }),
-      );
+      expect(mockAppendEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: "cred_trust_domain" }));
     });
 
-    it("toast onClick error catch does not throw", async () => {
+    it("a failed trust write is logged, not thrown", async () => {
       mockGetRegDomain.mockReturnValue("suspicious-site.com");
-      mockDeriveCredPaste.mockReturnValue({
-        shouldWarn: true,
-        siteLabel: "suspicious-site.com",
-      });
+      mockDeriveCredPaste.mockReturnValue({ shouldWarn: true, siteLabel: "suspicious-site.com" });
       mockAddTrusted.mockRejectedValue(new Error("storage write failed"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-      const input = createPasswordInput();
-      await dispatchPaste(input);
+      await dispatchPaste(createPasswordInput());
+      mockNotice.mock.calls[0]![3]("trust_site");
+      await flushMicrotasks();
 
-      const toastCall = mockShowToast.mock.calls[0]![0];
-      await expect(toastCall.actions![0]!.onClick()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("cred_trust_domain/paste"), expect.any(Error));
+      warn.mockRestore();
     });
 
     it("handlePaste error catch does not throw", async () => {
       mockGetSettings.mockRejectedValue(new Error("storage failed"));
 
       const input = createPasswordInput();
-      await expect(dispatchPaste(input)).resolves.toBeUndefined();
-      expect(mockShowToast).not.toHaveBeenCalled();
+      await expect(dispatchPaste(input)).resolves.toBeInstanceOf(Event);
+      expect(mockNotice).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a stopped sign-in code (ConsentFix)", () => {
+    const CODE = "http://localhost:8400/?code=0.AXoA_example&state=abc";
+    const OTHER = "http://localhost:9999/?code=another&state=abc";
+    const paste = async (text: string) => {
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      return (await dispatchPaste(input, text)).defaultPrevented;
+    };
+    const allowLast = () => { mockNotice.mock.lastCall![3]("allow_once"); };
+    let now: number;
+    beforeEach(() => {
+      now = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+    });
+
+    it("is stopped until Heedline's window allows that one paste (#601)", async () => {
+      expect(await paste(CODE)).toBe(true);
+      expect(await paste(CODE)).toBe(true);
+      const [message, timeout, details] = mockNotice.mock.lastCall!;
+      expect(message).toContain("sign-in code");
+      expect(timeout, "stays until dismissed").toBe(0);
+      expect(JSON.stringify(details), "the window never gets the code").not.toContain("AXoA");
+      allowLast();
+      expect(await paste(CODE)).toBe(false);
+      expect(await paste(CODE), "allowed once").toBe(true);
+    });
+
+    it("an unused allowance ends after a minute (#1217)", async () => {
+      await paste(CODE);
+      allowLast();
+      now += 60_001;
+      expect(await paste(CODE)).toBe(true);
+    });
+
+    it("an unused allowance ends when another code is stopped (#1217)", async () => {
+      await paste(CODE);
+      allowLast();
+      expect(await paste(OTHER)).toBe(true);
+      expect(await paste(CODE)).toBe(true);
     });
   });
 

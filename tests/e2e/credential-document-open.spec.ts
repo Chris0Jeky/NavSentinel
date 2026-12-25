@@ -14,7 +14,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SUITE_SETTINGS_KEY } from "../../extension/src/shared/storage";
-import { clickModalButton, getServiceWorker, waitForCredentialModal, waitForToastText } from "./extension_test_utils";
+import {
+  assertNoToastFor, clickModalButton, getServiceWorker, pasteText, waitForCredentialModal, waitForToastText,
+} from "./extension_test_utils";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -193,9 +195,12 @@ test("document.open() keeps the paste warning (#1105) @regression", async () => 
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
   await withVictimPage(async (page) => {
     await page.evaluate(REWRITE, LOGIN_FORM);
+    // A paste event the page makes up itself is not the person's and raises nothing.
     await page.evaluate(() => {
       document.getElementById("password")!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true }));
     });
+    await assertNoToastFor(page, 800);
+    await pasteText(page, "#password", "dummy-paste");
     await waitForToastText(page, "You pasted into a password field on an untrusted domain");
   });
 });

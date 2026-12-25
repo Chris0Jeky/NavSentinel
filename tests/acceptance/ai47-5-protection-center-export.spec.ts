@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { AcceptanceSession, EVENT_LOG_KEY, SETTINGS_KEY, acceptanceRunDirectory, toastState, trustedClick } from "./acceptance_harness";
-import { readCredentialModal } from "../e2e/extension_test_utils";
+import { pasteText, readCredentialModal } from "../e2e/extension_test_utils";
 import {
   EVIDENCE_PAGE,
   OPTIONS_PAGE,
@@ -213,16 +213,10 @@ test("AI-47.5: Protection Center (#640) and evidence export preview (#641) in br
       expect(page.url(), "the cancelled submit did not navigate").toContain(SOURCE_FIXTURE);
     });
 
-    await session.step("setup-e. paste into the password field (synthetic paste event carrying a marker payload)", async () => {
+    await session.step("setup-e. paste into the password field (a marker payload through the clipboard)", async () => {
       const before = (await session.eventLog()).filter((entry) => entry.kind === "cred_paste_warn").length;
-      await page.evaluate((clip) => {
-        const field = document.getElementById("password") as HTMLInputElement;
-        field.focus();
-        field.value = clip;
-        const data = new DataTransfer();
-        data.setData("text/plain", clip);
-        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-      }, markers.clipboard);
+      await page.fill("#password", "");
+      await pasteText(page, "#password", markers.clipboard);
       const recorded = await expect.poll(async () => (await session.eventLog()).filter((entry) => entry.kind === "cred_paste_warn").length, { timeout: 5000 })
         .toBeGreaterThan(before).then(() => true, () => false);
       session.observe("paste warning recorded", recorded ? "cred_paste_warn recorded" : "no cred_paste_warn recorded for this loopback host (not required; clipboard marker still scanned)");

@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Page script can no longer reach the credential prompt's buttons.** The prompt now sits in a closed shadow root, so a page cannot move focus onto Trust or Proceed once just before the user's next Enter or Space (#894). Keyboard use is unchanged, and the prompt stays in the accessibility tree that screen readers read; no screen reader was run. The notice toasts still use an open root (#601).
 - **A page can no longer change a password box into a text box and send the form in one step.** Heedline remembers a password box that changes its type, but heard of the change only after the page's own script had finished. It now checks for changes the moment a form is sent (#1228).
 
+- **Approvals for passwords and sign-in codes moved out of the page.** The page shares its space with anything Heedline draws there, so an approval button in it could be covered or moved. For a risky sign-in, a password pasted on an untrusted site and a stopped sign-in code, the only way to approve is now Review, which opens a small Heedline window that the page cannot reach (#601).
+  - Closing that window approves nothing.
+  - "Allow once" for a sign-in code now ends after a minute, or when another code is stopped. It used to wait until the page was left (#1217).
+  - A page can no longer raise the password notice itself with a made-up paste, which could push a stronger warning off the screen.
+
 ### Changed
 
 - **NavSentinel is now Heedline.** The new name appears everywhere users see the product:

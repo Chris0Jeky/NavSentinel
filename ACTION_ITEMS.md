@@ -330,6 +330,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-116 | #1221 a full-screen "call this number" scam inside a frame from another site is closed; an honest page there is left alone | merge commit `baf3a01f` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, fullscreen-04 to 07 |
 | AI-117 | typing or bookmarking `outlook.com` while signed out no longer shows an undo; Microsoft's own page opens | merge commit `4e3b2c3d` | WAIVED on agent evidence (D-2026-12-22-A): `outlook.com` and `live.com` opened as typed, bookmark and click in installed Chrome 2026-12-23, no undo; before the fix typed and bookmark were undone. Rule covered by `tests/sw-rollback.test.ts` |
 | AI-119 | #601 a risky sign-in is approved in Heedline's own small window, opened by Review; the page offers only Cancel and Review | branch `feat/601-review-window` | OPEN — the owner judges how the window looks and reads |
+| AI-120 | #601 the two paste warnings are approved in Heedline's own window; the page offers only Review and Dismiss | branch `feat/601-paste-review-window` | OPEN — the owner judges how the window reads |
 | AI-118 | #1234 Win+R instructions behind filler (hidden, see-through, off screen, squeezed flat, blank lines) or in a closed web component raise the warning; the same words far down the page or in a closed section do not | merge commit `ca3d7a90` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, clickfix-10 to 27 |
 | AI-122 | #1228 a prefilled password box that a script turns into a text box and sends in the same step still raises the sign-in warning | branch `fix/1228-same-task-flip` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/masked-password-field.spec.ts`, "in one script", run by the installed-Chrome job on the PR |
 
@@ -524,6 +525,12 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   sign-in and the window closes; Cancel in either place stops the sign-in. Automated:
   `credential-review-window.spec.ts`. A failure gets a revert PR for the merge.
 
+- **AI-120 (#601, paste warnings approved in Heedline's window):** nothing real is pasted. With the Gym served, open
+  `http://localhost:5173/level11-credential-guard.html` and paste any word into the password field: a notice offers
+  Review and Dismiss. Review opens Heedline's window with "Password pasted on an untrusted site"; Trust there stops the
+  notice on the next paste. Then follow AI-80 for the sign-in code. Judge how both windows read. Automated:
+  `credential-guard.spec.ts` and `consentfix-paste.spec.ts`. A failure gets a revert PR for the merge.
+
 - **AI-109 (#898, forms in frames):** use a site you know with an embedded form that opens its result in the whole tab,
   such as a booking or search box or a payment frame, and submit it by click and by Enter, one that takes a few seconds
   to answer if you can: the result page opens and
@@ -582,7 +589,7 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
 - **AI-80 (#1216):** nothing typed or pasted here is real. On a public page with a plain text box (for example
   the search box on `https://www.wikipedia.org/`, without pressing Enter) paste
   `http://localhost:8400/?code=0.AXoAexampleexample&state=x`: a warning card appears and the box stays empty;
-  pasting again is still stopped; after clicking the card's "Allow once (I meant to)" the next paste goes in. Then
+  pasting again is still stopped; after Review and "Allow once (I meant to)" in Heedline's window the next paste goes in. Then
   paste `https://insiders.vscode.dev/redirect?code=0.AXoAexample` into the same box: stopped the same way. Pasting
   ordinary text is untouched. A failure gets a revert PR for `f80e3a67` (and for this PR's merge).
 

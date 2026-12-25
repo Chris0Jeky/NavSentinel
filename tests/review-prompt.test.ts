@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../extension/src/content/credential_modal", () => ({ showCredentialModal: vi.fn() }));
+vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
+import { showToast } from "../extension/src/content/ui_toast";
 import { showCredentialModal, type ModalSpec } from "../extension/src/content/credential_modal";
-import { askInReviewWindow } from "../extension/src/content/review_prompt";
+import { askInReviewWindow, noticeWithReview } from "../extension/src/content/review_prompt";
 
 const PAGE = "chrome-extension://heedline/src/review/review.html";
 const OWN = "own";
@@ -100,5 +102,70 @@ describe("askInReviewWindow (#601)", () => {
     expect(say).not.toHaveBeenCalled();
     second.drop();
     expect(say).toHaveBeenCalledWith("The Heedline window closed. Press Review to decide");
+  });
+
+  describe("a paste notice (noticeWithReview)", () => {
+    const NOTICE = { title: "Pasted", actions: [{ id: "cancel", label: "Cancel" }, { id: "trust_site", label: "Trust a.test" }] };
+    beforeEach(() => { vi.mocked(showToast).mockClear(); });
+    const notice = (approve: (id: string) => void) => {
+      noticeWithReview("You pasted", 10_000, NOTICE, approve);
+      const toast = vi.mocked(showToast).mock.lastCall![0];
+      return { toast, press: async () => {
+        await toast.actions![0]!.onClick();
+        prompt = Number(/\d+$/.exec(sendMessage.mock.lastCall![0].name)![0]);
+      } };
+    };
+
+    it("offers only Review in the page and approves once from the window", async () => {
+      const approve = vi.fn();
+      const { toast, press } = notice(approve);
+      expect(toast).toMatchObject({ message: "You pasted", timeoutMs: 10_000 });
+      expect(toast.actions!.map((action) => action.label)).toEqual(["Review"]);
+      expect(connect.size, "nothing listens before Review").toBe(0);
+      await press();
+      const port = open(fakePort());
+      expect(port.posted).toEqual([NOTICE]);
+      port.say("trust_everything");
+      expect(approve).not.toHaveBeenCalled();
+      port.say("trust_site");
+      port.say("trust_site");
+      expect(approve.mock.calls).toEqual([["trust_site"]]);
+      expect(port.disconnect).toHaveBeenCalled();
+      expect(connect.size).toBe(0);
+    });
+
+    it.each([
+      ["Cancel", (port: ReturnType<typeof fakePort>) => port.say("cancel")],
+      ["closing the window", (port: ReturnType<typeof fakePort>) => port.drop()],
+      ["a newer notice", () => { noticeWithReview("again", 0, NOTICE, vi.fn()); }],
+      ["Dismiss in the page", () => { vi.mocked(showToast).mock.lastCall![0].onDismiss!(); }],
+    ])("%s approves nothing and stops listening", async (_label, act) => {
+      const approve = vi.fn();
+      await notice(approve).press();
+      const port = open(fakePort());
+      act(port);
+      port.say("trust_site");
+      expect(approve).not.toHaveBeenCalled();
+      expect(connect.size).toBe(0);
+    });
+
+    it("offers Review again when the window did not open, unless a newer notice came", async () => {
+      sendMessage.mockResolvedValue(false);
+      const { press } = notice(vi.fn());
+      await press();
+      const again = vi.mocked(showToast).mock.lastCall![0];
+      expect(again.message).toBe("Heedline could not open its window, press Review again. You pasted");
+      sendMessage.mockResolvedValue(true);
+      await again.actions![0]!.onClick();
+      expect(connect.size, "one listener for both presses").toBe(1);
+
+      let refuse!: (value: boolean) => void;
+      sendMessage.mockReturnValue(new Promise((resolve) => { refuse = resolve; }));
+      const pressed = notice(vi.fn()).press();
+      noticeWithReview("newer", 0, NOTICE, vi.fn());
+      refuse(false);
+      await pressed;
+      expect(vi.mocked(showToast).mock.lastCall![0].message).toBe("newer");
+    });
   });
 });

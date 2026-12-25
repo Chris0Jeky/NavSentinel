@@ -154,8 +154,11 @@ These are read-only. They are never updated at runtime and require no network ca
   reads the text of every trusted paste or drop on a page and checks the first
   4,096 characters for a sign-in authorization code pasted onto the wrong site
   (ConsentFix). The text is never stored or sent; a blocked paste logs the page
-  address and a reason code, never the text, and an "allow once" choice keeps the
-  blocked text in page memory until the matching paste or page teardown.
+  address and a reason code, never the text, and
+  Heedline's window never shows the code. The blocked text is kept in page memory
+  while its notice or that window waits. "Allow once" expires after a minute. If another notice
+  replaces it, or "allow once" goes unused, the text can stay until the page is
+  closed.
   On a high-confidence ClickFix detection (a command-like page write together
   with fake-verification, Run-dialog or paste-instruction text) in Smart or Strict mode,
   Heedline tries to overwrite the clipboard with a fixed warning sentence (a
