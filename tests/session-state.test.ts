@@ -124,15 +124,15 @@ describe("SessionStateManager", () => {
         // rejects it (a plain typeof===number check would pass). (#365 review F-1)
         "4": { expectedCallbackDomain: "app.test", startedAt: NaN, phase: "redirect" },
       },
-      // childWindow: corrupt createdAt -> NaN prune + DoubleClickjacking false-negative;
-      // openerTabId 0 passes isFiniteNumber but makes the child-closed sendMessage fail
-      // silently (Chrome tab IDs are always >= 1). (#365 review SEC-02)
       "ns_sw:tabnabPending": {
         "50": { origReg: "bank.example", ts: 100000, w: 1 },
         "51": { origReg: "", ts: 100000 }, // names no site
         "52": { origReg: "bank.example", ts: "bad" }, // would never expire
         "53": "bank.example"
       },
+      // childWindow: corrupt createdAt -> NaN prune + DoubleClickjacking false-negative;
+      // openerTabId 0 passes isFiniteNumber but makes the child-closed sendMessage fail
+      // silently (Chrome tab IDs are always >= 1). (#365 review SEC-02)
       "ns_sw:childWindow": {
         "10": { openerTabId: 7, createdAt: "bad", openerNavObserved: true },
         "11": { openerTabId: 7, createdAt: 100000, openerNavObserved: true },

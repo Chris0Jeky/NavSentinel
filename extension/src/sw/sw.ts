@@ -1669,7 +1669,7 @@ chrome.tabs.onActivated.addListener(whenConsented(({ tabId }) => {
   onActivatedHandler(tabId);
 }));
 // Warnings now being sent, and whether another trigger asked meanwhile. Activation, load and
-// ns-ready can come together; without this the same warning shows twice (#1205).
+// ns-ready can come together; without this the page gets the same warning twice (#1205).
 const tabnabSending = new Map<TabnabPendingEntry, boolean>();
 function onActivatedHandler(tabId: number): void {
   const pending = tabnabPendingByTab.get(tabId);
@@ -1699,7 +1699,12 @@ function onActivatedHandler(tabId: number): void {
       const askedAgain = tabnabSending.get(pending);
       tabnabSending.delete(pending);
       if (shown === true) drop();
-      else if (askedAgain) onActivatedHandler(tabId);
+      // Ask as that trigger would now: same entry, and the user still on the tab.
+      else if (askedAgain) {
+        chrome.tabs.get(tabId).then((now) => {
+          if (now.active && tabnabPendingByTab.get(tabId) === pending) onActivatedHandler(tabId);
+        }).catch(() => {});
+      }
     });
   }).catch(() => {});
 }

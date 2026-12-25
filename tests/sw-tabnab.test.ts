@@ -84,6 +84,7 @@ async function setup(
     await flush();
   };
   const activate = async (tabId = 10) => {
+    tabs.get(tabId)!.active = true;
     browser.tabs.onActivated.emit({ tabId });
     await flush();
   };
@@ -303,6 +304,7 @@ describe("reverse tabnabbing warning (#1172)", () => {
     await flush();
     held[0]!(undefined);
     await flush();
+    await flush();
     expect(warnings()).toHaveLength(2);
     held[1]!(undefined);
     await flush();
@@ -311,11 +313,43 @@ describe("reverse tabnabbing warning (#1172)", () => {
     expect(swState.tabnabPendingByTab.has(10)).toBe(true);
   });
 
-  it("keeps a tab swap that replaced a device-code entry while that warning was being sent (#1205)", async () => {
-    const { browser, swap, activate, warnings, swState } = await setup();
+  it("does not send again to a tab the user has left (#1205)", async () => {
+    const { browser, swap, activate, warnings, swState, tabs } = await setup();
+    const held = holdReplies(browser);
+    await swap();
+    await activate();
+    loaded(browser);
+    await flush();
+    tabs.get(10)!.active = false;
+    held[0]!(undefined);
+    await flush();
+    await flush();
+    expect(warnings()).toHaveLength(1);
+    expect(swState.tabnabPendingByTab.has(10)).toBe(true);
+  });
+
+  it("leaves a swap from a popup window waiting for the user's return when an older send fails (#1205)", async () => {
+    const { browser, swap, activate, warnings, swState, tabs } = await setup({ url: ORIGINAL, active: true, windowId: 1 });
     const held = holdReplies(browser);
     swState.tabnabPendingByTab.set(10, { origReg: "lure.example", ts: Date.now(), k: 1 });
     await activate();
+    loaded(browser);
+    await flush();
+    await swap(20, SWAPPED, 2);
+    held[0]!(undefined);
+    await flush();
+    await flush();
+    expect(tabs.get(10)!.active).toBe(true);
+    expect(warnings()).toHaveLength(1);
+    expect(swState.tabnabPendingByTab.get(10)).toMatchObject({ origReg: "bank.example", w: 1 });
+  });
+
+  it("keeps a tab swap that replaced a device-code entry while that warning was being sent (#1205)", async () => {
+    const { browser, swap, activate, warnings, swState, tabs } = await setup();
+    const held = holdReplies(browser);
+    swState.tabnabPendingByTab.set(10, { origReg: "lure.example", ts: Date.now(), k: 1 });
+    await activate();
+    tabs.get(10)!.active = false;
     await swap();
     held[0]!(true);
     expect(swState.tabnabPendingByTab.get(10)).toMatchObject({ origReg: "bank.example" });
