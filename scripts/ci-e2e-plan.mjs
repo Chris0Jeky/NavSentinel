@@ -16,8 +16,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// issue593-hidden-media-layer.spec.ts alone takes about 296 s of 1,450 s, so a
-// sixth shard would not finish any sooner.
+// Keep five serial-runner shards. Refresh the weights before adding runners:
+// another shard repeats dependency/browser setup and increases runner-minute cost.
+// See docs/testing/CI_E2E_SHARD_TIMINGS_2026-12-25.md for the held-out comparison.
 export const SHARD_COUNT = 5;
 const UNKNOWN_SPEC_SECONDS = 30;
 
