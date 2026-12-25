@@ -455,7 +455,11 @@ function renderEventLog(log: EventLogEntry[]): void {
 }
 
 async function refreshEventLog(): Promise<void> {
-  renderEventLog(await getEventLog());
+  // Another tab can change the log between reads. Derive both views from the
+  // same snapshot rather than reading and normalizing the whole log twice.
+  const log = await getEventLog();
+  renderEventLog(log);
+  renderOverlayStats(log);
 }
 
 function renderStats(outcomes: PromptOutcomeEntry[]): void {
@@ -496,8 +500,12 @@ function renderOverlayStats(log: EventLogEntry[]): void {
   });
 }
 
-async function refreshStats(): Promise<void> {
+async function refreshChoiceStats(): Promise<void> {
   renderStats(await getPromptOutcomes());
+}
+
+async function refreshStats(): Promise<void> {
+  await refreshChoiceStats();
   renderOverlayStats(await getEventLog());
 }
 
@@ -612,7 +620,7 @@ async function init(replaceDraft = false): Promise<void> {
   await refreshAllowlist();
   await refreshTrusted();
   await refreshEventLog();
-  await refreshStats();
+  await refreshChoiceStats();
   await refreshDomainProfiles();
 }
 
@@ -760,7 +768,6 @@ refreshLogBtn.addEventListener("click", async () => {
 clearLogBtn.addEventListener("click", async () => {
   await clearEventLog();
   await refreshEventLog();
-  renderOverlayStats(await getEventLog());
   flashStatus(statusEl, "Cleared.");
 });
 
@@ -798,7 +805,7 @@ async function refreshImportedSettings(replaceDraft = false): Promise<void> {
   await refreshAllowlist();
   await refreshTrusted();
   await refreshEventLog();
-  await refreshStats();
+  await refreshChoiceStats();
   await refreshDomainProfiles();
 }
 
