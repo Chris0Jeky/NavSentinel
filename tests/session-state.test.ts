@@ -124,6 +124,12 @@ describe("SessionStateManager", () => {
         // rejects it (a plain typeof===number check would pass). (#365 review F-1)
         "4": { expectedCallbackDomain: "app.test", startedAt: NaN, phase: "redirect" },
       },
+      "ns_sw:tabnabPending": {
+        "50": { origReg: "bank.example", ts: 100000, w: 1 },
+        "51": { origReg: "", ts: 100000 }, // names no site
+        "52": { origReg: "bank.example", ts: "bad" }, // would never expire
+        "53": "bank.example"
+      },
       // childWindow: corrupt createdAt -> NaN prune + DoubleClickjacking false-negative;
       // openerTabId 0 passes isFiniteNumber but makes the child-closed sendMessage fail
       // silently (Chrome tab IDs are always >= 1). (#365 review SEC-02)
@@ -216,6 +222,7 @@ describe("SessionStateManager", () => {
     expect(mgr.oauthFlowByTab.has(2)).toBe(false); // bad phase
     expect(mgr.oauthFlowByTab.get(3)?.phase).toBe("consent");
     expect(mgr.oauthFlowByTab.has(4)).toBe(false); // startedAt NaN
+    expect([...mgr.tabnabPendingByTab]).toEqual([[50, { origReg: "bank.example", ts: 100000, w: 1 }]]); // #1205
     expect(mgr.childWindowByTab.has(10)).toBe(false); // createdAt "bad"
     expect(mgr.childWindowByTab.get(11)?.createdAt).toBe(100000);
     expect(mgr.childWindowByTab.has(12)).toBe(false); // openerTabId 0 (Chrome IDs are >= 1)
