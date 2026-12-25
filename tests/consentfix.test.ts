@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAuthCodePaste } from "../extension/src/content/consentfix";
+import { isAuthCodePaste, PasteAllowance } from "../extension/src/content/consentfix";
 
 // ConsentFix: a loopback redirect URL carrying an OAuth code, pasted into a non-loopback page.
 describe("isAuthCodePaste", () => {
@@ -68,5 +68,30 @@ describe("isAuthCodePaste", () => {
     expect(isAuthCodePaste(`my code is 1.AXoA${"Ab3_-".repeat(30)} thanks`, "mail.google.com")).toBe(false);
     expect(isAuthCodePaste("1.A section heading", "mail.google.com")).toBe(false);
     expect(isAuthCodePaste(`eyJ${"a".repeat(200)}`, "mail.google.com")).toBe(false);
+  });
+});
+
+describe("PasteAllowance (#1217)", () => {
+  it("lets the allowed code through once", () => {
+    const allowance = new PasteAllowance();
+    expect(allowance.take("a")).toBe(false);
+    allowance.grant("a");
+    expect(allowance.take("a")).toBe(true);
+    expect(allowance.take("a")).toBe(false);
+  });
+
+  it("ends when another code is pasted", () => {
+    const allowance = new PasteAllowance();
+    allowance.grant("a");
+    expect(allowance.take("b")).toBe(false);
+    expect(allowance.take("a")).toBe(false);
+  });
+
+  it("ends after 30 seconds", () => {
+    const allowance = new PasteAllowance();
+    allowance.grant("a", 1_000);
+    expect(allowance.take("a", 31_000)).toBe(false);
+    allowance.grant("a", 1_000);
+    expect(allowance.take("a", 30_999)).toBe(true);
   });
 });

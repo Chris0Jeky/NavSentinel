@@ -3,7 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { assertNoToastFor, clickToastButton, waitForNavSentinelBridge, waitForToastMatch } from "./extension_test_utils";
+import { assertNoToastFor, attemptSyntheticToastClick, clickToastButton, waitForNavSentinelBridge, waitForToastMatch } from "./extension_test_utils";
 
 // ConsentFix: a page asks the user to paste the localhost URL a real sign-in redirected to.
 // The guard must stop the paste before the page's own capture listener reads the code.
@@ -31,7 +31,7 @@ async function pasteText(page: Page, text: string) {
 }
 
 test("ConsentFix: a pasted localhost sign-in URL with a code is stopped @regression", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const extensionPath = path.resolve("extension/dist");
   test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
   const server = http.createServer((_req, res) => {
@@ -70,11 +70,30 @@ test("ConsentFix: a pasted localhost sign-in URL with a code is stopped @regress
     await page.keyboard.press("Control+V");
     await page.waitForTimeout(300);
     expect(await page.inputValue("#box")).toBe("");
+    // A click the page makes up allows nothing (#1217).
+    await attemptSyntheticToastClick(page, "Allow once (I meant to)");
+    await page.click("#box");
+    await page.keyboard.press("Control+V");
+    await page.waitForTimeout(300);
+    expect(await page.inputValue("#box")).toBe("");
+    // An allowance covers that one address: another code is stopped and ends it (#1217).
+    await clickToastButton(page, "Allow once (I meant to)");
+    await pasteText(page, "http://localhost:8400/?code=0.AXoA_another&state=abc");
+    await page.waitForTimeout(300);
+    expect(await page.inputValue("#box")).toBe("");
+    await pasteText(page, "http://localhost:8400/?code=0.AXoA_example&state=abc");
+    await page.waitForTimeout(300);
+    expect(await page.inputValue("#box")).toBe("");
     // The toast's own button lets a developer paste their callback URL once.
     await clickToastButton(page, "Allow once (I meant to)");
     await page.click("#box");
     await page.keyboard.press("Control+V");
     await expect.poll(() => page.inputValue("#box")).toContain("localhost:8400");
+    await page.fill("#box", "");
+    await page.click("#box");
+    await page.keyboard.press("Control+V");
+    await waitForToastMatch(page, /stopped this: it is a sign-in code/i, 6000);
+    expect(await page.inputValue("#box")).toBe("");
 
     await page.reload();
     await waitForNavSentinelBridge(page);

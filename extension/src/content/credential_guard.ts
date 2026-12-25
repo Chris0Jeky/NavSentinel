@@ -23,7 +23,7 @@ import {
   rememberFlippedPasswords, rememberPasswordInput,
 } from "./password_field";
 import { addPersistentListener, documentRewritten } from "./persistent_listener";
-import { isAuthCodePaste } from "./consentfix";
+import { isAuthCodePaste, PasteAllowance } from "./consentfix";
 import { domAttribute, domProperty } from "./dom_access";
 
 const allowNextSubmit = new WeakSet<HTMLFormElement>();
@@ -816,21 +816,18 @@ addPersistentListener(document, "paste", (e) => void handlePaste(e as ClipboardE
 // Window capture keeps it out of the field and away from the field's own listeners (a page
 // listener added on window capture before this loader finished still sees a paste). The
 // only way through is the toast's own button, which a page cannot click or hide-and-click.
-let consentFixAllowed: string | null = null;
+const consentFixAllowed = new PasteAllowance();
 function guardConsentFix(e: Event, text: string): void {
   if (cachedCredMode === "off" || !e.isTrusted) return;
   const host = pageIdentity().hostname;
   if (!isAuthCodePaste(text, host)) return;
-  if (consentFixAllowed === text) {
-    consentFixAllowed = null;
-    return;
-  }
+  if (consentFixAllowed.take(text)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   showToast({
     message: "Heedline stopped this: it is a sign-in code for your account. Whoever asks you to paste or send it is almost certainly trying to take over your account.",
     timeoutMs: 0,
-    actions: [{ label: "Allow once (I meant to)", onClick: () => { consentFixAllowed = text; } }],
+    actions: [{ label: "Allow once (I meant to)", onClick: () => consentFixAllowed.grant(text) }],
   });
   void appendEvent({
     kind: "cred_paste_warn",

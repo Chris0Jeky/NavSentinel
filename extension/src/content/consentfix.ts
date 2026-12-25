@@ -34,3 +34,25 @@ export function isAuthCodePaste(text: string, pageHost: string): boolean {
   if (firstParty) return firstParty[1]!.split("/")[0]!.toLowerCase() !== pageHost.toLowerCase();
   return (LOOPBACK_AUTH_URL.test(head) || BARE_AUTH_CODE.test(head)) && !LOOPBACK_HOST.test(pageHost);
 }
+
+/** How long a person has to paste again after "Allow once". */
+const ALLOW_MS = 30_000;
+
+/**
+ * "Allow once" for one stopped code. The next code paste ends it, whether it was this
+ * code or another, and so does time: an unused one must not wait for the page to ask again.
+ */
+export class PasteAllowance {
+  private held: { text: string; until: number } | null = null;
+
+  grant(text: string, now = Date.now()): void {
+    this.held = { text, until: now + ALLOW_MS };
+  }
+
+  /** True when this paste may go through. Ends the allowance either way. */
+  take(text: string, now = Date.now()): boolean {
+    const held = this.held;
+    this.held = null;
+    return held?.text === text && now < held.until;
+  }
+}
