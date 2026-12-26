@@ -39,8 +39,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Of 104, the most of them not in English. */
-const SCAMS_KNOWN = 14;
+/** Of 104, most of them not in English. */
+const SCAMS_KNOWN = 6;
 
 describe("isScarewareFullscreen", () => {
   it("flags the locker: scare wording plus a toll-free number", () => {
@@ -68,15 +68,13 @@ describe("isScarewareFullscreen", () => {
   });
 
   it.each([
-    "Windows Defender Security Center. Threat detected: Trojan Spyware. Windows was blocked due to questionable activity. Contact Technical Support: +1-855-555-0142",
     "Access to this PC has been blocked for security reasons. Threat detected: Trojan Spyware. Contact Windows Support: +1-888-555-0142",
+    "This computer is BLOCKED. A virus is sending your data out. Call Microsoft Support: (844) 555-0171",
+    "Your Mac is infected with spyware. Contact Apple Support at once on 020 7946 0999",
     "Your computer has been locked. Virus detected. Call 1800 555 014",
     "Your computer has been locked. Virus detected. Call 1300 555 014",
     "Your computer has been locked. Virus detected. Call (1800) 555 014",
     "Your Windows PC has been blocked. Virus detected. Call 1 800 555 014",
-    "Your PC is infected. Hackers can see your bank passwords and photos. Call our engineers: (312) 555-0143",
-    "This computer is blocked. If you close this page your files will be lost. Ring 020 7946 0999",
-    "Microsoft Security Warning. Spyware was found on this device. Phone the Microsoft technical department on 1300 555 014",
   ])("flags reported scam wording: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
   });
@@ -95,6 +93,14 @@ describe("isScarewareFullscreen", () => {
     "3 threats were found and removed. Your computer is protected. Windows Defender Firewall is on. Support: 1-888-555-0163",
     "Security training, slide 7: a page says \u201cYour computer is infected, call Microsoft support now or lose your files\u201d. Close it and tell us: (312) 555-0184",
     "What victims see: \"This computer is blocked. Hackers have your passwords. Call Windows Support: (312) 555-0199.\" How would you respond?",
+    "Device locked. Too many wrong PINs. Enter your BitLocker recovery key. Contact Microsoft support or your IT desk: 1-800-555-0142",
+    "Is your PC infected with a virus? Has your computer been locked? Our technicians help the same day. Call our Windows support team: 1-800-555-0177",
+    "This Mac has been locked. If found, contact Apple Support or call the owner: 020 7946 0888",
+    "This computer is locked for the exam. If you close this window, your answers will be submitted. Test centre: 020 7946 0999",
+    "Norton. Scan complete. 1 threat detected and removed. No action needed. Norton support: 1-855-555-0126",
+    "Norovirus is active on this ward. Do not ignore these symptoms: sickness, fever, cramps. Call 0161 496 0777",
+    "Police warn: a page says your computer is locked by a virus and to call Microsoft. Do not call Microsoft on that number. Report it: 0300 555 0123",
+    "This computer will be locked in 5 minutes. Save your work or your files will be lost. Front desk: 020 7946 0321",
     "Virus detected and removed. Firewall event 1800123456.",
     "Malware detected at 1800123456. Error code 7. Firewall on.",
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",

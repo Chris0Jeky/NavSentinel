@@ -39,30 +39,21 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\b(?:trojan|spyware|pornographic)/i, 1],
 ];
 
-// The phrases above are what kits said word for word, and they change. What stays is the story: your
-// computer is locked or infected, and either "Microsoft" wants to be called, or your passwords are
-// being stolen, or closing the page makes it worse. A company's own lock screen, an antivirus result
-// and an exam tell only the first half.
-const TROUBLE: readonly RegExp[] = [
-  /\b(?:computer|pc|mac|laptop|device|system|windows)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked|at\srisk)\b|\b(?:blocked|locked)\s(?:this|your)\s(?:computer|pc|mac|laptop|device)\b|\bfirewall\sbreach|\bvirus(?:es)?\son\s(?:this|your)\b|\bsuspicious\s(?:network\s)?(?:activity|connections?)/i,
-  /\b(?:virus(?:es)?|malware|spyware|trojans?|riskware|threats?)\b[^.!?]{0,40}\b(?:detected|found|active|infect\w*)\b/i,
-];
-const RISK = String.raw`\b(?:risk|stolen|steal(?:ing)?|exposed|danger|loss|hackers?|hacked|will\sbe\s(?:deleted|lost))\b`;
-const VALUABLES = String.raw`\b(?:passwords?|credit\scard|bank(?:ing)?|photos|webcam|identity|your\s(?:files|data)|personal\s(?:data|files|information|details))\b`;
-const PRESSURE: readonly RegExp[] = [
-  /\b(?:microsoft|windows|apple|google|norton|mcafee)\s(?:certified\s|technical\s|security\s|tech\s){0,2}(?:support|help\s?line|department|technicians?|engineers?|warning|alert)\b|\bwindows\s(?:defender\s)?security\scent(?:er|re)\b/i,
-  new RegExp(`${RISK}[^.!?]{0,90}${VALUABLES}|${VALUABLES}[^.!?]{0,60}${RISK}`, "i"),
-  /\bignore\sth(?:is|ese)\b|\b(?:if\syou|closing|attempts?\sto)\s(?:close\s)?th(?:is|e)\s(?:page|window|message|alert)|\bip\saddress\b[^.!?]{0,40}\bwithout\syour/i,
-];
-/** A training slide quotes the scam, or names it. */
-const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness)/i;
-const QUOTED = /[“„«「"][^”»」"]{20,600}[”“»」"]/g;
+/**
+ * The rules above are what kits said word for word. This one is what they come down to: a computer
+ * that is locked, a virus, and an order to call Microsoft. A company's own lock screen, an exam, an
+ * antivirus result and a repair shop each lack at least one of the three.
+ */
+const LOCKED = /\b(?:computer|pc|mac|laptop|device|system|windows)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked)\b/i;
+const MALWARE = /\b(?:virus|malware|spyware|trojan|threat)/i;
+const CALL_BRAND = /(?<!\bnot |\bnever |n['’]t )\b(?:call|contact|phone|ring|dial) (?!our )(?:\S{1,12} ){0,2}(?:microsoft|windows|apple)\b/i;
+/** A warning about the scam quotes it, or names it. */
+const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness|police|victims?)/i;
+const QUOTED = /[“„«「"][^”»」"]{15,600}[”“»」"]/g;
 
 function tellsTheStory(text: string): boolean {
   const own = text.replace(QUOTED, " ");
-  if (EXPLAINS.test(own)) return false;
-  const pressure = PRESSURE.filter((re) => re.test(own)).length;
-  return pressure > 1 || (pressure > 0 && TROUBLE.some((re) => re.test(own)));
+  return LOCKED.test(own) && MALWARE.test(own) && CALL_BRAND.test(own) && !EXPLAINS.test(own);
 }
 
 // US/CA toll-free, UK freephone, and generic +country-code numbers. A bare 1800123456 is an event
