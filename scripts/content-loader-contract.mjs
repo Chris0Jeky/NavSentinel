@@ -195,35 +195,35 @@ export function assertUiGuardRevision(content) {
 // realm (the property already exists) must not throw and kill the loader before
 // the guard import.
 export const EARLY_MAIN_CLOCK =
-  "try{const earlyNow=Date.now.bind(Date);Object.defineProperty(globalThis,'__navsentinelMainDateNow',{value:earlyNow})}catch(_){}";
+  "try{const n=Date.now.bind(Date);Object.defineProperty(globalThis,'__navsentinelMainDateNow',{value:n})}catch(_){}";
 
 // #900: the platform `Node.prototype.baseURI` getter, captured the same way.
 // The guard resolves relative form actions and window.open URLs against the
 // base URL; a getter an early page script replaced could report one base while
 // the browser submits against another. Bind the invoker before page tampering.
 export const EARLY_MAIN_BASE_URI =
-  "try{const baseGetter=Object.getOwnPropertyDescriptor(Node.prototype,'baseURI').get;if(typeof baseGetter==='function'){const read=Function.prototype.call.bind(baseGetter);Object.defineProperty(globalThis,'__navsentinelMainBaseURI',{value:read})}}catch(_){}";
+  "try{const f=Object.getOwnPropertyDescriptor(Node.prototype,'baseURI').get;if(typeof f==='function')Object.defineProperty(globalThis,'__navsentinelMainBaseURI',{value:Function.prototype.call.bind(f)})}catch(_){}";
 
 // #1055: the platform HTMLFormElement target getter, captured before the async
 // guard import. The subframe self-exemption must not trust a getter an early
 // page script replaced. Bind the invoker before page tampering.
 export const EARLY_MAIN_FORM_TARGET =
-  "try{const targetGetter=Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'target').get;if(typeof targetGetter==='function'){const read=Function.prototype.call.bind(targetGetter);Object.defineProperty(globalThis,'__navsentinelMainFormTarget',{value:read})}}catch(_){}";
+  "try{const f=Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'target').get;if(typeof f==='function')Object.defineProperty(globalThis,'__navsentinelMainFormTarget',{value:Function.prototype.call.bind(f)})}catch(_){}";
 
 // #1061: Element.prototype.getAttribute, captured before the async guard import.
 // Action and method decisions must not trust a method an early page script replaced.
 export const EARLY_MAIN_GET_ATTRIBUTE =
-  "try{const getAttribute=Element.prototype.getAttribute;if(typeof getAttribute==='function')Object.defineProperty(globalThis,'__navsentinelMainGetAttribute',{value:Function.prototype.call.bind(getAttribute)})}catch(_){}";
+  "try{const f=Element.prototype.getAttribute;if(typeof f==='function')Object.defineProperty(globalThis,'__navsentinelMainGetAttribute',{value:Function.prototype.call.bind(f)})}catch(_){}";
 
 // #1063: popup-intent ancestry must use the document-start method and invoker,
 // including when the page replaces Function.prototype.call during the import.
 export const EARLY_MAIN_CLOSEST =
-  "try{const closest=Element.prototype.closest;if(typeof closest==='function')Object.defineProperty(globalThis,'__navsentinelMainClosest',{value:Function.prototype.call.bind(closest)})}catch(_){}";
+  "try{const f=Element.prototype.closest;if(typeof f==='function')Object.defineProperty(globalThis,'__navsentinelMainClosest',{value:Function.prototype.call.bind(f)})}catch(_){}";
 
 // Capture invokers before the async import, including the bridge's listener
 // setter: calling a page replacement with the genuine port leaks its authority.
 // Freeze the record, not browser prototypes. Public invokers confer no port.
-export const EARLY_MAIN_NATIVES = `try{const bind=fn=>Function.prototype.call.bind(fn),get=(p,k)=>bind(Object.getOwnPropertyDescriptor(p,k).get),define=Reflect.defineProperty,push=(a,v)=>{define(a,a.length,{value:v,writable:true,enumerable:true,configurable:true});return a.length},port=MessagePort.prototype,U=URL,M=Map,W=WeakSet,keys=bind(M.prototype.keys),next=bind(Object.getPrototypeOf(new M().keys()).next),exec=bind(RegExp.prototype.exec),indexOf=bind(String.prototype.indexOf),slice=bind(String.prototype.slice),href=get(U.prototype,'href'),origin=get(U.prototype,'origin'),pathname=get(U.prototype,'pathname'),protocol=get(U.prototype,'protocol');Object.defineProperty(globalThis,'__navsentinelMainNatives',{value:Object.freeze({apply:Reflect.apply,lower:bind(String.prototype.toLowerCase),trim:bind(String.prototype.trim),includes:bind(String.prototype.includes),starts:bind(String.prototype.startsWith),split:(s,sep)=>{if(sep==='')return[s];const a=[];let i=0,j;while((j=indexOf(s,sep,i))>=0){push(a,slice(s,i,j));i=j+sep.length}push(a,slice(s,i));return a},define,push,setHas:bind(Set.prototype.has),test:(r,s)=>exec(r,s)!==null,map:()=>new M(),mapGet:bind(M.prototype.get),mapSet:bind(M.prototype.set),mapDelete:bind(M.prototype.delete),mapEach:bind(M.prototype.forEach),mapSize:get(M.prototype,'size'),oldest:m=>next(keys(m)),weak:()=>new W(),weakHas:bind(W.prototype.has),weakAdd:bind(W.prototype.add),weakDelete:bind(W.prototype.delete),finite:Number.isFinite,min:Math.min,max:Math.max,parseFloat:Number.parseFloat,decode:decodeURIComponent,url:(s,b)=>{const u=b===undefined?new U(s):new U(s,b);return{href:href(u),origin:origin(u),pathname:pathname(u),protocol:protocol(u)}},post:bind(port.postMessage),start:bind(port.start),listen:bind(Object.getOwnPropertyDescriptor(port,'onmessage').set),data:get(MessageEvent.prototype,'data'),on:bind(EventTarget.prototype.addEventListener)})})}catch(_){} `;
+export const EARLY_MAIN_NATIVES = `try{const bind=fn=>Function.prototype.call.bind(fn),get=(p,k)=>bind(Object.getOwnPropertyDescriptor(p,k).get),define=Reflect.defineProperty,push=(a,v)=>{define(a,a.length,{value:v,writable:!0,enumerable:!0,configurable:!0});return a.length},port=MessagePort.prototype,U=URL,u=U.prototype,S=String.prototype,M=Map,m=M.prototype,W=WeakSet,w=W.prototype,keys=bind(m.keys),next=bind(Object.getPrototypeOf(new M().keys()).next),exec=bind(RegExp.prototype.exec),indexOf=bind(S.indexOf),slice=bind(S.slice),href=get(u,'href'),origin=get(u,'origin'),pathname=get(u,'pathname'),protocol=get(u,'protocol');Object.defineProperty(globalThis,'__navsentinelMainNatives',{value:Object.freeze({apply:Reflect.apply,lower:bind(S.toLowerCase),trim:bind(S.trim),includes:bind(S.includes),starts:bind(S.startsWith),split:(s,sep)=>{if(sep==='')return[s];const a=[];let i=0,j;while((j=indexOf(s,sep,i))>=0){push(a,slice(s,i,j));i=j+sep.length}push(a,slice(s,i));return a},define,push,setHas:bind(Set.prototype.has),test:(r,s)=>exec(r,s)!==null,map:()=>new M(),mapGet:bind(m.get),mapSet:bind(m.set),mapDelete:bind(m.delete),mapEach:bind(m.forEach),mapSize:get(m,'size'),oldest:x=>next(keys(x)),weak:()=>new W(),weakHas:bind(w.has),weakAdd:bind(w.add),weakDelete:bind(w.delete),finite:Number.isFinite,min:Math.min,max:Math.max,parseFloat:Number.parseFloat,decode:decodeURIComponent,url:(s,b)=>{const x=b===undefined?new U(s):new U(s,b);return{href:href(x),origin:origin(x),pathname:pathname(x),protocol:protocol(x)}},post:bind(port.postMessage),start:bind(port.start),listen:bind(Object.getOwnPropertyDescriptor(port,'onmessage').set),data:get(MessageEvent.prototype,'data'),on:bind(EventTarget.prototype.addEventListener)})})}catch(_){} `;
 
 /** Every early native capture, in order: installed and asserted as one block. */
 export const EARLY_MAIN_PRELUDE = `${EARLY_MAIN_CLOCK}${EARLY_MAIN_BASE_URI}${EARLY_MAIN_FORM_TARGET}${EARLY_MAIN_GET_ATTRIBUTE}${EARLY_MAIN_CLOSEST}${EARLY_MAIN_NATIVES}`;
