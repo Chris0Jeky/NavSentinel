@@ -763,6 +763,14 @@ describe("service worker rollback gating", () => {
         expect(await warnings(DEVICE)).toEqual([{ ...WARNING, kind: "devicecode" }]);
       });
 
+      it("gives way to it too when the tab reaches that page through another site", async () => {
+        const { move, warnings } = await start();
+        const DEVICE = "https://microsoft.com/devicelogin";
+        move(21.2, "https://www.scam.test/", "link", SCRIPT);
+        move(21.4, DEVICE, "link", SCRIPT);
+        expect(await warnings(DEVICE)).toEqual([{ ...WARNING, from: "scam.test", kind: "devicecode" }]);
+      });
+
       it.each([
         ["is reloaded", 26, SCAM, "reload", []],
         ["moves within its own site", 23.5, "https://www.scam.test/prize", "link", SCRIPT],
@@ -844,6 +852,31 @@ describe("service worker rollback gating", () => {
         click(1, SCAM);
         move(1.2, BANK);
         ready(opener);
+        return move(61, "https://scam.test/fake-bank", "link", SCRIPT);
+      };
+      expect(visit(true)).toBe(true);
+      expect(visit(false)).toBe(false);
+    });
+
+    it("knows the way back to a company's app after its own sign-in page", async () => {
+      const { move, click } = await boot();
+      const MAIL = "https://mail.google.com/mail/";
+      move(0, MAIL, "typed", ["from_address_bar"]);
+      click(60, MAIL);
+      expect(move(60.3, "https://accounts.google.com/signin")).toBe(false);
+      expect(move(61, LOGIN, "link", SCRIPT)).toBe(false);
+      expect(move(120, MAIL, "link", SCRIPT)).toBe(false);
+    });
+
+    it("forgets the way back once a window that the tab opened moves it", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/offer";
+      const visit = (opened: boolean) => {
+        move(0, SCAM, "typed", ["from_address_bar"]);
+        click(1, SCAM);
+        if (opened) mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
+        move(1.2, BANK);
+        if (opened) mock.dispatchRuntimeMessage({ type: "ns-dblclick-opener-nav", url: SCAM }, { tab: { id: 9 } });
         return move(61, "https://scam.test/fake-bank", "link", SCRIPT);
       };
       expect(visit(true)).toBe(true);

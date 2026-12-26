@@ -250,7 +250,7 @@ export class SessionStateManager {
    * `at` is where the tab is now, while every move so far stayed with that site or company.
    */
   readonly moveStartByTab = new Map<number, { url: string; ts: number; at?: string }>();
-  /** The hosts of the last few sites this tab went on from, typed address first. An undone move adds none. */
+  /** The last few sites this tab went on from, typed address first. An undone move adds none. */
   readonly trailByTab = new Map<number, string[]>();
   /**
    * Who submitted a form last (#898): 0 for the page itself, a frame's id for that frame's

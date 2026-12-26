@@ -471,17 +471,19 @@ function pruneStaleChildWindows(): void {
 // --- Reverse tabnabbing (#1172): warn when a child swapped a hidden opener tab ---
 const tabnabPendingByTab = swState.tabnabPendingByTab;
 
-/** Strangers get pages on other hosts of these: from google.com the way back is not sites.google.com. */
-const SHARED_SITE = /^(?:google|microsoft|office|live|sharepoint|yandex|yahoo|adobe|dropbox|zoho)\./;
-const hostOf = (url: string | undefined): string => {
-  try { return new URL(url!).hostname; } catch { return ""; }
-};
-
 function httpRegistrable(url: string | undefined): string {
   try {
     const u = new URL(url ?? "");
     return u.protocol === "http:" || u.protocol === "https:" ? getRegistrableDomain(u.hostname) : "";
   } catch { return ""; }
+}
+
+/** Strangers get pages on other hosts of these: from google.com the way back is not sites.google.com. */
+const SHARED_SITE = /^(?:google|microsoft|cloud|office|live|sharepoint|yandex|yahoo|adobe|dropbox|zoho|zendesk|atlassian|force|wordpress|weebly|typeform|jotform|itch)\./;
+/** The site a tab can go back to: the whole host where strangers have others. */
+function trailSite(url: string | undefined): string {
+  const site = httpRegistrable(url);
+  return SHARED_SITE.test(site) ? new URL(url!).hostname : site;
 }
 
 // Called when a known child wrote opener.location. Only an opener the user was not looking
@@ -502,9 +504,10 @@ function addTabnabPending(tabId: number, entry: TabnabPendingEntry): void {
     if (entry.ts - e.ts > TABNAB_MAX_AGE_MS) tabnabPendingByTab.delete(id);
   }
   // Keep the first record: a later child may have been opened after the swap. A tab swap
-  // still replaces a device-code entry, which the swap's own commit would clear anyway.
+  // still replaces a device-code entry, which the swap's own commit would clear anyway, and
+  // that one replaces "moved again", because it says more.
   const cur = tabnabPendingByTab.get(tabId);
-  if (cur && !(cur.k && !entry.k)) return;
+  if (cur && !(cur.k! > (entry.k ?? 0))) return;
   // Entries are only inserted, never re-stamped, so Map order is age order: drop the oldest.
   if (tabnabPendingByTab.size >= TABNAB_PRUNE_LIMIT) {
     tabnabPendingByTab.delete(tabnabPendingByTab.keys().next().value!);
@@ -1237,6 +1240,8 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof childTabId !== "number") return;
       const childEntry = childWindowByTab.get(childTabId);
       if (!childEntry) return;
+      // It can move that tab at any time, so a late way back proves nothing there either.
+      if (trailByTab.delete(childEntry.openerTabId)) swState.persistMap(trailByTab, "trail");
       // Mark that this child performed an opener.location write so the
       // child-close signal is only sent for confirmed attack scenarios.
       childEntry.openerNavObserved = true;
@@ -1434,18 +1439,16 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // the person approves on a phone. That is no more than Back, so it is never undone.
   if (isUserTyped) trailByTab.delete(tabId);
   const trail = trailByTab.get(tabId) ?? [];
-  const site = httpRegistrable(details.url);
-  const back = trail.findIndex((host) => host === hostOf(details.url) ||
-    (httpRegistrable(`http://${host}`) === site && !SHARED_SITE.test(site)));
-  const goesBack = back >= 0;
+  const site = trailSite(details.url);
+  const goesBack = !!site && trail.includes(site);
   const wentOn = (): void => {
-    const left = httpRegistrable(prevUrl);
+    const left = trailSite(prevUrl);
     // A page can't earn its place by bouncing the tab: going back drops what came after, and
     // a site whose own arrival is about to be undone never counts.
     const arrival = moveStartByTab.get(tabId);
-    if (goesBack) trailByTab.set(tabId, trail.slice(0, back));
+    if (goesBack) trailByTab.set(tabId, trail.slice(0, trail.indexOf(site)));
     if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
-    trailByTab.set(tabId, [...trail.filter((h) => httpRegistrable(`http://${h}`) !== left), hostOf(prevUrl)].slice(-5));
+    trailByTab.set(tabId, [...trail.filter((s) => s !== left), left].slice(-5));
   };
 
   const typedOriginEntry = typedOriginByTab.get(tabId);
@@ -1544,8 +1547,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     // From here the tab is on that page like on any other.
     moveStartByTab.delete(tabId);
     wentOn();
-    // The device-code warning says more, so it stays.
-    if (tabnabPendingByTab.get(tabId)?.k !== 1) addTabnabPending(tabId, { origReg: insists, ts: now, k: 2 });
+    addTabnabPending(tabId, { origReg: insists, ts: now, k: 2 });
     swState.persistAll();
     return;
   }
