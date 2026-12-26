@@ -482,11 +482,13 @@ function trailSite(url: string | undefined): string {
   return SHARED_SITE.test(site) ? new URL(url!).hostname : site;
 }
 
-/** Another window can move this tab at any time, so from now on a late way back proves nothing there. */
-function distrustWayBack(tabId: number | undefined): void {
-  if (tabId === undefined) return;
-  trailByTab.set(tabId, [""]);
-  swState.persistMap(trailByTab, "trail");
+/**
+ * Another window may move this tab at any time, and then a late way back proves nothing. The trail
+ * starts with "#9" until window 9 says that it can't, and is only "#" once one can.
+ */
+function distrustWayBack(tabId: number, child: number | "" = ""): void {
+  const trail = trailByTab.get(tabId) ?? [];
+  if (trail[0] !== "#") trailByTab.set(tabId, child ? [`#${child}`, ...trail] : ["#"]);
 }
 
 // Called when a known child wrote opener.location. Only an opener the user was not looking
@@ -1071,12 +1073,15 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
         swState.persistReadyTabs();
         // This tab and the one that opened it can move each other. That one may also have sent
         // this tab here, so it has no first page of its own.
-        if (message.opener) {
-          const child = childWindowByTab.get(tabId);
-          distrustWayBack(tabId);
-          distrustWayBack(child?.openerTabId ?? sender.tab!.openerTabId);
-          if (child && typedOriginByTab.delete(tabId)) swState.persistMap(typedOriginByTab, "typedOrigin");
+        const mark = `#${tabId}`;
+        for (const [id, trail] of trailByTab) {
+          if (trail.includes(mark)) trailByTab.set(id, message.opener ? ["#"] : trail.filter((s) => s !== mark));
         }
+        if (message.opener) {
+          distrustWayBack(tabId);
+          if (typedOriginByTab.get(tabId)?.first) typedOriginByTab.delete(tabId);
+        }
+        swState.persistAll();
         const pending = pendingRollbackByTab.get(tabId);
         // Skip if a send for this tab+URL is already in flight (e.g. an onUpdated-
         // triggered send, or a rapid duplicate ns-ready) so we don't double-send the
@@ -1247,6 +1252,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       const childEntry = childWindowByTab.get(childTabId);
       if (!childEntry) return;
       distrustWayBack(childEntry.openerTabId);
+      swState.persistMap(trailByTab, "trail");
       // Mark that this child performed an opener.location write so the
       // child-close signal is only sent for confirmed attack scenarios.
       childEntry.openerNavObserved = true;
@@ -1443,15 +1449,16 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   if (isUserTyped) trailByTab.delete(details.tabId);
   const trail = trailByTab.get(details.tabId) ?? [];
   const site = trailSite(details.url);
-  const goesBack = !!site && trail.includes(site);
+  const marks = trail.filter((s) => s[0] === "#");
+  const goesBack = !!site && !marks.length && trail.includes(site);
   const wentOn = (): void => {
     const left = trailSite(prevUrl);
     // A page can't earn its place by bouncing the tab: going back drops what came after, and
     // a site whose own arrival is about to be undone never counts.
     const arrival = moveStartByTab.get(details.tabId);
     if (goesBack) trailByTab.set(details.tabId, trail.slice(0, trail.indexOf(site)));
-    if (goesBack || !left || left === site || trail[0] === "" || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
-    trailByTab.set(details.tabId, [...trail.filter((s) => s !== left), left].slice(-5));
+    if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
+    trailByTab.set(details.tabId, [...marks, ...[...trail.slice(marks.length).filter((s) => s !== left), left].slice(-5)]);
   };
 
   const typedOriginEntry = typedOriginByTab.get(details.tabId);
@@ -1459,7 +1466,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // The first page of a tab is the person's own as much as a typed address is, also when its
   // server answers with a redirect. Company apps then send the tab on to their sign-in page.
   if (isUserTyped || !prevUrl) {
-    typedOriginByTab.set(details.tabId, { ts: now, deadline: now + TYPED_ORIGIN_MAX_MS });
+    typedOriginByTab.set(details.tabId, { ts: now, deadline: now + TYPED_ORIGIN_MAX_MS, ...(!isUserTyped && { first: true }) });
   } else if (!isRedirect) {
     typedOriginByTab.delete(details.tabId);
   }
@@ -1477,13 +1484,13 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     return;
   }
 
-  const inTypedOriginWindow = typedOriginEntry !== null && typedOriginEntry !== undefined
+  const inTypedOriginWindow = typedOriginEntry
     && now - typedOriginEntry.ts < TYPED_ORIGIN_TTL_MS
     && now < typedOriginEntry.deadline;
   if (inTypedOriginWindow) {
     wentOn();
     if (isRedirect) {
-      typedOriginByTab.set(details.tabId, { ts: now, deadline: typedOriginEntry.deadline });
+      typedOriginByTab.set(details.tabId, { ...typedOriginEntry, ts: now });
     }
     swState.persistAll();
     return;
@@ -1620,11 +1627,12 @@ function onErrorOccurredHandler(details: { tabId: number; frameId: number; url?:
 }
 
 // --- DoubleClickjacking: track tab creation with opener ---
+const isTabId = (id: unknown): id is number => Number.isInteger(id) && (id as number) > 0;
 chrome.tabs.onCreated.addListener(whenConsented((tab) => {
-  if (typeof tab.id !== "number") return;
-  if (typeof tab.openerTabId !== "number") return;
-  const tabId = tab.id;
-  const openerTabId = tab.openerTabId;
+  const { id: tabId, openerTabId } = tab;
+  if (!isTabId(tabId) || !isTabId(openerTabId)) return;
+  // Not a new tab that the person opens beside this one.
+  const byPage = !/^(?:chrome|edge|brave|opera|vivaldi)/i.test(tab.pendingUrl ?? tab.url ?? "");
   // Before hydration, persistMap() early-returns (SessionStateManager skips
   // writes while !hydrated), so a synchronous set here would NOT be persisted —
   // the entry would live only in memory and be lost on the next SW restart,
@@ -1632,10 +1640,10 @@ chrome.tabs.onCreated.addListener(whenConsented((tab) => {
   // real tracking to after restore (matching onRemoved/onBeforeNavigate) so the
   // handler runs once hydrated and its persistMap actually writes.
   if (!swState.hydrated) {
-    void hydrateReady.then(() => onCreatedHandler(tabId, openerTabId));
+    void hydrateReady.then(() => onCreatedHandler(tabId, openerTabId, byPage));
     return;
   }
-  onCreatedHandler(tabId, openerTabId);
+  onCreatedHandler(tabId, openerTabId, byPage);
 }));
 // #496: sized HTTP popups can omit tabs.openerTabId. This browser event
 // supplies creation provenance; the existing opener-write handler still
@@ -1645,14 +1653,10 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(whenConsented((detail
   const tabId = details.tabId;
   const openerTabId = details.sourceTabId;
   const sourceFrameId = details.sourceFrameId;
-  if (typeof tabId !== "number" || !Number.isInteger(tabId) || tabId <= 0) return;
-  if (typeof openerTabId !== "number" || !Number.isInteger(openerTabId) || openerTabId <= 0) return;
-  if (tabId === openerTabId) return;
-  if (typeof sourceFrameId !== "number" || !Number.isInteger(sourceFrameId) || sourceFrameId < 0) return;
+  if (!isTabId(tabId) || !isTabId(openerTabId) || tabId === openerTabId) return;
+  if (!Number.isInteger(sourceFrameId) || sourceFrameId < 0) return;
   const run = () => {
     onCreatedHandler(tabId, openerTabId);
-    // An empty window never reports whether it can move its opener.
-    if (!/^http/i.test(details.url)) distrustWayBack(openerTabId);
     spendClick(openerTabId, details.timeStamp);
   };
   // Subscribe at arrival, before a later opener-write queues its continuation.
@@ -1663,9 +1667,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(whenConsented((detail
   }
   run();
 }));
-function onCreatedHandler(tabId: number, openerTabId: number): void {
-  if (!Number.isInteger(tabId) || tabId <= 0) return;
-  if (!Number.isInteger(openerTabId) || openerTabId <= 0) return;
+function onCreatedHandler(tabId: number, openerTabId: number, byPage = true): void {
   if (tabId === openerTabId) return;
   // Both event sources can report one child. Preserve its first relationship,
   // original age and observed-write flag, including on conflicting duplicates.
@@ -1680,7 +1682,8 @@ function onCreatedHandler(tabId: number, openerTabId: number): void {
     openerNavObserved: false,
     ...(known ? { openerReg: known } : {})
   });
-  swState.persistMap(childWindowByTab, "childWindow");
+  if (byPage) distrustWayBack(openerTabId, tabId);
+  swState.persistAll();
   if (known) return;
   chrome.tabs.get(openerTabId).then((tab) => {
     const entry = childWindowByTab.get(tabId);
