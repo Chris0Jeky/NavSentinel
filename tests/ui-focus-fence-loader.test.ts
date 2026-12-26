@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   assertUiFocusFence,
+  EARLY_FRAME_SUBMIT,
   finalizeUiGuardLoader,
   UI_FENCE_STATE,
   UI_FOCUS_FENCE,
@@ -16,6 +17,7 @@ describe("document_start focus/PiP fence", () => {
   let deliver: (message: unknown, sender: unknown, respond: (open: unknown) => void) => void = () => {};
   let record: FenceRecord;
   const imports: string[] = [];
+  const reports: unknown[] = [];
   const documentPip: { window: object | null } = { window: null };
   const ask = (message: unknown = { type: "ns-pip" }) => {
     const answers: unknown[] = [];
@@ -27,10 +29,13 @@ describe("document_start focus/PiP fence", () => {
     vi.stubGlobal("chrome", {
       runtime: {
         getURL: (path: string) => path,
+        sendMessage: (message: unknown) => { reports.push(message); },
         onMessage: { addListener: (listener: typeof deliver) => { deliver = listener; } },
       },
     });
     vi.stubGlobal("documentPictureInPicture", documentPip);
+    // As in the page itself.
+    vi.stubGlobal("frameElement", null);
     const { content } = finalizeUiGuardLoader(uiGuardLoaderTemplate("assets/capture.js"));
     // Stand in for the module import; the fence itself runs unmodified.
     const loader = content.replace("await import(", "await __import(");
@@ -42,6 +47,77 @@ describe("document_start focus/PiP fence", () => {
   it("publishes a record and still imports the module", () => {
     expect(record).toMatchObject({ u: -Infinity, a: false });
     expect(imports).toEqual(["assets/capture.js"]);
+  });
+
+  it("tells the worker at once that a frame of the page's own submits, over the first port only (#1134)", () => {
+    const [guard, forged] = [new EventTarget(), new EventTarget()];
+    const hand = (port: EventTarget) => {
+      const event = new Event("ns-main-port");
+      Object.defineProperty(event, "ports", { value: [port] });
+      dispatchEvent(event);
+    };
+    const reported = () => {
+      reports.length = 0;
+      const cancelled = !guard.dispatchEvent(new Event("submit", { cancelable: true }));
+      return [reports.length, cancelled];
+    };
+    type FrameElement = { src: string; nsSeen?: number };
+    interface Win {
+      top: Win; parent: Win; document: object; location: { protocol: string; href: string }; frameElement: FrameElement | null;
+    }
+    const page = { location: { protocol: "https:", href: "https://shop.example/pay" }, frameElement: null } as unknown as Win;
+    page.top = page.parent = page;
+    // What a frame of another site sees of the windows above it.
+    const closed = new Proxy({}, { get() { throw new DOMException("cross-origin", "SecurityError"); } }) as Win;
+    const frame = (href: string, src: string | FrameElement | null, parent = page): Win => ({
+      top: page, parent, document: {}, location: { protocol: href.slice(0, href.indexOf(":") + 1), href },
+      frameElement: typeof src === "string" ? { src } : src,
+    });
+    try {
+      hand(guard);
+      hand(forged);
+      expect(globalThis.nsMainPort).toBe(guard);
+      reports.length = 0;
+      forged.dispatchEvent(new Event("submit"));
+      expect(reports).toEqual([]);
+      expect(reported(), "the page itself").toEqual([1, false]);
+    } finally {
+      globalThis.nsMainPort = undefined;
+    }
+
+    /** Whether the loader, run in that window, passes a submit on. */
+    const inWindow = (w: Win, meanwhile?: () => void) => {
+      const port = new EventTarget();
+      const own = new EventTarget();
+      const at = { self: w, ...w, globalThis: {}, addEventListener: own.addEventListener.bind(own), chrome };
+      new Function(...Object.keys(at), EARLY_FRAME_SUBMIT)(...Object.values(at));
+      const event = new Event("ns-main-port");
+      Object.defineProperty(event, "ports", { value: [port] });
+      own.dispatchEvent(event);
+      meanwhile?.();
+      reports.length = 0;
+      const cancelled = !port.dispatchEvent(new Event("submit", { cancelable: true }));
+      expect(reports).toEqual(cancelled ? [{ type: "ns-submit" }] : []);
+      return cancelled;
+    };
+    const ad = frame("https://shop.example/ad", "https://shop.example/ad");
+    expect(inWindow(ad), "the page put it there").toBe(true);
+    expect(inWindow(frame("about:blank", "")), "made by the page").toBe(true);
+    expect(inWindow(frame("about:blank", "", ad)), "made by such a frame").toBe(true);
+
+    const written = frame("about:blank", "");
+    expect(inWindow(written, () => { written.location = page.location; }), "written by the page").toBe(true);
+
+    const bank = { ...frame("https://bank.example/3ds", null), top: closed, parent: closed };
+    expect(inWindow(bank), "a bank's page").toBe(false);
+    expect(inWindow({ ...frame("about:blank", "", bank), top: closed }), "a frame that the bank made").toBe(false);
+    expect(inWindow(frame("https://shop.example/thanks", "https://bank.example/3ds")), "the shop's page after the bank").toBe(false);
+    // The answer to a form in the frame may have the address the page put there.
+    const element = { src: "https://shop.example/card" };
+    expect(inWindow(frame(element.src, element))).toBe(true);
+    const answer = frame(element.src, element);
+    expect(inWindow(answer), "the frame's second page").toBe(false);
+    expect(inWindow(frame("about:blank", "", answer)), "a frame that the second page made").toBe(false);
   });
 
   it("records a short blur that a later page capture listener stops", () => {

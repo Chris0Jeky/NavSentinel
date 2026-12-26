@@ -16,6 +16,10 @@ let port: MessagePort;
 const open = vi.fn(() => null);
 const click = vi.fn();
 const requestSubmit = vi.fn();
+/** What the guard tells the isolated loader at once, on the port the two share. */
+const early = vi.fn();
+/** Whether the loader takes a submit for one of the page's own frames. */
+let passesOn = true;
 let clock = 1_000;
 
 const sync = async () => {
@@ -56,6 +60,14 @@ beforeAll(async () => {
   if (typeof document.execCommand !== "function") {
     (document as unknown as { execCommand: () => boolean }).execCommand = () => false;
   }
+  // happy-dom events do not work on Node's ports.
+  const dispatch = EventTarget.prototype.dispatchEvent;
+  const portPrototype = Object.getPrototypeOf(new MessageChannel().port1) as object;
+  EventTarget.prototype.dispatchEvent = function (event) {
+    if (Object.getPrototypeOf(this) !== portPrototype) return dispatch.call(this, event);
+    early(this, event.type);
+    return !passesOn;
+  };
   port = await takeGuardPort(() => import("../extension/src/content/main_guard"));
   port.onmessage = (event: MessageEvent) => messages.push(event.data as Record<string, unknown>);
   port.start();
@@ -88,6 +100,7 @@ describe("before the mode is known", () => {
       for (const owner of [document, above]) {
         const element = owner.body.appendChild(owner.createElement("form"));
         element.setAttribute("action", AD);
+        element.target = "_top";
         HTMLFormElement.prototype.requestSubmit.call(element);
       }
     } finally {
@@ -95,10 +108,80 @@ describe("before the mode is known", () => {
     }
     expect(requestSubmit).toHaveBeenCalledTimes(1);
     expect(requestSubmit.mock.contexts[0]).toBe(document.querySelector("form"));
+    expect(early.mock.calls, "one report, for the frame's own form").toEqual([[port, "submit"]]);
     requestSubmit.mockClear();
     await sync();
     expect(messages.map((message) => message.type), "a frame's own form clears nothing for the tab").not.toContain("ns-allow-target-nav");
     expect(await held()).toEqual([expect.objectContaining({ kind: "form_request_submit", url: AD })]);
+  });
+
+  it("leaves the form of another site's frame as it was, for a bank's result page (#1134)", async () => {
+    const top = vi.spyOn(window, "top", "get").mockReturnValue({ location: {} } as Window);
+    const element = document.body.appendChild(document.createElement("form"));
+    element.setAttribute("action", AD);
+    element.target = "_top";
+    passesOn = false;
+    try {
+      element.requestSubmit();
+    } finally {
+      passesOn = true;
+      top.mockRestore();
+    }
+    expect(requestSubmit).toHaveBeenCalledTimes(1);
+    await sync();
+    expect(messages.map((message) => message.type)).toContain("ns-allow-target-nav");
+    await held();
+    requestSubmit.mockClear();
+  });
+
+  it("reports a frame's form that takes the tab before it is sent, and clears nothing for it (#1134)", async () => {
+    const top = vi.spyOn(window, "top", "get").mockReturnValue({ location: {} } as Window);
+    const element = document.body.appendChild(document.createElement("form"));
+    element.setAttribute("action", AD);
+    element.target = "_top";
+    const send = () => {
+      early.mockClear();
+      requestSubmit.mockClear();
+      element.requestSubmit();
+      expect(requestSubmit).toHaveBeenCalledTimes(1);
+    };
+    try {
+      send();
+      expect(early.mock.calls).toEqual([[port, "submit"]]);
+      expect(early.mock.invocationCallOrder[0]).toBeLessThan(requestSubmit.mock.invocationCallOrder[0]!);
+      await sync();
+      expect(messages.map((message) => message.type)).not.toContain("ns-allow-target-nav");
+      expect(await held()).toEqual([]);
+    } finally {
+      top.mockRestore();
+    }
+    // The page's own form, as a sign-in page sends while it loads. The report keeps an
+    // earlier frame from counting as the last to submit. The loader cancels only a frame's.
+    passesOn = false;
+    send();
+    passesOn = true;
+    expect(early.mock.calls).toEqual([[port, "submit"]]);
+    await sync();
+    expect(messages.map((message) => message.type)).toContain("ns-allow-target-nav");
+    await held();
+    requestSubmit.mockClear();
+  });
+
+  it.each(["submit()", "a scripted click"])("does not report a frame's form that stays in the frame, by %s (#1134)", async (by) => {
+    const top = vi.spyOn(window, "top", "get").mockReturnValue({ location: {} } as Window);
+    const element = document.body.appendChild(document.createElement("form"));
+    element.setAttribute("action", AD);
+    const button = element.appendChild(document.createElement("button"));
+    early.mockClear();
+    try {
+      if (by === "submit()") element.submit();
+      else button.click();
+    } finally {
+      top.mockRestore();
+    }
+    expect(early).not.toHaveBeenCalled();
+    await held();
+    requestSubmit.mockClear();
   });
 
   it("keeps a held popup until the mode arrives, then gives it five seconds", async () => {
