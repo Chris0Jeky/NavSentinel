@@ -32,6 +32,8 @@ async function withPages(run: (context: BrowserContext) => Promise<void>): Promi
       const leave = () => { sessionStorage.setItem("left", "1"); location.href = "http://scam.test/"; };
       if (sessionStorage.getItem("left")) setTimeout(leave, 100);
     </script>`,
+    // Opens a real sign-in page, then swaps it while the person reads it.
+    "http://trap.test/": `<button onclick="const w = window.open('${LOGIN}'); setTimeout(() => { w.location = 'http://scam.test/'; }, 3000)">Sign in</button>`,
   };
   // A real server: Playwright's request interception doesn't see where a redirect goes.
   const server = http.createServer((request, response) => {
@@ -118,5 +120,19 @@ test("a page that moves the tab again right after an undo is left there, with a 
     await expect.poll(() => visits, { timeout: 15_000 }).toEqual(["scam.test", "news.test", "scam.test"]);
     await waitForToastText(page, "news.test moved this tab here again right after Heedline took you back", 10_000);
     await expectStays(page, "http://scam.test/");
+  });
+});
+
+test("a page may not swap the sign-in page it opened in a new tab @regression", async () => {
+  await withPages(async (context) => {
+    const trap = await context.newPage();
+    await trap.goto("http://trap.test/");
+    await waitForNavSentinelBridge(trap);
+    const opened = context.waitForEvent("page");
+    await trap.click("button");
+    const page = await opened;
+    await expect(page).toHaveURL(LOGIN);
+    await page.waitForURL("http://scam.test/", { waitUntil: "commit", timeout: 15_000 });
+    await page.waitForURL(LOGIN, { timeout: 15_000 });
   });
 });
