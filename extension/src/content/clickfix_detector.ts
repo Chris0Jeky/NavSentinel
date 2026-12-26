@@ -112,17 +112,22 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
-  /file\s+explorer(?:['’]s)?\s+address\s+bar/i,
+  /file\s+explorer(?:'s)?\s+address\s+bar/i,
 ];
 
 /** "Paste" as a step, or the keys for it. */
 const PASTE_STEP = String.raw`\bpast(?:e|ing)\b|\b(?:ctrl|control|cmd|command)\s*(?:\+|and\s+(?:press\s+)?)\s*v\b|⌘\s*\+\s*v\b`;
 /** The Windows key and R in looser words: "Windows logo key + R", "hold the Windows key and press R". */
-const RUN_KEYS = String.raw`\bwin(?:dows)?(?:[\s-]+(?:logo\s+)?(?:key|button))?(?:[\s"“”⊞]*\+|\s+and)\s*r\b|\bwindows\s+(?:logo\s+)?(?:key|button)\b[^.]{0,30}\b(?:press|tap|hit)\s+(?:the\s+)?["“]?r\b`;
+const RUN_KEYS = String.raw`\bwin(?:dows)?(?:[\s-]+(?:logo\s+)?(?:key|button))?[\s"“”⊞]*\+\s*r\b|\bwin(?:dows)?\s+(?:key\s+)?and\s+(?:the\s+)?r\s+keys?\b|\bwindows\s+(?:logo\s+)?(?:key|button)\b[^.]{0,30}\b(?:press|tap|hit)\s+(?:the\s+)?["“]?r\b`;
 
-/** The Run box with the paste step soon after. See SHARED_CLAIM_PATTERNS for when it counts. */
+/**
+ * The Run box with the paste step soon after, on a page that shows no command. In a pop-up, or beside
+ * a human check, the command is replaced. Elsewhere it is only warned about: a guide may keep its
+ * command behind a copy button.
+ */
 const SHARED_RUN_PATTERNS: RegExp[] = [
   new RegExp(`(?:${RUN_KEYS})(?:(?!\\bcmd\\s*(?:[^\\s+]|and\\s+press\\s+enter)|powershell|pwsh|terminal|command\\s+prompt)[^]){0,200}?(?:${PASTE_STEP})`, "i"),
+  /file\s+explorer’s\s+address\s+bar/i,
 ];
 
 /**
@@ -132,18 +137,16 @@ const SHARED_RUN_PATTERNS: RegExp[] = [
  */
 const PASTE_STEPS_PATTERN = new RegExp(
   `(?:${RUN_KEYS}|\\bwin(?:dows)?[\\s-]+(?:logo\\s+)?(?:key|button)[\\s"“”⊞]*\\+\\s*x\\b)[^]{0,200}?(?:${PASTE_STEP})|` +
-  /file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/.source, "i");
+  /file\s+explorer’s\s+address\s+bar|file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/.source, "i");
 
 /** Wording that sends the person to a shell. Developer docs use it too, beside a real command. */
 const TERMINAL_PATTERNS: RegExp[] = [
   ...RUN_DIALOG_PATTERNS,
-  ...SHARED_RUN_PATTERNS,
-  PASTE_STEPS_PATTERN,
   /open\s+(?:a\s+|the\s+)?(?:run|terminal|command|cmd|powershell)(?:\s+(?:dialog|window|prompt))?/i,
   /windows\s+terminal/i,
   /paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?(?:run|terminal|command|address|search)/i,
   /\bwin\s+r\b/i,
-  /(?:cmd|command)\s*\+\s*space/i,
+  /cmd\s*\+\s*space/i,
 ];
 
 /** In a pop-up these are as good as "Win + R": an installer has no reason to say them. */
@@ -151,7 +154,7 @@ const POPUP_LURE_PATTERN =
   /\bwin\s+r\b|open\s+(?:the\s+)?run\b|paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?run\b|press\s+enter\s+to\s+(?:verify|confirm)/i;
 
 /** "Press [picture of the key] + R. Press Ctrl + V. Press Enter": the picture has no text. */
-const POPUP_STEPS_PATTERN = /press\s+ctrl\s*\+\s*v\b[^]{0,80}\benter\b/i;
+const POPUP_STEPS_PATTERN = /press\s+ctrl\s*\+\s*v\b[^]{0,80}\benter\b|ctrl\s*\+\s*l\b[^]{0,60}\bctrl\s*\+\s*v\b/i;
 
 /** "Open Terminal and paste": both steps, wherever they stand on the page. */
 function sendsToShell(text: string): boolean {
@@ -161,6 +164,8 @@ function sendsToShell(text: string): boolean {
 /** The rest is ordinary beside a coupon code or a share link, so alone it says little. */
 const INSTRUCTION_PATTERNS: RegExp[] = [
   ...TERMINAL_PATTERNS,
+  ...SHARED_RUN_PATTERNS,
+  PASTE_STEPS_PATTERN,
   /press\s+ctrl\s*\+\s*v/i,
   /ctrl\s*\+\s*l\b/i,
   /copy\s+and\s+paste/i,
@@ -347,7 +352,7 @@ function showsCommand(body: Element | null): boolean {
     for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input,textarea"))) {
       if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) text += ` ${field.value}`;
     }
-    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? ["'&/-])/gi, ""));
+    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? (?:["'&/$-]|[a-z]+ ?-|irm |iex ))/gi, ""));
   } catch {
     return false;
   }
@@ -594,14 +599,15 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // also searched for wording drawn where the person is looking.
   let captchaOnScreen = false;
   let runDialogOnScreen = false;
+  let stepsOnScreen = false;
   if (hadCommandWrite && !overlay && bodyText.length >= 5000) {
     try {
       const pieces: TextPiece[] = [];
       const text = scannableText(body, MAX_LURE_TEXT, pieces);
-      runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS) ||
-        (isLureOnScreen(text, pieces, SHARED_RUN_PATTERNS) && lacksCommand());
+      runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS);
+      stepsOnScreen = isLureOnScreen(text, pieces, SHARED_RUN_PATTERNS);
       captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS) ||
-        (isLureOnScreen(text, pieces, SHARED_CLAIM_PATTERNS) && lacksCommand());
+        (isLureOnScreen(text, pieces, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(text) && lacksCommand());
     } catch {
       // The signals read above still count.
     }
@@ -611,9 +617,9 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // trips, so it is the one (and only) signal suppressed when a real provider
   // CAPTCHA is present (#206 R2).
   const captchaText = captchaOnScreen || matchesAny(bothTexts, CAPTCHA_PATTERNS) ||
-    (matchesAny(bothTexts, SHARED_CLAIM_PATTERNS) && lacksCommand());
+    (matchesAny(bothTexts, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(bothTexts) && lacksCommand());
   const hasCaptchaText = !legitCaptcha && captchaText;
-  const hasInstructionText = runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
+  const hasInstructionText = stepsOnScreen || runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
 
   // Build score from combination of signals.
   //
@@ -629,18 +635,18 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // "copy and paste" alone is what coupons and links say.
   const hasLureText =
     hasCaptchaText || runDialogOnScreen || matchesAny(bothTexts, RUN_DIALOG_PATTERNS) || POPUP_LURE_PATTERN.test(overlayText) ||
-    ((matchesAny(bothTexts, SHARED_RUN_PATTERNS) || POPUP_STEPS_PATTERN.test(overlayText)) && lacksCommand());
+    ((matchesAny(overlayText, SHARED_RUN_PATTERNS) || POPUP_STEPS_PATTERN.test(overlayText)) && lacksCommand());
   if (hadCommandWrite && hasLureText) {
     score += overlay ? 35 : 25;
     reasons.push("clipboard_command_with_lure_text");
   } else if (hadCommandWrite && overlay) {
     score += 35;
     reasons.push("clipboard_command_with_overlay");
-  } else if (hadCommandWrite && PASTE_STEPS_PATTERN.test(bodyText) && lacksCommand()) {
+  } else if (hadCommandWrite && (stepsOnScreen || PASTE_STEPS_PATTERN.test(bodyText)) && lacksCommand()) {
     score += 25;
     reasons.push("clipboard_command_with_paste_steps");
   } else if (hadClipboardWrite && overlay &&
-    (hasLureText || TERMINAL_PATTERNS.some((p) => p.test(overlayText)) || sendsToShell(bodyText))) {
+    (hasLureText || POPUP_STEPS_PATTERN.test(overlayText) || matchesAny(overlayText, TERMINAL_PATTERNS) || sendsToShell(bodyText))) {
     score += 35;
     reasons.push("clipboard_write_with_overlay");
   }
