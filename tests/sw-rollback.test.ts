@@ -801,6 +801,8 @@ describe("service worker rollback gating", () => {
           .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "https://help.test/" });
         mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 9 } });
       }, false],
+      ["starts at an extension's page", (mock) =>
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5, pendingUrl: "chrome-extension://abcdefghijklmnop/page.html" }), true],
       ["the person opened as a new tab", (mock) =>
         mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5, pendingUrl: "chrome://newtab/" }), false],
     ])("after a tab opened a window that %s, a late way back is judged so", async (_name, open, undone) => {
