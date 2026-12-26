@@ -1095,15 +1095,23 @@ export function detectBrandInDomain(
  * Returns the matched brand info or null.
  */
 export function detectSubdomainStuffing(
-  fullHost: string
+  fullHost: string,
+  /** The host was spelled in other letters, which were folded to these. */
+  folded = false
 ): BrandMatch | null {
   const h = normalizeHost(fullHost);
   if (!h || isIPAddress(h)) return null;
 
   const reg = getRegistrableDomain(h);
   const labels = splitLabels(h);
-  const subCount = labels.length - splitLabels(reg).length;
   const [, hosting] = pslSuffix(labels);
+  // gitlab.company.com and github.company.com are how companies run their own server.
+  // Not github.com-login.net or github.c0m.evil.top, nor a name in look-alike letters. Nor where the
+  // rest of the address talks of signing in, or is a free host that the public list doesn't have: there
+  // the warning at the password box may be the only one, because a script can send it without a form.
+  if (!hosting && !folded && /^git(?:lab|hub)$/.test(labels[0]!) && !/^(?:c[o0](?:m|n|rn)?|i[o0]|net|org)(?:-|$)/.test(labels[1]!) &&
+    !/(?:l[o0]g|sign)-?[io]n|verify|account(?!an)|password|2fa|\b(?:auth|sso)\b|\b(?:wordpress|weebly|glitch|wixsite|webnode|jimdofree|godaddysites|infinityfreeapp|000webhostapp)\.\w+$/.test(labels.slice(1).join("."))) labels.shift();
+  const subCount = labels.length - splitLabels(reg).length;
   // Labels before subCount are subdomains; the rest are the customer's name on a hosting service.
   const names = labels
     .slice(0, hosting ? labels.length - hosting : subCount)
@@ -1190,7 +1198,7 @@ export function detectLookalike(
   const brandKeyword = reg ? detectBrandInDomain(skelReg, idnFolded) : null;
   // Both forms, so decoding can only add a stuffing hit, never hide one.
   const subStuffing =
-    detectSubdomainStuffing(rawHost) ?? (h !== rawHost ? detectSubdomainStuffing(h) : null);
+    detectSubdomainStuffing(rawHost) ?? (h !== rawHost ? detectSubdomainStuffing(h, true) : null);
 
   return {
     levenshtein: lev,
