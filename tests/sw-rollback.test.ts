@@ -754,6 +754,31 @@ describe("service worker rollback gating", () => {
       expect(visit(false)).toBe(false);
     });
 
+    it("knows the way back to a company's app after its own sign-in page", async () => {
+      const { move, click } = await boot();
+      const MAIL = "https://mail.google.com/mail/";
+      move(0, MAIL, "typed", ["from_address_bar"]);
+      click(60, MAIL);
+      expect(move(60.3, "https://accounts.google.com/signin")).toBe(false);
+      expect(move(61, LOGIN, "link", SCRIPT)).toBe(false);
+      expect(move(120, MAIL, "link", SCRIPT)).toBe(false);
+    });
+
+    it("forgets the way back once a window that the tab opened moves it", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/offer";
+      const visit = (opened: boolean) => {
+        move(0, SCAM, "typed", ["from_address_bar"]);
+        click(1, SCAM);
+        if (opened) mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
+        move(1.2, BANK);
+        if (opened) mock.dispatchRuntimeMessage({ type: "ns-dblclick-opener-nav", url: SCAM }, { tab: { id: 9 } });
+        return move(61, "https://scam.test/fake-bank", "link", SCRIPT);
+      };
+      expect(visit(true)).toBe(true);
+      expect(visit(false)).toBe(false);
+    });
+
     it("remembers the shop when Chrome has stopped the worker in between", async () => {
       const first = await boot();
       first.move(0, SHOP, "typed", ["from_address_bar"]);
