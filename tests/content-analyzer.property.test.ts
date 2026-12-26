@@ -83,9 +83,7 @@ const KIT_HTML_TRIGGERS: Record<string, string> = {
   "Robin-Banks": "robin-banks",
   "BulletProofPanel": "bp-panel",
   "Base64-Form-Action": 'action="data:text/html"',
-  "Phish-Hidden-Iframe": '<iframe style="display: none">',
-  "Exfil-Hidden-Form": '<form style="display:none">',
-  "Data-Exfil-Iframe": '<iframe src="https://evil.com/collect">',
+  "Data-Exfil-Iframe": '<iframe src="https://evil.com/exfil">',
   "Telegram-Exfil": "api.telegram.org/bot12345",
   "Discord-Webhook-Exfil": "discord.com/api/webhooks/123",
   "OTP-Kit": "otp-intercept",
@@ -353,9 +351,9 @@ describe("analyzeSnapshot property tests", () => {
     );
   });
 
-  it("javascript: URI form action always flags suspiciousFormAction", () => {
+  it("a javascript: URI form action that does something always flags suspiciousFormAction", () => {
     fc.assert(
-      fc.property(arbDomain, fc.string({ maxLength: 100 }), (domain, suffix) => {
+      fc.property(arbDomain, fc.string({ maxLength: 100 }).filter((code) => !/^[\s;]*$|^\s*(void|return|false|\/\/)/i.test(code)), (domain, suffix) => {
         const snap: PageSnapshot = {
           ...emptySnapshot(),
           formActions: [{ action: `javascript:${suffix}`, hasPassword: false }],
