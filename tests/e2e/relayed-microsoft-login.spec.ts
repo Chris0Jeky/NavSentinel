@@ -19,6 +19,7 @@ const HOSTS = [RELAY, MICROSOFT, HOMOGRAPH, GOOGLE];
 const FORM = '<!doctype html><title>Sign in to your account</title><form><input type="email" id="i0116" name="loginfmt">' +
   '<input type="password" id="i0118" name="passwd" aria-label="password"></form>';
 const GOOGLE_FORM = '<!doctype html><title>Sign in - Google Accounts</title><form><input type="password" id="pw" name="Passwd" ' +
+const OTHER_FORM = '<!doctype html><title>Sign in</title><input type="password" id="pw" name="password">';
   'jsname="YPqjbf" autocomplete="current-password" aria-label="Enter your password"></form>';
 
 function mintCertificate(dir: string): { key: Buffer; cert: Buffer } | null {
@@ -42,7 +43,7 @@ test("password focus over HTTPS: a relayed Microsoft or Google sign-in form and 
   test.skip(!tls, "openssl is needed to mint the throwaway certificate.");
   const server = https.createServer(tls!, (request, response) => {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
-    response.end(request.url === "/google" ? GOOGLE_FORM : FORM);
+    response.end(request.url === "/google" ? GOOGLE_FORM : request.url === "/other" ? OTHER_FORM : FORM);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
@@ -90,11 +91,19 @@ test("password focus over HTTPS: a relayed Microsoft or Google sign-in form and 
     await assertNoToastFor(google, 2000);
 
     const homograph = await context.newPage();
-    await homograph.goto(`https://${HOMOGRAPH}:${port}/`);
+    await homograph.goto(`https://${HOMOGRAPH}:${port}/other`);
     await waitForNavSentinelBridge(homograph);
     await homograph.bringToFront();
-    await homograph.click("#i0118");
+    await homograph.click("#pw");
     await waitForToastMatch(homograph, /address looks risky for a password \(the site name mixes alphabets/, 8000);
+
+    // With Microsoft's form on it, the form is named first: that says more.
+    const both = await context.newPage();
+    await both.goto(`https://${HOMOGRAPH}:${port}/`);
+    await waitForNavSentinelBridge(both);
+    await both.bringToFront();
+    await both.click("#i0118");
+    await waitForToastMatch(both, /Microsoft's sign-in form, but it is served by/, 8000);
   } finally {
     await context?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
