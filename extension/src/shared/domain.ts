@@ -1106,8 +1106,11 @@ export function detectSubdomainStuffing(
   const labels = splitLabels(h);
   const [, hosting] = pslSuffix(labels);
   // gitlab.company.com and github.company.com are how companies run their own server.
-  // Not github.com-login.net, nor a name in look-alike letters.
-  if (!hosting && !folded && /^git(?:lab|hub)$/.test(labels[0]!) && !/^(?:com|io)(?:-|$)/.test(labels[1]!)) labels.shift();
+  // Not github.com-login.net or github.c0m.evil.top, nor a name in look-alike letters. Nor where the
+  // domain itself talks of signing in, or is a free host that the public list doesn't have: there
+  // the warning at the password box may be the only one, because a script can send it without a form.
+  if (!hosting && !folded && /^git(?:lab|hub)$/.test(labels[0]!) && !/^(?:c[o0](?:m|n|rn)?|i[o0])(?:-|$)/.test(labels[1]!) &&
+    !/(?:log|sign)-?[io]n|verify|account(?!an)|password|^(?:wordpress|weebly|glitch|wixsite)\./.test(reg)) labels.shift();
   const subCount = labels.length - splitLabels(reg).length;
   // Labels before subCount are subdomains; the rest are the customer's name on a hosting service.
   const names = labels
