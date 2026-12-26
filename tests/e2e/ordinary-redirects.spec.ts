@@ -1,5 +1,7 @@
 import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { getServiceWorker, waitForNavSentinelBridge } from "./extension_test_utils";
 
@@ -16,34 +18,41 @@ async function withPages(run: (context: BrowserContext) => Promise<void>): Promi
   expect(fs.existsSync(extensionPath), "build required").toBe(true);
   fs.mkdirSync("test-results", { recursive: true });
   const profile = fs.mkdtempSync(path.resolve("test-results/ordinary-redirects-profile-"));
+  const pages: Record<string, string> = {
+    "http://mail.test/": `<a href="${APP}" target="_blank">Open the document</a>`,
+    [APP]: `App<script>setTimeout(() => { location.href = "${LOGIN}"; }, 800)</script>`,
+    [LOGIN]: "Sign in",
+    [SHOP]: `<a href="${BANK}">Pay</a>`,
+    // Approved on a phone: no click here before the return.
+    [BANK]: `Approve this payment on your phone<script>setTimeout(() => { location.href = "${SHOP}thanks"; }, ${LATE_MS})</script>`,
+    [`${SHOP}thanks`]: "Thank you",
+    "http://scam.test/": "You won",
+  };
+  // A real server: Playwright's request interception doesn't see where a redirect goes.
+  const server = http.createServer((request, response) => {
+    const url = `http://${request.headers.host}${request.url}`;
+    const body = pages[url];
+    if (url === "http://corp.test/") response.writeHead(302, { location: APP });
+    else response.writeHead(body === undefined ? 404 : 200, { "content-type": "text/html" });
+    response.end(body && `<!doctype html><title>Page</title><body>${body}`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   let context: BrowserContext | undefined;
   try {
     context = await chromium.launchPersistentContext(profile, {
       headless: false,
-      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      args: [
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`,
+        `--host-resolver-rules=MAP *.test 127.0.0.1:${(server.address() as AddressInfo).port}`,
+      ],
     });
     await getServiceWorker(context);
-    const pages: Record<string, string> = {
-      "http://mail.test/": `<a href="${APP}" target="_blank">Open the document</a>`,
-      [APP]: `App<script>setTimeout(() => { location.href = "${LOGIN}"; }, 800)</script>`,
-      [LOGIN]: "Sign in",
-      [SHOP]: `<a href="${BANK}">Pay</a>`,
-      // Approved on a phone: no click here before the return.
-      [BANK]: `Approve this payment on your phone<script>setTimeout(() => { location.href = "${SHOP}thanks"; }, ${LATE_MS})</script>`,
-      [`${SHOP}thanks`]: "Thank you",
-      "http://scam.test/": "You won",
-    };
-    await context.route(/\.test\//, (route) => {
-      const url = route.request().url();
-      if (url === "http://corp.test/") return route.fulfill({ status: 302, headers: { location: APP } });
-      const body = pages[url];
-      return body === undefined
-        ? route.fulfill({ status: 404, body: "" })
-        : route.fulfill({ contentType: "text/html", body: `<!doctype html><title>Page</title><body>${body}` });
-    });
     await run(context);
   } finally {
     await context?.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
