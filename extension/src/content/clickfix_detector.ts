@@ -258,7 +258,7 @@ function shadowRootOf(node: Node): ShadowRoot | null {
 }
 
 /** A text node and where its text starts in the text that was read. */
-type TextPiece = { node: Node; start: number };
+export type TextPiece = { node: Node; start: number };
 
 /**
  * Text of `root` up to `max` chars, skipping script/style/noscript/template
@@ -334,6 +334,16 @@ function isOnScreen(node: Node, from: number, to: number): boolean {
     if (position === "fixed" || position === "absolute") break; // may escape a clip further out
   }
   return true;
+}
+
+/** Whether the words at `index` of the text that was read are drawn inside the window. */
+export function isPlaceOnScreen(pieces: TextPiece[], index: number): boolean {
+  const piece = pieces.filter(({ start }) => start <= index).pop();
+  try {
+    return !!piece && isOnScreen(piece.node, index - piece.start, index - piece.start + 1);
+  } catch {
+    return false;
+  }
 }
 
 /** How far a long page is read, and how many places with lure wording are looked up. */
