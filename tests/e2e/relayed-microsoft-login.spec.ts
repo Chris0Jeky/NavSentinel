@@ -9,13 +9,18 @@ import { assertNoToastFor, waitForNavSentinelBridge, waitForToastMatch } from ".
 // #1247 end to end: Microsoft's sign-in password field (id i0118, name passwd) focused on a
 // host that is not Microsoft's raises the warning; the same form on login.microsoftonline.com
 // does not. #1199: a punycode homograph host (Cyrillic "a" in paypal) warns on its own.
+// #1248: Google's field (name Passwd, with its framework's jsname) is treated the same way.
 // Served over HTTPS (throwaway certificate per run) so no insecure-transport signal fires first.
 const RELAY = "secure-docs-share.com";
 const MICROSOFT = "login.microsoftonline.com";
 const HOMOGRAPH = "xn--pypal-4ve.com";
-const HOSTS = [RELAY, MICROSOFT, HOMOGRAPH];
+const GOOGLE = "accounts.google.com";
+const HOSTS = [RELAY, MICROSOFT, HOMOGRAPH, GOOGLE];
 const FORM = '<!doctype html><title>Sign in to your account</title><form><input type="email" id="i0116" name="loginfmt">' +
   '<input type="password" id="i0118" name="passwd" aria-label="password"></form>';
+const GOOGLE_FORM = '<!doctype html><title>Sign in - Google Accounts</title><form><input type="password" id="pw" name="Passwd" ' +
+  'jsname="YPqjbf" autocomplete="current-password" aria-label="Enter your password"></form>';
+const OTHER_FORM = '<!doctype html><title>Sign in</title><input type="password" id="pw" name="password">';
 
 function mintCertificate(dir: string): { key: Buffer; cert: Buffer } | null {
   try {
@@ -28,7 +33,7 @@ function mintCertificate(dir: string): { key: Buffer; cert: Buffer } | null {
   }
 }
 
-test("password focus over HTTPS: a relayed Microsoft sign-in form and a homograph host warn; Microsoft does not (#1247, #1199) @regression", async () => {
+test("password focus over HTTPS: a relayed Microsoft or Google sign-in form and a homograph host warn; Microsoft and Google do not (#1247, #1248, #1199) @regression", async () => {
   test.setTimeout(90_000);
   const extensionPath = path.resolve("extension/dist");
   test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
@@ -36,9 +41,9 @@ test("password focus over HTTPS: a relayed Microsoft sign-in form and a homograp
   const tls = mintCertificate(tmp);
   if (!tls) fs.rmSync(tmp, { recursive: true, force: true });
   test.skip(!tls, "openssl is needed to mint the throwaway certificate.");
-  const server = https.createServer(tls!, (_request, response) => {
+  const server = https.createServer(tls!, (request, response) => {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
-    response.end(FORM);
+    response.end(request.url === "/google" ? GOOGLE_FORM : request.url === "/other" ? OTHER_FORM : FORM);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
@@ -71,12 +76,34 @@ test("password focus over HTTPS: a relayed Microsoft sign-in form and a homograp
     await microsoft.click("#i0118");
     await assertNoToastFor(microsoft, 2000);
 
+    const relayedGoogle = await context.newPage();
+    await relayedGoogle.goto(`https://${RELAY}:${port}/google`);
+    await waitForNavSentinelBridge(relayedGoogle);
+    await relayedGoogle.bringToFront();
+    await relayedGoogle.click("#pw");
+    await waitForToastMatch(relayedGoogle, /Google's sign-in form, but it is served by secure-docs-share\.com/, 8000);
+
+    const google = await context.newPage();
+    await google.goto(`https://${GOOGLE}:${port}/google`);
+    await waitForNavSentinelBridge(google);
+    await google.bringToFront();
+    await google.click("#pw");
+    await assertNoToastFor(google, 2000);
+
     const homograph = await context.newPage();
-    await homograph.goto(`https://${HOMOGRAPH}:${port}/`);
+    await homograph.goto(`https://${HOMOGRAPH}:${port}/other`);
     await waitForNavSentinelBridge(homograph);
     await homograph.bringToFront();
-    await homograph.click("#i0118");
+    await homograph.click("#pw");
     await waitForToastMatch(homograph, /address looks risky for a password \(the site name mixes alphabets/, 8000);
+
+    // With Microsoft's form on it, the form is named first: that says more.
+    const both = await context.newPage();
+    await both.goto(`https://${HOMOGRAPH}:${port}/`);
+    await waitForNavSentinelBridge(both);
+    await both.bringToFront();
+    await both.click("#i0118");
+    await waitForToastMatch(both, /Microsoft's sign-in form, but it is served by/, 8000);
   } finally {
     await context?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
