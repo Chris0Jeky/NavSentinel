@@ -63,8 +63,8 @@ export interface NeutralizeInput {
 
 /**
  * Neutralize only when THIS receipt is command-like and the scan found a
- * command write together with lure text (fake verification, Run-dialog or
- * paste instructions). No stickiness: each write is judged on its own scan, so
+ * command write together with lure text (fake verification or Run-dialog
+ * instructions; generic paste or terminal wording only warns). No stickiness: each write is judged on its own scan, so
  * one false positive never turns into overwriting every later copy.
  * Never on a benign write, an overlay alone, captcha text alone, or in Off mode.
  */

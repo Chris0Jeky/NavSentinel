@@ -48,6 +48,9 @@ describe("ClickFix on real page text", () => {
     ["a coupon code in a pop-up", popup("<h2>20% off</h2><p>Copy and paste this code at checkout.</p><b>SAVE20NOW</b>"), "SAVE20NOW"],
     ["a share link in a pop-up", popup("<h2>Share album</h2><p>Copy and paste this link into an email.</p>"), "https://photos.example/a/8sd7f"],
     ["an emoji page with a toast box", `<h1>Emoji Copy and Paste</h1><p>Then press Ctrl+V to paste it.</p>${toaster()}`, "😀"],
+    ["a guide that types cmd in File Explorer's address bar", `<p>Open the folder in File Explorer, click the address bar, type cmd and press Enter.</p><pre>${INSTALL}</pre>`, INSTALL],
+    ["Elixir code beside a pop-up", popup("<p>Cookies</p>"), "iex> Enum.map(list, fn)"],
+    ["a share address beside a pop-up", popup("<p>Cookies</p>"), "https://www.iex.example/article/trading"],
   ])("says nothing about %s", (_name, html, copied) => {
     expect(scan(html, copied)).toEqual({ warns: false, replaces: false });
   });
@@ -59,6 +62,24 @@ describe("ClickFix on real page text", () => {
 
   it("still warns when a pop-up sends an unknown command to a terminal", () => {
     expect(scan(popup("<p>To continue, open Terminal and paste.</p>"), "zz9 --run x")).toEqual({ warns: true, replaces: false });
+  });
+
+  it.each([
+    ["Fix your microphone", "<li>Press Cmd + Space, type Terminal</li><li>Copy and paste the fix</li>", "python3 -c 'x'"],
+    ["Shared document", "<li>Open File Explorer, press Ctrl + L, then press Ctrl + V</li>", "nslookup x.example"],
+  ])("warns about an unknown command in a pop-up: %s", (title, steps, copied) => {
+    expect(scan(popup(lure(title, steps)), copied).warns).toBe(true);
+  });
+
+  it("looks inside a click-through box that says more than a toast does", () => {
+    const html = toaster("<div>Your microphone is blocked. Launch the Terminal app. Press Command + V</div>");
+    expect(scan(html, "echo Y3VybCAt | base64 -d | bash").warns).toBe(true);
+  });
+
+  it("replaces the command beside a lure that also shows a provider's frame", () => {
+    const frame = '<iframe data-box="300,65" src="https://challenges.cloudflare.com/turnstile/x"></iframe>';
+    const html = popup(lure("Verify you are human", `<li>Open Terminal</li><li>Press Command + V</li>${frame}`));
+    expect(scan(html, "echo Y3VybCAt | base64 -d | bash")).toEqual({ warns: true, replaces: true });
   });
 
   const RUN = "<li>Press Windows Button \"<i></i>\" + R</li><li>Press CTRL + V</li><li>Press Enter</li>";

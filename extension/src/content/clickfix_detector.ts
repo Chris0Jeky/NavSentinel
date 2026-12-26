@@ -100,7 +100,9 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
-  /file\s+explorer\b[^.]{0,30}\baddress\s+bar/i,
+  // The looser wording needs its paste step: guides say "click the address bar, type cmd".
+  /file\s+explorer(?:['’]s)?\s+address\s+bar/i,
+  /file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/i,
 ];
 
 /** Wording that sends the person to a shell. Developer docs use it too, beside a real command. */
@@ -110,6 +112,7 @@ const TERMINAL_PATTERNS: RegExp[] = [
   /windows\s+terminal/i,
   /paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?(?:run|terminal|command|address|search)/i,
   /\bwin\s+r\b/i,
+  /(?:cmd|command)\s*\+\s*space/i,
 ];
 
 /** The rest is ordinary beside a coupon code or a share link, so alone it says little. */
@@ -117,7 +120,6 @@ const INSTRUCTION_PATTERNS: RegExp[] = [
   ...TERMINAL_PATTERNS,
   /press\s+ctrl\s*\+\s*v/i,
   /ctrl\s*\+\s*l\b/i,
-  /cmd\s*\+\s*space/i,
   /copy\s+and\s+paste/i,
   /press\s+enter\s+to\s+(?:verify|confirm|continue)/i,
   /click\s+(?:the\s+)?(?:verify|checkbox|button)(?:\s+\w+)*\s+(?:then|and)\s+(?:press|paste|open)/i,
@@ -455,8 +457,8 @@ export function findClickFixOverlay(
     if (coverage < minCoverage) continue;
     // Toast libraries keep a click-through box over the whole window, empty or saying "Copied!".
     if (!accept && cs.pointerEvents === "none") {
-      const text = scannableText(el, 2000);
-      if (!matchesCaptchaPattern(text) && !matchesInstructionPattern(text)) continue;
+      const text = scannableText(el, 2000).trim();
+      if (text.length <= 40 && !matchesCaptchaPattern(text) && !matchesInstructionPattern(text)) continue;
     }
 
     if (!accept || accept(el)) return el;
@@ -545,8 +547,8 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // Captcha-text is the only ClickFix signal a legitimate CAPTCHA legitimately
   // trips, so it is the one (and only) signal suppressed when a real provider
   // CAPTCHA is present (#206 R2).
-  const hasCaptchaText =
-    !legitCaptcha && (captchaOnScreen || matchesCaptchaPattern(overlayText) || matchesCaptchaPattern(bodyText));
+  const captchaText = captchaOnScreen || matchesCaptchaPattern(overlayText) || matchesCaptchaPattern(bodyText);
+  const hasCaptchaText = !legitCaptcha && captchaText;
   const hasInstructionText = runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
 
   // Build score from combination of signals.
@@ -578,7 +580,8 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
     reasons.push("clickfix_instruction_pattern");
   } else if (hasInstructionText && overlay) {
     score += 15;
-    reasons.push("clickfix_paste_instruction");
+    // A lure can show a real provider's frame too: the wording still counts as one.
+    reasons.push(captchaText ? "clickfix_instruction_pattern" : "clickfix_paste_instruction");
   } else if (hasCaptchaText && overlay) {
     score += 10;
     reasons.push("clickfix_captcha_text_with_overlay");
