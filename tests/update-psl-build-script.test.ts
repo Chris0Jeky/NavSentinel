@@ -206,7 +206,13 @@ describe("update-psl build script: compact text trie round-trips", () => {
     const rules = ["com", "net", "org"].flatMap((top, t) => labels.map((_, n) => `${labels[(n * [1, 7, 23][t]!) % 60]}.${top}`));
     const trie = dropDefaultSuffixes(buildTrie(parsePSL(rules.join("\n"))));
     const packed = packTrie(trie);
-    expect(packed.words.split(" ").filter((word) => word[0] === "'").length).toBeGreaterThan(5);
+    const size = (word: string) => (/^['~]/.test(word) ? 2 : 1);
+    const words = packed.words.split(" ");
+    expect(words.filter((word) => size(word) === 2).length).toBeGreaterThan(5);
+    // The most used runs have the one-character symbols.
+    const uses = (symbol: string) => `${packed.words}\n${packed.lines}`.match(/['~]?[^]/g)!.filter((token) => token === symbol).length;
+    const counts = [1, 2].map((n) => words.filter((word) => size(word) === n).map((word) => uses(word.slice(0, n))));
+    expect(Math.min(...counts[0]!)).toBeGreaterThanOrEqual(Math.max(...counts[1]!));
     expect(unpackAll(packed)).toEqual(trie);
   });
 

@@ -41,12 +41,14 @@ export function decodePslTrie(text: string): TrieNode {
 
 /** Expand one line written by packTrie (scripts/update-psl.mjs) to text decodePslTrie reads. */
 export function unpackPslLine(line: string, words: string): string {
-  // A word may use the symbols of earlier words, so the last one is expanded first.
-  for (const word of words.split(" ").reverse()) {
-    const size = word[0] === "'" ? 2 : 1; // the symbol: one character, or "'" and one character
-    line = line.replaceAll(word.slice(0, size), word.slice(size));
+  // A symbol is one character, or "'" or "~" and one character. A word may use earlier words.
+  const runs = new Map<string, string>();
+  const unpack = (text: string) => text.replace(/['~]?[^]/g, (symbol) => runs.get(symbol) ?? symbol);
+  for (const word of words.split(" ")) {
+    const size = /^['~]/.test(word) ? 2 : 1;
+    runs.set(word.slice(0, size), unpack(word.slice(size)));
   }
-  return `${line}}`;
+  return `${unpack(line)}}`;
 }
 
 const NO_RULES: TrieNode = Object.create(null);
