@@ -399,6 +399,10 @@ function resumeSubmit(
     allowNextSubmit.delete(form);
     resumeBinding = null;
     settleResumeBinding(binding);
+    // A page that cancels the button's submit counts on its script's own, which was stopped.
+    if (scriptStopped.delete(form) && !binding.moved && binding.event?.defaultPrevented) {
+      HTMLFormElement.prototype.submit.call(form);
+    }
   }
 }
 
@@ -449,6 +453,8 @@ const inCheck = new WeakMap<HTMLFormElement, { by: HTMLElement | null; at: numbe
 /** When the submit of a form's button was held. The form is not sent yet. */
 const buttonHeldAt = new WeakMap<HTMLFormElement, number>();
 const SAME_CLICK_MS = 1000;
+/** Forms whose own script's submit was stopped meanwhile. */
+const scriptStopped = new WeakSet<HTMLFormElement>();
 /** A check that hangs must not lock the form. */
 const CHECK_HOLDS_MS = 5000;
 
@@ -483,6 +489,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
   const held = { by: submitter, at };
   inCheck.set(form, held);
   if (submitter) buttonHeldAt.set(form, at);
+  scriptStopped.delete(form);
 
   // #227.4: once the native submit is cancelled, an unexpected error before a
   // decision must fail OPEN (resume) rather than silently brick a legitimate
@@ -964,7 +971,10 @@ type FormNavigateEvent = Event & { sourceElement?: Element | null; userInitiated
   // `onclick="form.submit()"` on a button sends the form before the button does, and the button's
   // own submit would replace it. That one is held now, so this one must not go out in its place,
   // without the button's value.
-  if (form && s === form && Date.now() - (buttonHeldAt.get(form) ?? 0) < SAME_CLICK_MS) return void n.preventDefault();
+  if (form && s === form && Date.now() - (buttonHeldAt.get(form) ?? 0) < SAME_CLICK_MS) {
+    scriptStopped.add(form);
+    return void n.preventDefault();
+  }
   const approved = form ? resumedTo.get(form) : undefined;
   const seen = (!!form && submitSeen.has(form)) || (!!s && submitSeen.has(s));
   if (form) {

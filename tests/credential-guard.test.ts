@@ -2511,6 +2511,25 @@ describe("credential_guard", () => {
         later.mockRestore();
       });
 
+      it("sends the script's own form after all when the page cancels the button's submit", async () => {
+        mockShouldPrompt.mockReturnValue(false);
+        const { form, btn } = formWithButton();
+        form.addEventListener("submit", (e) => e.preventDefault()); // onsubmit="return false"
+        const settings = await mockGetSettings();
+        const sent = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
+        for (const script of [true, false]) {
+          sent.mockClear();
+          let answer!: () => void;
+          mockGetSettings.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve(settings); }));
+          await dispatchSubmit(form, btn);
+          if (script) navigate(form, "https://example.com/session", false);
+          answer();
+          await flushMicrotasks();
+          await flushMicrotasks();
+          expect(sent, script ? "its script sent it" : "nothing else sent it").toHaveBeenCalledTimes(script ? 1 : 0);
+        }
+      });
+
       it("assesses a user submit that a page capture listener stopped ahead of the guard", async () => {
         const { form, btn } = formWithButton();
         btn.setAttribute("formaction", "https://evil.com/collect");

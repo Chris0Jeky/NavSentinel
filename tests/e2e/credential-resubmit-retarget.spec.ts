@@ -412,6 +412,20 @@ for (const empty of [true, false]) {
   });
 }
 
+test("a script's own submit still goes out when the page cancels the button's @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await withVictimPage(false, async (page, sinks) => {
+    await page.evaluate(() => {
+      document.getElementById("login")!.setAttribute("onsubmit", "return false");
+      document.getElementById("go")!.setAttribute("onclick", "this.form.submit()");
+    });
+    await page.click("#go", { noWaitAfter: true });
+    await expect.poll(() => sinks.approved.length, { timeout: 10_000 }).toBe(1);
+    await page.waitForTimeout(1_000);
+    expect(sinks.approved).toHaveLength(1);
+  });
+});
+
 test("Proceed once: a formaction retarget in the resumed submit sends nothing to the attacker (#1084) @regression", async () => {
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
   await withVictimPage(true, async (page, sinks) => {
