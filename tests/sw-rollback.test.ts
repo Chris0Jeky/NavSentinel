@@ -414,7 +414,7 @@ describe("service worker rollback gating", () => {
         if (at > beginAt) begin();
         vi.setSystemTime(start + at);
         mock.dispatchRuntimeMessage(
-          held ? { type: "ns-nav-allow", ttlMs: 0 } : { type: "ns-submit", own, left }, { tab, frameId });
+          held ? { type: "ns-allow-nav", ttlMs: 0 } : { type: "ns-submit", own, left }, { tab, frameId });
       }
       if (options.allow) mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url }, { tab, frameId: 3 });
       begin();
