@@ -81,6 +81,7 @@ describe("isScarewareFullscreen", () => {
     "Access to this PC has been blocked. Do not turn off the computer. Help desk: 1300 555 014",
     "Access to this computer was blocked by the firewall. Error code 5. Help desk: 1-800-555-0142",
     "Windows was blocked from starting. Error code 0xc000000f. Do not turn off your PC. Help desk: 1-800-555-0142",
+    "Threats detected: 3. Virus detected: 0. Endpoint dashboard. Support 1-800-555-0142",
     "Virus detected and removed. Firewall event 1800123456.",
     "Malware detected at 1800123456. Error code 7. Firewall on.",
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
