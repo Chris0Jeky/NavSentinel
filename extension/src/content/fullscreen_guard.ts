@@ -39,48 +39,24 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\b(?:trojan|spyware|pornographic)/i, 1],
 ];
 
-// The phrases above are what kits said word for word, and they change. What stays is the story: your
-// computer is locked or infected, and either "Microsoft" wants to be called, or your passwords are
-// being stolen, or closing the page makes it worse. A company's own lock screen, an antivirus result
-// and an exam tell only the first half. Kits follow the browser's language, so the same parts are
-// known in German, French, Spanish, Portuguese, Italian, Dutch and Japanese.
-// Word stems, not whole phrases: "infect" is infecté, infectado and infected.
-const COMPUTER = "(?<![a-z])(?:computer|pc|mac|laptop|device|rechner|gerät|ordinateur|appareil|ordenador|equipo|computadora?|dispositivo|aparelho|apparaat|syst[eè]me?|sistema|windows)(?![a-z])";
-const LOCKED = "locked|blocked|compromised|disabled|hacked|at risk|infec|infi[zc]|infett|gesperrt|blockiert|bloqu|bloccat|verrouill|geblokk|vergrendel|besmet|geïnfect";
-const MALWARE = "vir(?:us|en)|vírus|malware|(?:spy|risk|schad)(?:ware|soft)|troj|troya|cavalo de|cheva\\S+ de|espion|esp[ií]a|espião|threat|bedroh|menace|amena|ameaç|minacc|bedreig";
-const FOUND = "detect|détect|detet|found|active|gefunden|erkannt|rilevat|trovat|gevonden|aangetroffen";
-const STOLEN = "stolen|gestohlen|volées?|roba(?:ndo|d[oa]s)|roubados|rubat[ei]|gestolen";
-const RISK = `${STOLEN}|\\brisk|\\bsteal|exposed|danger|\\bloss\\b|hacke[rd]|be (?:deleted|lost)|gefahr|pirat|peligro|roba|risc[oh]|rischi|perigo|pericol|gevaar`;
-const VALUABLES = "passw|credit ?card|\\bbank|bancar|bancár|photos|fotos?\\b|webcam|identity|your (?:files|data)|personal (?:data|files|info|details)|contraseñ|senhas?\\b|mots? de passe|wachtwoord|kreditkart|carte bancaire|cart\\S+ de crédito|carta di credito|cámara|câmara";
-const BRAND = "(?:microsoft|windows|apple|google|norton|mcafee)";
-const any = (...sources: string[]): RegExp => new RegExp(sources.join("|"), "i");
-const TROUBLE: readonly RegExp[] = [
-  any(`${COMPUTER}[^.!?]{0,60}(?:${LOCKED})`, `(?:${LOCKED})[^.!?]{0,40}${COMPUTER}`),
-  any(`(?:${MALWARE})[^.!?]{0,40}(?:${FOUND})`, `(?:${FOUND})[^.!?]{0,30}(?:${MALWARE})`, "firewall breach", "\\bvirus(?:es)? on (?:this|your)\\b", "\\bsuspicious (?:network )?(?:activity|connection)"),
-  /(?:PC|パソコン|コンピュータ|端末)[^。]{0,40}(?:ロック|ブロック|感染|停止)(?!した場合)|(?:ウ[イィ]ルス|スパイウェア|トロイ|脅威)[^。]{0,20}(?:検出|感染|見つか)(?!した場合)/i,
-  // "The following is being stolen from this device": a bank's "card stolen?" names no device.
-  any(`(?:${STOLEN})\\b[^]{0,200}${COMPUTER}`, `${COMPUTER}[^.!?]{0,60}(?:${STOLEN})\\b`, "盗まれ[^]{0,150}コンピュータ"),
-];
-const PRESSURE: readonly RegExp[] = [
-  any(
-    `\\b${BRAND}[\\s-](?:\\S{4,9} ){0,2}(?:support|assist|ondersteun|warn|alert|waarsch|sicherheitscenter|help ?line|hotline|depart|techni|engineer)`,
-    "\\bwindows (?:defender )?security cent",
-    `(?:support|soporte|suporte|supporto|assist[ae]n\\S*|asistencia|assistência|abteilung|afdeling|technique|t[ée]c?ni\\S*|centr[oea]l? \\S+ \\S+|advertencia|alert[ae]?|aviso|avviso|warnung|waarschuwing|hotline|a[yj]uda) (?:\\S{1,4} )?${BRAND}\\b`,
-    `\\b(?:rufen sie|kontaktieren sie|appelez|contacte[zr]?|llame a|ligue para|chiam[ai]|contatt[ai]|(?<!un )bel) (?!nie|nicht|pas|jamais|nunca|mai)(?:(?!(?:si|se|als|falls|wenn|quando|cuando|quand) )\\S{1,10} ){0,3}${BRAND}\\b`,
-  ),
-  any(`(?:${RISK})[^.!?]{0,110}(?:${VALUABLES})`, `(?:${VALUABLES})[^.!?]{0,90}(?:${RISK})`),
-  /\bignore th(?:is|ese)\b|\b(?:if you|closing|attempts? to) (?:close )?th(?:is|e) (?:page|window|message|alert)|\bip address\b[^.!?]{0,40}\bwithout your|ignorieren sie|ignorez|\bn[oã]o? ignore\b|non ignorare|\bnegeer|(?:wenn sie|si vous|si|se|als u) (?:diese seite schlie|fermez cette|cierra esta|fechar est[ae]|chiudi questa|deze pagina sluit)/i,
-  /(?:windows|microsoft|マイクロソフト)[^。]{0,12}(?:サポート|テクニカル|警告|セキュリティセンター)|(?:盗|危険|ハッカー)[^。]{0,60}(?:パスワード|カード|銀行|写真|カメラ)|(?:パスワード|カード|銀行|写真|カメラ)[^。]{0,60}(?:盗|危険|ハッカー)|無視しない|(?:ページ|画面)を閉じると/i,
-];
-/** A training slide quotes the scam, or names it. */
-const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness)|betr[uü]g|gefälscht|schulung|arnaque|escroqu|\bformation\b|estafa|engaño|burla\b|golpe|truffa|formazione|oplicht|\bneppe?\b|詐欺|偽|研修/i;
+/**
+ * The rules above are what kits said word for word. This one is what they come down to: a computer
+ * that is locked, a virus, and an order to call Microsoft. A company's own lock screen, an exam, an
+ * antivirus result and a repair shop each lack at least one of the three.
+ * Kits follow the browser's language, so it is known in seven more.
+ */
+const COMPUTER = "(?<![a-z])(?:computer|pc|mac|laptop|device|rechner|gerät|ordinateur|appareil|ordenador|equipo|computadora?|dispositivo|apparaat|syst[eè]me?|sistema|windows)(?![a-z])";
+const LOCK = "locked|blocked|compromised|disabled|hacked|infec|infi[zc]|infett|gesperrt|blockiert|bloqu|bloccat|verrouill|geblokk|vergrendel|besmet|geïnfect";
+const LOCKED = new RegExp(`${COMPUTER}[^.!?]{0,60}(?:${LOCK})|(?:${LOCK})[^.!?]{0,40}${COMPUTER}|(?:PC|パソコン|コンピュータ)[^。]{0,40}(?:ロック|ブロック|感染)(?!した場合)`, "i");
+const MALWARE = /\bvir(?:us|en)|vírus|malware|(?:spy|schad)(?:ware|soft)|troj|troya|cavalo de|cheval de|espion|esp[ií]a|threat|bedroh|menace|amena[zç]|ameaça|minacc|bedreig|ウ[イィ]ルス|スパイウェア|トロイ/i;
+const CALL_BRAND = /(?<!\bnot |\bnever |n['’]t )\b(?:call|contact|phone|ring|dial) (?!our )(?:\S{1,12} ){0,2}(?:microsoft|windows|apple)\b|(?<!n['’])\b(?:rufen sie|kontaktieren sie|wenden sie sich an|appelez|contacte[zr]?|joignez|llame|póngase en contacto|ligue (?:agora |já )?para|entre em contato|chiam[ai]|contatt[ai]|(?<!un )bel|neem contact op) (?!nie|nicht|unser|notre|nuestr|noss|nostr|onze|pas|jamais|nunca|mai)(?:(?!(?:si|se|als|falls|wenn|quando|cuando|quand) )\S{1,12} ){0,5}(?:microsoft|windows|apple)\b|abteilung von microsoft anrufen|(?:マイクロソフト|microsoft|windows)[^。]{0,14}(?:サポート|センター|部門)[^。]{0,3}[にへ]?お?(?:電話|連絡)/i;
+/** A warning about the scam quotes it, or names it. */
+const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness|police|victims?|politie|polizei|gendarmerie|polic[ií]a|pol[ií]zia)|betr[uü]g|gefälscht|falsche|schulung|arnaque|escroqu|\bformation\b|estafa|engaño|burla\b|golpe|truffa|formazione|oplicht|fraude\b|\bneppe?\b|詐欺|偽|研修|警察/i;
 const QUOTED = /[“„«「"][^”»」"]{15,600}[”“»」"]/g;
 
 function tellsTheStory(text: string): boolean {
   const own = text.replace(QUOTED, " ");
-  if (EXPLAINS.test(own)) return false;
-  const pressure = PRESSURE.filter((re) => re.test(own)).length;
-  return pressure > 1 || (pressure > 0 && TROUBLE.some((re) => re.test(own)));
+  return LOCKED.test(own) && MALWARE.test(own) && CALL_BRAND.test(own) && !EXPLAINS.test(own);
 }
 
 // US/CA toll-free, UK freephone, and generic +country-code numbers. A bare 1800123456 is an event
@@ -165,7 +141,7 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
   }
   const story = tellsTheStory(text);
   if (strong >= 2 || total >= 3 || story) reasons.push("fullscreen_scare_text");
-  const digits = text.replace(/[‐-―−]/g, "-");
+  const digits = text.replace(/[‐-―−]/g, "-").replace(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\d)/g, " "); // no network address
   if ((story ? [...PHONE, LOCAL_PHONE] : PHONE).some((re) => re.test(digits))) reasons.push("fullscreen_phone_number");
   return { scare: reasons.length === 2, reasons };
 }
