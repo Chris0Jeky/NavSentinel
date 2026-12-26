@@ -86,12 +86,21 @@ const CAPTCHA_PATTERNS: RegExp[] = [
   /verify\s+(?:that\s+)?you\s+are\s+(?:not\s+)?(?:a\s+)?(?:bot|robot)/i,
   /anti[\s-]?bot\s+verification/i,
   /confirm\s+you\s+are\s+(?:a\s+)?human/i,
+];
+
+/** Comment boxes make these claims too, on pages that never send anyone to a shell. */
+const LOCAL_CLAIM_PATTERNS: RegExp[] = [
   // The same claims in the languages the lures come in: de, nl, fr, es, pt, it, pl, ru, uk, zh,
   // ja, ko. They speak of the reader or the speaker: "errar es humano" is no check.
   /(?:\b(?:bin|bist|sie)\s+kein|\bben\s+geen|\b(?:suis|es)\s+pas\s+un|[êe]tes\s+pas\s+un|\bno\s+(?:soy|eres)\s+un|\bn[ãa]o\s+(?:sou|é)\s+um|\bnon\s+(?:sono|sei|essere)\s+un|nie\s+jeste[mśs])\s+(?:rob[oô](?:t(?:er|em)?)?|bot)(?![\w-])|geen\s+robot\s+bent/i,
-  /ein\s+mensch\s+(?:sind|bist)|een\s+mens\s+bent|[êe]tes\s+(?:bien\s+)?(?:un\s+)?(?:[êe]tre\s+)?humain|(?:\b(?:soy|sou|sono)|\bque\s+(?:usted\s+|voc[êe]\s+)?(?:eres|es|é)|\bche\s+sei)\s+(?:u[nm]o?\s+)?(?:ser\s+|essere\s+)?h?umano\b|\bjeste[mśs]\s+cz[łl]owiekiem|v[ée]rification\s+humaine|verifica(?:ci[óo]n|[çc][ãa]o)\s+humana/i,
-  /(?<![а-яёіїєґ])(?:я|вы|ви)\s+(?:не\s+)?(?:робот|человек|людина)(?![а-яёіїєґ-])|[您你我](?:不是[机機]器人|是(?:真人|人[类類]))|人[机機][验驗][证證]|私はロボットでは|ロボットではないこと|人間であること|(?:사람|인간)(?:인지|임을)\s*확인|로봇이\s*아[닙님닌]/i,
+  /ein\s+mensch\s+(?:sind|bist)|een\s+mens\s+bent|[êe]tes\s+(?:bien\s+)?(?:un\s+)?(?:[êe]tre\s+)?humain|(?:\b(?:soy|sou|sono)|\bque\s+(?:usted\s+|voc[êe]\s+)?(?:eres|es|é)|\bche\s+sei)\s+(?:u[nm]o?\s+)?(?:ser\s+|essere\s+)?h?umano\b|\bjeste[mśs]\s+cz[łl]owiekiem/i,
+  /(?<![а-яёіїєґ])(?:(?:я|вы|ви)\s+не\s+робот|(?:що|что)\s+(?:я|вы|ви)\s+(?:человек|людина))(?![а-яёіїєґ-])|[您你我](?:不是[机機]器人|是(?:真人|人[类類]))|人[机機][验驗][证證]|私はロボットでは|ロボットではないこと|人間であること|(?:사람|인간)(?:인지|임을)\s*확인|로봇이\s*아[닙님닌]/i,
 ];
+
+const SHELL_WORD = /terminal|powershell|терм[иі]нал|终端|終端|ターミナル|터미널/i;
+/** The claims that count on a page with this text. */
+const claimsFor = (text: string): RegExp[] =>
+  SHELL_WORD.test(text) ? [...CAPTCHA_PATTERNS, ...LOCAL_CLAIM_PATTERNS] : CAPTCHA_PATTERNS;
 
 /**
  * Run-dialog / FileFix instructions. Unlike generic "open a terminal" wording
@@ -104,7 +113,11 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
   // ordinary shortcut: only words for the key stand in between. Win+X is the admin-shell variant.
   /\bwin(?:dows)?(?:[\s-]*(?:logo|徽[标標]|key|button|taste|toets|キー|[键鍵키])){0,3}[\s"“”⊞]*[+＋]\s*[rx]\b/i,
   // With a word for the plus: "Windows key and R", "touche Windows et R", "Windowsキーを押しながらR".
-  /(?:\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets|キー|[键鍵키])|\b(?:touches?|teclas?|tast[oi]|klawisze?)\s+(?:de\s+)?windows|клавиш\S*\s+windows)\s*(?:and|und|et|en|i|[yeи]|[と和와]|を押しながら)\s*(?:(?:press|the|die|la|a|il|de|taste)\s+){0,2}[rx](?![a-z])/i,
+  /(?:\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets|キー|[键鍵키])|\b(?:touches?|teclas?|tast[oi]|klawisze?)\s+(?:de\s+)?windows|клав[иі]ш\S{0,6}\s+windows)\s*(?:and|und|et|en|i|та|[yeиі]|[と和와]|を押しながら)\s*(?:(?:press|the|die|la|a|il|de|taste)\s+){0,2}[rx](?![a-z])/i,
+  // Two steps: "Hold the Windows key and press R", "Halten Sie die Windows-Taste gedrückt und
+  // drücken Sie R", "按住 Windows 键并按 R".
+  /(?:windows[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets)|(?:touche|tecla|tasto|klawisz|клав[иі]ш\S{0,3})\s+(?:de\s+|do\s+)?windows)[^.]{0,30}(?:press|hit|dr[üu]ck|appuy|puls|presion|pression|prem[ia]|druk|naci[śs]n|нажм|нат[иі]сн)\S{0,6}\s+(?:\S{1,6}\s+){0,2}["“]?[rx](?![\p{L}\p{N}])/iu,
+  /按住\s*win(?:dows)?\s*(?:徽[标標]\s*)?[键鍵][^。]{0,8}按[^。]{0,3}\s*[rx]\b|\bwin(?:dows)?\s*키를[^.]{0,15}\s[rx]\b/i,
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
@@ -230,10 +243,7 @@ export function hasLegitCaptcha(root: Document | Element = document): boolean {
  * Returns true if the text matches common fake CAPTCHA wording.
  */
 export function matchesCaptchaPattern(text: string): boolean {
-  for (const pattern of CAPTCHA_PATTERNS) {
-    if (pattern.test(text)) return true;
-  }
-  return false;
+  return claimsFor(text).some((pattern) => pattern.test(text));
 }
 
 /**
@@ -548,7 +558,7 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
       const pieces: TextPiece[] = [];
       const text = scannableText(body, MAX_LURE_TEXT, pieces);
       runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS);
-      captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS);
+      captchaOnScreen = isLureOnScreen(text, pieces, claimsFor(text));
     } catch {
       // The signals read above still count.
     }

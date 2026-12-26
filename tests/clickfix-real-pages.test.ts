@@ -137,12 +137,56 @@ describe("ClickFix on real page text", () => {
     ["确认您是真人", "<li>打开终端</li>", MAC],
     ["请完成人机验证", "<li>打开终端</li>", MAC],
     ["사람인지 확인하십시오", "<li>터미널 열기</li>", MAC],
-    ["Vérification humaine", "<li>Ouvrez le Terminal</li>", MAC],
-    ["Verificación humana", "<li>Abra Terminal</li>", MAC],
+    ["Підтвердьте, що ви людина", "<li>Відкрийте Термінал</li>", MAC],
+    ["Я не робот", "<li>Відкрийте Термінал</li>", MAC],
+    ["Підтвердьте, що ви не робот", "<li>Відкрийте Термінал</li>", MAC],
+    ["Перевірка", "<li>Натисніть клавіші Windows та R</li>", POWERSHELL],
+    ["Перевірка", "<li>Натисніть клавішу Windows + R</li>", POWERSHELL],
     ["Soy humano", "<li>Abra Terminal</li>", MAC],
   ])("warns and replaces the command beside a lure in another language: %s (%#)", (title, steps, copied) => {
     expect(scan(`<main><h2>${title}</h2><ol>${steps}</ol></main>`, copied)).toEqual({ warns: true, replaces: true });
   });
+
+  // The usual wording: hold one key, then press the other.
+  it.each([
+    "Hold the Windows key and press R.",
+    "Press and hold the Windows logo key, then press the R key.",
+    "Halten Sie die Windows-Taste gedrückt und drücken Sie R.",
+    "Halte die Windows-Taste gedrückt und drücke die Taste R.",
+    "Maintenez la touche Windows enfoncée et appuyez sur R.",
+    "Mantenga presionada la tecla Windows y presione R.",
+    "Mantén pulsada la tecla de Windows y pulsa la tecla R.",
+    "Mantenha pressionada a tecla Windows e pressione R.",
+    "Tieni premuto il tasto Windows e premi R.",
+    "Houd de Windows-toets ingedrukt en druk op R.",
+    "Przytrzymaj klawisz Windows i naciśnij R.",
+    "Удерживая клавишу Windows, нажмите R.",
+    "Утримуйте клавішу Windows і натисніть R.",
+    "按住 Windows 键并按 R。",
+    "Windows 키를 누른 상태에서 R 키를 누르세요.",
+  ])("warns about steps that hold one key and press another: %s", (step) => {
+    expect(scan(`<main><ol><li>${step}</li></ol></main>`, POWERSHELL)).toEqual({ warns: true, replaces: true });
+  });
+
+  it.each([
+    ["a comment box", "<label><input type=checkbox> Ich bin kein Roboter</label><button>Kommentieren</button>"],
+    ["a comment box", "<label><input type=checkbox> Je ne suis pas un robot</label><button>Envoyer</button>"],
+    ["a sentence about people", "Une vérification humaine reste nécessaire. Ouvrez le terminal."],
+    ["a sentence about people", "Se requiere verificación humana. Abra el terminal."],
+    ["a sentence about people", "Если вы человек занятой, откройте терминал и вставьте команду."],
+    ["what a key does", "Die Windows-Taste öffnet das Startmenü. Drücken Sie Strg + C zum Beenden."],
+    ["another key after it", "Drücken Sie die Windows-Taste und drücken Sie Return."],
+    ["another key after it", "Press the Windows key and press Right to snap the window."],
+  ])("leaves an install command alone beside %s: %s", (_name, text) => {
+    expect(scan(`<main><pre>${INSTALL}</pre><p>${text}</p></main>`, INSTALL)).toEqual({ warns: false, replaces: false });
+  });
+
+  it.each(["клавиш", "Windows key press ", "Windows-Taste drücken ", "按住Windows键按", "windows키를 ", "вы не "])(
+    "reads a page that repeats %j without end quickly", (word) => {
+      const start = performance.now();
+      expect(scan(`<p>${word.repeat(400_000 / word.length)}</p>`, INSTALL).warns).toBe(false);
+      expect(performance.now() - start).toBeLessThan(1_500);
+    });
 
   it.each([
     "Installation unter Windows und Linux: Terminal öffnen und den Befehl einfügen.",
