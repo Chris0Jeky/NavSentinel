@@ -749,6 +749,20 @@ describe("service worker rollback gating", () => {
         expect(await warnings()).toEqual([WARNING]);
       });
 
+      it("names the page that insisted, also when the tab hops on through another site", async () => {
+        const { move, warnings } = await start();
+        move(21.2, "https://hop.test/", "link", SCRIPT);
+        move(21.4, SCAM, "link", SCRIPT);
+        expect(await warnings()).toEqual([WARNING]);
+      });
+
+      it("gives way to the warning about a device sign-in page", async () => {
+        const { move, warnings } = await start();
+        const DEVICE = "https://microsoft.com/devicelogin";
+        move(21.2, DEVICE, "link", SCRIPT);
+        expect(await warnings(DEVICE)).toEqual([{ ...WARNING, kind: "devicecode" }]);
+      });
+
       it.each([
         ["is reloaded", 26, SCAM, "reload", []],
         ["moves within its own site", 23.5, "https://www.scam.test/prize", "link", SCRIPT],
@@ -806,6 +820,35 @@ describe("service worker rollback gating", () => {
         expect(move(120, "https://shop.test/thanks", type, qualifiers)).toBe(false);
         expect(move(180, "https://elsewhere.test/", "link", SCRIPT)).toBe(true);
       });
+
+    it.each([
+      ["https://www.google.com/search?q=shop", "https://sites.google.com/view/prize", true],
+      ["https://www.google.com/search?q=shop", "https://www.google.com/search?q=shop", false],
+      ["https://corp.sharepoint.com/links", "https://stranger.sharepoint.com/form", true],
+      ["https://www.shop.test/basket", "https://checkout.shop.test/thanks", false],
+    ])("from %s, a late move to %s is undone: %s", async (from, back, undone) => {
+      const { move, click } = await boot();
+      move(0, from, "typed", ["from_address_bar"]);
+      click(60, from);
+      expect(move(60.3, BANK)).toBe(false);
+      expect(move(120, back, "link", SCRIPT)).toBe(undone);
+    });
+
+    it("does not take a late move for the way back while the page that opened the tab can move it", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/offer";
+      const ready = (opener: boolean) => mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 5 } });
+      const visit = (opener: boolean) => {
+        move(0, SCAM, "typed", ["from_address_bar"]);
+        ready(opener);
+        click(1, SCAM);
+        move(1.2, BANK);
+        ready(opener);
+        return move(61, "https://scam.test/fake-bank", "link", SCRIPT);
+      };
+      expect(visit(true)).toBe(true);
+      expect(visit(false)).toBe(false);
+    });
 
     it("remembers the shop when Chrome has stopped the worker in between", async () => {
       const first = await boot();

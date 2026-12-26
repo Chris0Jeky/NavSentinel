@@ -127,8 +127,8 @@ const clickAtByTab = new Map<number, number>();
 const clickSpentAtByTab = new Map<number, number>();
 /** The last middle click: the tab it opens is the person's own, not an earlier click's. */
 const ownTabAtByTab = new Map<number, number>();
-/** When Heedline last took this tab back. */
-const takenBackAtByTab = new Map<number, number>();
+/** When Heedline last took this tab back, and to which site. */
+const takenBackAtByTab = new Map<number, [at: number, site: string]>();
 /** A page that moves the tab again this soon does so on every load: a second undo would go round in circles. */
 const MOVES_AGAIN_MS = 1_500;
 const moveBeganAtByTab = new Map<number, number>();
@@ -470,6 +470,12 @@ function pruneStaleChildWindows(): void {
 
 // --- Reverse tabnabbing (#1172): warn when a child swapped a hidden opener tab ---
 const tabnabPendingByTab = swState.tabnabPendingByTab;
+
+/** Strangers get pages on other hosts of these: from google.com the way back is not sites.google.com. */
+const SHARED_SITE = /^(?:google|microsoft|office|live|sharepoint|yandex|yahoo|adobe|dropbox|zoho)\./;
+const hostOf = (url: string | undefined): string => {
+  try { return new URL(url!).hostname; } catch { return ""; }
+};
 
 function httpRegistrable(url: string | undefined): string {
   try {
@@ -1060,6 +1066,8 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof tabId === "number") {
         readyTabs.add(tabId);
         swState.persistReadyTabs();
+        // The page that opened this tab can move it too, so here a late way back proves nothing.
+        if (message.opener && trailByTab.delete(tabId)) swState.persistMap(trailByTab, "trail");
         const pending = pendingRollbackByTab.get(tabId);
         // Skip if a send for this tab+URL is already in flight (e.g. an onUpdated-
         // triggered send, or a rapid duplicate ns-ready) so we don't double-send the
@@ -1427,15 +1435,17 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   if (isUserTyped) trailByTab.delete(tabId);
   const trail = trailByTab.get(tabId) ?? [];
   const site = httpRegistrable(details.url);
-  const goesBack = !!site && trail.includes(site);
+  const back = trail.findIndex((host) => host === hostOf(details.url) ||
+    (httpRegistrable(`http://${host}`) === site && !SHARED_SITE.test(site)));
+  const goesBack = back >= 0;
   const wentOn = (): void => {
     const left = httpRegistrable(prevUrl);
     // A page can't earn its place by bouncing the tab: going back drops what came after, and
     // a site whose own arrival is about to be undone never counts.
     const arrival = moveStartByTab.get(tabId);
-    if (goesBack) trailByTab.set(tabId, trail.slice(0, trail.indexOf(site)));
+    if (goesBack) trailByTab.set(tabId, trail.slice(0, back));
     if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
-    trailByTab.set(tabId, [...trail.filter((s) => s !== left), left].slice(-5));
+    trailByTab.set(tabId, [...trail.filter((h) => httpRegistrable(`http://${h}`) !== left), hostOf(prevUrl)].slice(-5));
   };
 
   const typedOriginEntry = typedOriginByTab.get(tabId);
@@ -1497,7 +1507,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     // The return is over: what let it through must not let the page move again.
     if (wasUndone) {
       allowUntilByTab.delete(tabId);
-      takenBackAtByTab.set(tabId, now);
+      takenBackAtByTab.set(tabId, [now, site]);
     }
     wentOn();
     moveStartByTab.delete(tabId);
@@ -1528,12 +1538,14 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   }
 
   // The page insists: leave the tab where it is, and say so.
-  if (now - (takenBackAtByTab.get(tabId) ?? 0) < MOVES_AGAIN_MS) {
+  const [takenBackAt, insists] = takenBackAtByTab.get(tabId) ?? [0, ""];
+  if (now - takenBackAt < MOVES_AGAIN_MS) {
     lastCommittedByTab.delete(tabId);
     // From here the tab is on that page like on any other.
     moveStartByTab.delete(tabId);
     wentOn();
-    addTabnabPending(tabId, { origReg: httpRegistrable(from), ts: now, k: 2 });
+    // The device-code warning says more, so it stays.
+    if (tabnabPendingByTab.get(tabId)?.k !== 1) addTabnabPending(tabId, { origReg: insists, ts: now, k: 2 });
     swState.persistAll();
     return;
   }

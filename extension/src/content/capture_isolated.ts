@@ -322,7 +322,7 @@ async function initSettings() {
   if (isTopFrame()) {
     sendIconUpdate(settings.defaultMode === "off" ? "gray" : "green");
     try {
-      chrome.runtime.sendMessage({ type: "ns-ready" });
+      chrome.runtime.sendMessage({ type: "ns-ready", opener: !!window.opener });
     } catch {
       // ignore
     }
