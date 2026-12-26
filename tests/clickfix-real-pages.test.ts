@@ -105,6 +105,7 @@ describe("ClickFix on real page text", () => {
     "Press Windows logo key + X, then choose Terminal (Admin).",
     "Press the Windows logo key + R, type cmd, and then select OK.",
     "Press Windows button + X and pick PowerShell.",
+    "Windows logo key + R opens Run. Windows logo key + V opens the clipboard history.",
   ])("leaves a command copied from an honest guide alone: %s", (step) => {
     expect(scan(`<main><p>${step}</p><pre>${POWERSHELL}</pre></main>`, POWERSHELL)).toEqual({ warns: false, replaces: false });
   });
@@ -112,6 +113,7 @@ describe("ClickFix on real page text", () => {
   it.each([
     "Open File Explorer, click the address bar and paste %appdata%.",
     "Open File Explorer and select the address bar (CTRL + L). Paste the file path.",
+    "Press Windows logo key + X and select Terminal (Admin). Copy and paste the command below.",
   ])("warns about a command beside a path to paste, and leaves the copy alone: %s", (step) => {
     expect(scan(`<main><p>${step}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
   });

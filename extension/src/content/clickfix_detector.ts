@@ -98,8 +98,8 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
   // Win+R, Windows+R, Windows key + R, ⊞ Win + R; Win+X is the admin-shell variant.
   /\bwin(?:dows)?(?:\s+key)?\s*\+\s*[rx]\b/i,
   // Microsoft's guides use the wordings that lures borrow from them ("Windows logo key + X, then
-  // choose Terminal"), so these count only with the paste step soon after.
-  /\bwin(?:dows)?(?:[\s-]+(?:logo\s+)?(?:key|button))?[\s"“”⊞]*\+\s*[rx]\b[^]{0,200}?(?:\bpast(?:e|ing)\b|\+\s*v\b)/i,
+  // choose Terminal"), so these count only for the Run box and with the paste step soon after.
+  /\bwin(?:dows)?(?:[\s-]+(?:logo\s+)?(?:key|button))?[\s"“”⊞]*\+\s*r\b[^]{0,200}?(?:\bpast(?:e|ing)\b|(?:ctrl|control)\s*\+\s*v\b)/i,
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
@@ -107,16 +107,17 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
 ];
 
 /**
- * FileFix in looser words, with its paste step: guides say "click the address bar, type cmd".
- * Honest ones also say "and paste %appdata%", so a command beside this is warned about, not replaced.
+ * FileFix in looser words, or "Windows logo key + X", with the paste step: guides say "click the
+ * address bar, type cmd". Honest ones also say "and paste %appdata%", or "choose Terminal and paste
+ * the command below", so a command beside this is warned about, not replaced.
  */
-const PATH_PASTE_PATTERN =
-  /file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/i;
+const PASTE_STEPS_PATTERN =
+  /\bwin(?:dows)?[\s-]+(?:logo\s+)?(?:key|button)[\s"“”⊞]*\+\s*x\b[^]{0,200}?(?:\bpast(?:e|ing)\b|(?:ctrl|control)\s*\+\s*v\b)|file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/i;
 
 /** Wording that sends the person to a shell. Developer docs use it too, beside a real command. */
 const TERMINAL_PATTERNS: RegExp[] = [
   ...RUN_DIALOG_PATTERNS,
-  PATH_PASTE_PATTERN,
+  PASTE_STEPS_PATTERN,
   /open\s+(?:a\s+|the\s+)?(?:run|terminal|command|cmd|powershell)(?:\s+(?:dialog|window|prompt))?/i,
   /windows\s+terminal/i,
   /paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?(?:run|terminal|command|address|search)/i,
@@ -130,7 +131,7 @@ const POPUP_LURE_PATTERN =
 
 /** "Open Terminal and paste": both steps, wherever they stand on the page. */
 function sendsToShell(text: string): boolean {
-  return TERMINAL_PATTERNS.some((pattern) => pattern.test(text)) && /\bpast(?:e|ing)\b|\+\s*v\b/i.test(text);
+  return TERMINAL_PATTERNS.some((pattern) => pattern.test(text)) && /\bpast(?:e|ing)\b|(?:ctrl|control|cmd|command|⌘)\s*\+\s*v\b/i.test(text);
 }
 
 /** The rest is ordinary beside a coupon code or a share link, so alone it says little. */
@@ -590,9 +591,9 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   } else if (hadCommandWrite && overlay) {
     score += 35;
     reasons.push("clipboard_command_with_overlay");
-  } else if (hadCommandWrite && PATH_PASTE_PATTERN.test(bodyText)) {
+  } else if (hadCommandWrite && PASTE_STEPS_PATTERN.test(bodyText)) {
     score += 25;
-    reasons.push("clipboard_command_with_path_text");
+    reasons.push("clipboard_command_with_paste_steps");
   } else if (hadClipboardWrite && overlay &&
     (hasLureText || TERMINAL_PATTERNS.some((p) => p.test(overlayText)) || sendsToShell(bodyText))) {
     score += 35;

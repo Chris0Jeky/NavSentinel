@@ -41,7 +41,7 @@ const EXPLANATIONS: Record<string, string> = {
   // ClickFix detector reason codes (clickfix_detector.ts)
   clipboard_command_with_overlay: "Clipboard was overwritten with a command while a dialog was active",
   clipboard_write_with_overlay: "Clipboard was overwritten while a dialog was active",
-  clipboard_command_with_path_text: "A command was copied beside steps for File Explorer's address bar",
+  clipboard_command_with_paste_steps: "A command was copied beside steps for pasting it into Windows",
   clipboard_command_with_lure_text: "Clipboard was overwritten with a command beside fake verify or Run steps",
   clickfix_instruction_pattern: "Page contains fake verification with paste instructions",
   clickfix_paste_instruction: "Page instructs you to paste clipboard contents",
