@@ -58,6 +58,7 @@ vi.mock("../extension/src/content/sri_checker", () => ({
   checkSRI: vi.fn(),
 }));
 
+import { _forgetPasswords } from "../extension/src/content/password_field";
 import {
   getCredentialSettings,
   getTrustedDomains,
@@ -327,27 +328,59 @@ describe("credential_guard", () => {
       }
     });
 
-    it("asks nothing while the password box is empty and nobody has been in it", async () => {
-      const form = createPasswordForm("https://evil.com/collect");
-      const password = form.querySelector("input")!;
-      password.value = "";
-      const resumed = vi.fn();
-      stubRequestSubmit(form, resumed);
-      await dispatchSubmit(form);
-      expect(mockShowModal).not.toHaveBeenCalled();
-      expect(resumed).toHaveBeenCalledTimes(1);
+    describe("an empty password box", () => {
+      beforeEach(() => _forgetPasswords());
+      const emptyForm = () => {
+        const form = createPasswordForm("https://evil.com/collect");
+        const password = form.querySelector("input")!;
+        password.value = "";
+        const resumed = vi.fn();
+        stubRequestSubmit(form, resumed);
+        return { form, password, resumed };
+      };
+      const visit = (field: Element) => field.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
 
-      // The person was in it, and the page moved it to another form and emptied it.
-      password.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
-      const other = createPasswordForm("https://evil.com/collect");
-      other.replaceChildren(password);
-      stubRequestSubmit(other, resumed);
-      await dispatchSubmit(other);
-      expect(mockShowModal).toHaveBeenCalledTimes(1);
-      expect(resumed).toHaveBeenCalledTimes(1);
+      it("raises no question while nobody has been in one", async () => {
+        const { form, resumed } = emptyForm();
+        await dispatchSubmit(form);
+        expect(mockShowModal).not.toHaveBeenCalled();
+        expect(resumed).toHaveBeenCalledTimes(1);
+      });
+
+      it("raises it once the person was in any password box of the page", async () => {
+        const { form, resumed } = emptyForm();
+        visit(createPasswordForm().querySelector("input")!);
+        await dispatchSubmit(form);
+        expect(mockShowModal).toHaveBeenCalledTimes(1);
+        expect(resumed).not.toHaveBeenCalled();
+      });
+
+      it("raises it when the page came with a password in the box and emptied it", async () => {
+        const { form, password, resumed } = emptyForm();
+        password.setAttribute("value", "prefilled");
+        password.value = "";
+        await dispatchSubmit(form);
+        expect(mockShowModal).toHaveBeenCalledTimes(1);
+        expect(resumed).not.toHaveBeenCalled();
+      });
+
+      it("raises it when the person types while the form is held", async () => {
+        const { form, password, resumed } = emptyForm();
+        const settings = await mockGetSettings();
+        let read!: () => void;
+        mockGetSettings.mockReturnValueOnce(new Promise((resolve) => { read = () => resolve(settings); }));
+        await dispatchSubmit(form);
+        visit(password);
+        read();
+        await flushMicrotasks();
+        await flushMicrotasks();
+        expect(mockShowModal).toHaveBeenCalledTimes(1);
+        expect(resumed).not.toHaveBeenCalled();
+      });
     });
 
     it("asks after all when the page fills the empty box while it sends the form", async () => {
+      _forgetPasswords();
       const form = createPasswordForm("https://evil.com/collect");
       const password = form.querySelector("input")!;
       password.value = "";

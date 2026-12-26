@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A keyboard-only selection that auto-submits stays gated.
   - Posts into the page's own named iframe are still blocked (#865).
 - **A logo made of two stacked pictures no longer counts as a hidden trap.** Some sites fade between a white and a coloured logo inside one labelled link. Clicking it landed on the invisible one, and Heedline blocked the click.
-- **A search box next to a login box raises no password warning.** Some sites put the whole page in one form, so every button there sent the login box too, and Heedline asked each time. An empty password box that nobody has been in no longer raises the question. The form is still held for a moment, and the question comes after all if the page fills the box while sending.
+- **A search box next to a login box raises no password warning.** Some sites put the whole page in one form, so every button there sent the login box too, and Heedline asked each time. An empty password box no longer raises the question while nobody has been in a password box on that page. The form is still held for a moment, and the question comes after all if the page fills the box while sending.
 - **YouTube's embedded "Watch on YouTube" link opens.** The player cancels the click on its `target="_blank"` link and calls `window.open()` itself, and that open was blocked (#943).
   - A trusted click on a visible, named new-tab link now lets the page open that link's own origin and path once, within one second, in a new window only.
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).

@@ -105,9 +105,15 @@ export function isCredentialField(el: HTMLInputElement): boolean {
   return isCssMasked(el, (domAttribute(el, "type") ?? "").toLowerCase());
 }
 
-/** True when this field was remembered: the person was in it, or the page changed its type. */
-export function isRememberedPassword(el: Element): boolean {
-  return seenFields.has(el);
+let anyRemembered = false;
+/** True once any password field of this page was remembered: the page may copy it anywhere. */
+export function isAnyPasswordRemembered(): boolean {
+  return anyRemembered;
+}
+
+/** Exposed for testing only. */
+export function _forgetPasswords(): void {
+  anyRemembered = false;
 }
 
 /** True when a password field of this form was remembered. */
@@ -116,6 +122,7 @@ export function isRememberedPasswordForm(form: HTMLFormElement): boolean {
 }
 
 function remember(el: HTMLInputElement): void {
+  anyRemembered = true;
   seenFields.add(el);
   const form = domProperty(HTMLInputElement.prototype, el, "form");
   if (form) seenForms.add(form);

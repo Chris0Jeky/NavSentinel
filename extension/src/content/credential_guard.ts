@@ -19,7 +19,7 @@ import {
 } from "./credential_guard_model";
 import { checkSRI } from "./sri_checker";
 import {
-  isCredentialField, isPasswordTypeInput, isRememberedPassword, isRememberedPasswordForm, isVisiblePasswordField, queryPasswordInputs,
+  isCredentialField, isPasswordTypeInput, isAnyPasswordRemembered, isRememberedPasswordForm, isVisiblePasswordField, queryPasswordInputs,
   rememberFlippedPasswords, rememberPasswordInput,
 } from "./password_field";
 import { addPersistentListener, documentRewritten } from "./persistent_listener";
@@ -98,14 +98,15 @@ function isPasswordForm(form: HTMLFormElement): boolean {
 }
 
 /**
- * Whether the form has a secret to send. An empty box that nobody has been in does not: some
- * sites put the whole page in one form, so a search button sends the login box too.
+ * Whether the form may have a secret to send. An empty box does not, as long as nobody was in
+ * a password box on this page: some sites put the whole page in one form, so a search button
+ * sends the login box too. A page that rewrote its document may have kept that from the guard.
  */
 function holdsPassword(form: HTMLFormElement): boolean {
   try {
-    return isRememberedPasswordForm(form) || credentialFields(form).some(
-      (el) => isRememberedPassword(el) || domProperty(HTMLInputElement.prototype, el, "value") !== ""
-    );
+    rememberFlips(typeFlips.takeRecords());
+    return documentRewritten() || isAnyPasswordRemembered() || credentialFields(form).some((el) =>
+      domProperty(HTMLInputElement.prototype, el, "value") !== "" || domAttribute(el, "value"));
   } catch {
     return true;
   }
@@ -440,6 +441,10 @@ async function blockIfActionMutated(
   return true;
 }
 
+/** A submit that is already stopped, for handleSubmit to judge. */
+const heldSubmit = (target: HTMLFormElement, submitter: Element | null): SubmitEvent =>
+  ({ target, submitter, preventDefault() {}, stopImmediatePropagation() {} }) as unknown as SubmitEvent;
+
 async function handleSubmit(evt: SubmitEvent): Promise<void> {
   const form = evt.target;
   if (!(form instanceof HTMLFormElement) || !isPasswordForm(form)) return;
@@ -565,13 +570,18 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
         destHost: risk.action.registrableDomain || risk.action.host,
         score: risk.score,
         reasons: risk.reasons.map((r) => r.code),
-        extra: { severity: risk.severity, crossSite, threshold: cfg.mediumRiskThreshold }
+        extra: { severity: risk.severity, crossSite, threshold: cfg.mediumRiskThreshold, ...(empty && { empty }) }
       }).catch((err) => {
         console.warn("[NavSentinel] event log append failed (cred_form_evaluated):", err);
       });
       // Even on the silent path the destination must not have moved during the
       // (short) append window before we resume (#227.3).
       if (await blockIfActionMutated(form, submitter, assessedActionUrl, pageSite, risk.page.url)) {
+        return;
+      }
+      // Someone typed a password in the meantime: judge the form again, now with it.
+      if (empty && holdsPassword(form)) {
+        void handleSubmit(heldSubmit(form, submitter));
         return;
       }
       resumeSubmit(form, submitter, { empty });
@@ -930,12 +940,7 @@ type FormNavigateEvent = Event & { sourceElement?: Element | null; userInitiated
   const credential = !!form && isPasswordForm(form);
   if (!credential && !documentRewritten()) return;
   n.preventDefault();
-  if (credential) void handleSubmit({
-    target: form,
-    submitter: s === form ? null : s,
-    preventDefault() {},
-    stopImmediatePropagation() {}
-  } as unknown as SubmitEvent);
+  if (credential) void handleSubmit(heldSubmit(form, s === form ? null : s ?? null));
 });
 
 // #1228: inside a web component `submit` and `formdata` never leave its shadow root. The
