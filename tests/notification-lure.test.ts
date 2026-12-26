@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { showToast } from "../extension/src/content/ui_toast";
 import { scannableText } from "../extension/src/content/clickfix_detector";
 import { _resetNotificationLure, checkNotificationLure } from "../extension/src/content/notification_lure";
@@ -9,17 +9,11 @@ vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
 /** NS-ADV-PERM-001: a page that gives a false reason to press Allow in Chrome's notification prompt. */
 describe("checkNotificationLure", () => {
   const show = (html: string) => { document.body.innerHTML = html; };
-  const check = (again = false) => checkNotificationLure(scannableText, again);
+  const check = () => checkNotificationLure(scannableText);
 
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.stubGlobal("Notification", { permission: "default" });
     _resetNotificationLure();
     vi.mocked(showToast).mockClear();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it.each([
@@ -62,22 +56,5 @@ describe("checkNotificationLure", () => {
     show(html);
     check();
     expect(showToast).not.toHaveBeenCalled();
-  });
-
-  it("leaves a page alone that may not ask any more", () => {
-    show("<p>Click Allow to confirm that you are not a robot</p>");
-    for (const permission of ["granted", "denied"]) {
-      vi.stubGlobal("Notification", { permission });
-      check();
-    }
-    expect(showToast).not.toHaveBeenCalled();
-  });
-
-  it("looks once more for wording that is drawn late", () => {
-    show("");
-    check(true);
-    show("<p>Click Allow to confirm that you are not a robot</p>");
-    vi.advanceTimersByTime(4_000);
-    expect(showToast).toHaveBeenCalledTimes(1);
   });
 });

@@ -15,9 +15,8 @@ const OTHER_PROMPT = /camera|microphone|location|pop-?up|screen|clipboard|phone|
 let warned = false;
 
 // `readText` is the ClickFix detector's, passed in so that it stays in the capture chunk.
-// One look now and one 4 s later, for a page that draws its lure late.
-export function checkNotificationLure(readText: (root: Element | null, max: number) => string, again = true): void {
-  if (warned || Notification.permission !== "default") return;
+export function checkNotificationLure(readText: (root: Element | null, max: number) => string): void {
+  if (warned) return;
   const text = readText(document.body, 5000).normalize("NFKC").replace(/\s+/g, " ");
   for (const { index } of text.matchAll(ALLOW_BUTTON)) {
     const near = text.slice(Math.max(0, index - 80), index + 90);
@@ -29,7 +28,6 @@ export function checkNotificationLure(readText: (root: Element | null, max: numb
     });
     return;
   }
-  if (again) setTimeout(() => checkNotificationLure(readText, false), 4000);
 }
 
 /** Test-only. */

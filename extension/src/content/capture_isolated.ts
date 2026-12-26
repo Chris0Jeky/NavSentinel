@@ -280,8 +280,9 @@ function refreshDebug(): void {
 }
 
 // "Click Allow to prove you are not a robot" pages hold little else, so larger ones, and those
-// that may not ask any more, cost nothing.
-function lookForNotificationLure(): void {
+// that may not ask any more, cost nothing. The second look is for a page that draws its lure late.
+function lookForNotificationLure(again = true): void {
+  if (again) setTimeout(() => lookForNotificationLure(false), 4000);
   if (settings.defaultMode === "off" || globalThis.Notification?.permission !== "default" ||
     document.getElementsByTagName("*").length > 500) return;
   import("./notification_lure").then((m) => m.checkNotificationLure(scannableText), () => {});
