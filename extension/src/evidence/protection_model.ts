@@ -63,7 +63,11 @@ export function projectProtection(log: readonly unknown[]): { events: Protection
     unique.set(entry.id, entry);
   }
   const events: ProtectionEvent[] = [];
-  for (const entry of unique.values()) {
+  // Sort once on the numeric times we already validated, not on ISO strings
+  // reparsed at every comparison. Date drops fractional milliseconds; retain
+  // that precision so equal displayed times still follow last-retained order.
+  const ordered = [...unique.values()].sort((a, b) => Math.trunc(a.ts) - Math.trunc(b.ts));
+  for (const entry of ordered) {
     // Local identity includes the record, so a reused ID cannot inherit reading state.
     // Never assign this key to the DOM; export independently regenerates its IDs.
     let id: string, record: string;
@@ -73,7 +77,6 @@ export function projectProtection(log: readonly unknown[]): { events: Protection
     const assessment = readEventAssessment(entry.assessment);
     events.push({ ...event, id, record, ...classify(entry), ...(assessment?.kind ? { assessment } : {}) });
   }
-  events.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   return { events, excluded, duplicates };
 }
 
