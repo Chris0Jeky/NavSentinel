@@ -1421,41 +1421,42 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     return;
   }
 
+  const { tabId } = details;
   // A bank or sign-in page can send the tab back long after the last click, for example once
   // the person approves on a phone. That is no more than Back, so it is never undone.
-  if (isUserTyped) trailByTab.delete(details.tabId);
-  const trail = trailByTab.get(details.tabId) ?? [];
+  if (isUserTyped) trailByTab.delete(tabId);
+  const trail = trailByTab.get(tabId) ?? [];
   const site = httpRegistrable(details.url);
   const goesBack = !!site && trail.includes(site);
   const wentOn = (): void => {
     const left = httpRegistrable(prevUrl);
     // A page can't earn its place by bouncing the tab: going back drops what came after, and
     // a site whose own arrival is about to be undone never counts.
-    const arrival = moveStartByTab.get(details.tabId);
-    if (goesBack) trailByTab.set(details.tabId, trail.slice(0, trail.indexOf(site)));
+    const arrival = moveStartByTab.get(tabId);
+    if (goesBack) trailByTab.set(tabId, trail.slice(0, trail.indexOf(site)));
     if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
-    trailByTab.set(details.tabId, [...trail.filter((s) => s !== left), left].slice(-5));
+    trailByTab.set(tabId, [...trail.filter((s) => s !== left), left].slice(-5));
   };
 
-  const typedOriginEntry = typedOriginByTab.get(details.tabId);
+  const typedOriginEntry = typedOriginByTab.get(tabId);
 
   // The first page of a tab is the person's own as much as a typed address is, also when its
   // server answers with a redirect. Company apps then send the tab on to their sign-in page.
   if (isUserTyped || !prevUrl) {
-    typedOriginByTab.set(details.tabId, { ts: now, deadline: now + TYPED_ORIGIN_MAX_MS });
+    typedOriginByTab.set(tabId, { ts: now, deadline: now + TYPED_ORIGIN_MAX_MS });
   } else if (!isRedirect) {
-    typedOriginByTab.delete(details.tabId);
+    typedOriginByTab.delete(tabId);
   }
 
   // A page can move the tab several times in a row. Judge each move from the page the
   // person was on before the first, and return them there. A reload stays in the journey.
-  const started = moveStartByTab.get(details.tabId);
+  const started = moveStartByTab.get(tabId);
   const journey = started && now - started.ts <= MOVE_JOURNEY_MS ? started.url : undefined;
   const reloaded = details.transitionType === "reload" && journey !== undefined;
 
   if (isUserTyped || (!isRedirect && !isLinkish && !reloaded)) {
     wentOn();
-    moveStartByTab.delete(details.tabId);
+    moveStartByTab.delete(tabId);
     swState.persistAll();
     return;
   }
@@ -1466,22 +1467,22 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   if (inTypedOriginWindow) {
     wentOn();
     if (isRedirect) {
-      typedOriginByTab.set(details.tabId, { ts: now, deadline: typedOriginEntry.deadline });
+      typedOriginByTab.set(tabId, { ts: now, deadline: typedOriginEntry.deadline });
     }
     swState.persistAll();
     return;
   }
 
-  const allowUntil = allowUntilByTab.get(details.tabId) ?? 0;
-  const startedUrl = allowStartedByTab.get(details.tabId);
+  const allowUntil = allowUntilByTab.get(tabId) ?? 0;
+  const startedUrl = allowStartedByTab.get(tabId);
   // A move that began in time may end elsewhere: a slow server can answer with a redirect.
   const startedAllowed = swState.isRemembered(startedUrl, details.url) ||
     (startedUrl !== undefined && qualifiers.includes("server_redirect"));
   const from = journey ?? prevUrl;
   const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed || goesBack ||
     (from !== undefined && isApprovedPair(from, details.url));
-  allowStartedByTab.delete(details.tabId);
-  pruneExpiredGesture(details.tabId, now);
+  allowStartedByTab.delete(tabId);
+  pruneExpiredGesture(tabId, now);
 
   const entry = {
     url: details.url,
@@ -1492,21 +1493,21 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   };
 
   if (allowedAtCommit) {
-    takenBackAtByTab.delete(details.tabId);
+    takenBackAtByTab.delete(tabId);
     // The return is over: what let it through must not let the page move again.
     if (wasUndone) {
-      allowUntilByTab.delete(details.tabId);
-      takenBackAtByTab.set(details.tabId, now);
+      allowUntilByTab.delete(tabId);
+      takenBackAtByTab.set(tabId, now);
     }
     wentOn();
-    moveStartByTab.delete(details.tabId);
-    lastCommittedByTab.set(details.tabId, entry);
+    moveStartByTab.delete(tabId);
+    lastCommittedByTab.set(tabId, entry);
     swState.persistAll();
     return;
   }
 
   if (!from) {
-    lastCommittedByTab.delete(details.tabId);
+    lastCommittedByTab.delete(tabId);
     swState.persistAll();
     return;
   }
@@ -1517,33 +1518,33 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     (journey !== undefined && isSameSiteNavigation(started?.at, details.url, true));
   // Only a web page can be returned to, so only a web page starts a journey.
   if (/^https?:/i.test(from)) {
-    moveStartByTab.set(details.tabId, { url: from, ts: now, ...(own ? { at: details.url } : {}) });
+    moveStartByTab.set(tabId, { url: from, ts: now, ...(own ? { at: details.url } : {}) });
   }
 
   if (own) {
-    lastCommittedByTab.delete(details.tabId);
+    lastCommittedByTab.delete(tabId);
     swState.persistAll();
     return;
   }
 
   // The page insists: leave the tab where it is, and say so.
-  if (now - (takenBackAtByTab.get(details.tabId) ?? 0) < MOVES_AGAIN_MS) {
-    lastCommittedByTab.delete(details.tabId);
+  if (now - (takenBackAtByTab.get(tabId) ?? 0) < MOVES_AGAIN_MS) {
+    lastCommittedByTab.delete(tabId);
     // From here the tab is on that page like on any other.
-    moveStartByTab.delete(details.tabId);
+    moveStartByTab.delete(tabId);
     wentOn();
-    addTabnabPending(details.tabId, { origReg: httpRegistrable(from), ts: now, k: 2 });
+    addTabnabPending(tabId, { origReg: httpRegistrable(from), ts: now, k: 2 });
     swState.persistAll();
     return;
   }
 
-  lastCommittedByTab.set(details.tabId, entry);
+  lastCommittedByTab.set(tabId, entry);
 
-  const suppressUntil = suppressUntilByTab.get(details.tabId) ?? 0;
+  const suppressUntil = suppressUntilByTab.get(tabId) ?? 0;
   if (now <= suppressUntil) { swState.persistAll(); return; }
 
-  pendingForwardByTab.set(details.tabId, { url: details.url, ts: now });
-  suppressUntilByTab.set(details.tabId, now + ROLLBACK_SUPPRESS_MS);
+  pendingForwardByTab.set(tabId, { url: details.url, ts: now });
+  suppressUntilByTab.set(tabId, now + ROLLBACK_SUPPRESS_MS);
 
   // Always queue the rollback so the map is the single source of truth: it then survives a
   // worker restart and a failed/raced send, and trySendRollback removes this exact entry
@@ -1559,17 +1560,17 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     prevUrl: from,
     qualifiers
   };
-  pendingRollbackByTab.set(details.tabId, rollbackEntry);
+  pendingRollbackByTab.set(tabId, rollbackEntry);
   swState.persistAll();
   // Mirror the ns-ready / onUpdated in-flight guard so this site cannot double-send the
   // same tab+URL. Because the key is tab+URL (not the bare tabId), guarding here never
   // strands a NEW destination while an OLDER one is in flight — the worry that blocked a
   // naive per-tabId guard: a fresh commit to a different URL has a different key. (#360)
   if (
-    readyTabs.has(details.tabId) &&
-    !rollbackSendInFlight.has(sendInFlightKey(details.tabId, rollbackEntry.url))
+    readyTabs.has(tabId) &&
+    !rollbackSendInFlight.has(sendInFlightKey(tabId, rollbackEntry.url))
   ) {
-    trySendRollback(details.tabId, rollbackEntry);
+    trySendRollback(tabId, rollbackEntry);
   }
 }
 
