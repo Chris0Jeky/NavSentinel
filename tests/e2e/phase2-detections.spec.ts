@@ -421,6 +421,38 @@ test.describe("ClickFix", () => {
     }
   });
 
+  const COMMAND = "NAVSENTINEL_SENTINEL_DO_NOT_RUN base64";
+  const over = (style: string, text: string) => `<div style="position:fixed;inset:0;z-index:9999;${style}">${text}</div>`;
+  for (const [name, html, copied, warns] of [
+    ["a docs page's command under a toast library's box is left alone",
+      `<p>Open a terminal and run this.</p>${over("pointer-events:none", "Copied!")}`, COMMAND, false],
+    ["a coupon code in a pop-up is left alone",
+      over("background:#fff", "<h2>20% off</h2>Copy and paste this code at checkout: SAVE20NOWEXTRA"), "SAVE20NOWEXTRAOFFER", false],
+    ["\"Verify that you are human\" with the Windows button is replaced",
+      "<h2>Verify that you are human</h2><p>Press Windows Button \"<i></i>\" + R, then CTRL + V and Enter.</p>", COMMAND, true],
+  ] as const) {
+    test(`clickfix-10 ${name} @phase2`, async () => {
+      test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
+      const { page, context, cleanup } = await setupFixtureTest("rw-fullscreen-benign.html");
+      try {
+        await context.grantPermissions(["clipboard-write", "clipboard-read"]);
+        await page.evaluate((body) => { document.body.innerHTML = body; }, html);
+        if (warns) await page.mouse.click(200, 200);
+        await page.evaluate((text) => navigator.clipboard.writeText(text), copied);
+        const read = () => page.evaluate(() => navigator.clipboard.readText());
+        if (warns) {
+          await waitForToastMatch(page, /Do NOT paste/i, 8000);
+          await expect.poll(read, { timeout: 5000 }).toBe(CLIPBOARD_WARNING_TEXT);
+        } else {
+          await assertNoToastFor(page, 3500);
+          expect(await read()).toBe(copied);
+        }
+      } finally {
+        await cleanup();
+      }
+    });
+  }
+
   test("clickfix-01 command write: the hijacked clipboard is replaced with the warning (#1169) @phase2", async () => {
     test.skip(!fs.existsSync(extensionPath), "Build the extension first.");
 

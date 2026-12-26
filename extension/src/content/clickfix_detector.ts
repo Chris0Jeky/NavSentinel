@@ -14,6 +14,7 @@
  * content looks command-like) is tracked.
  */
 
+import { looksLikeCommand } from "./command_keywords";
 import { isExtensionOwnedOverlayElement } from "./extension_owned_overlay";
 import { matchProviderHostSrc, type ProviderHostEntry } from "../shared/iframe_provider";
 
@@ -68,7 +69,7 @@ export function _resetClipboardEvents(): void {
 // Re-exported here so existing test imports keep working. The bridge carries
 // only the match boolean (ns-clipboard-write); the isolated world classifies
 // text itself only for the copy-event read in copy_listener.ts. (#810, #1168)
-export { looksLikeCommand } from "./command_keywords";
+export { looksLikeCommand };
 
 // --- ClickFix instruction text pattern matching ---
 
@@ -89,6 +90,17 @@ const CAPTCHA_PATTERNS: RegExp[] = [
 ];
 
 /**
+ * Wordings that lures and honest guides share: a blog's comment form asks "Confirm that you're
+ * human" under an install command, and Microsoft writes "Windows logo key + R". What sets them
+ * apart is that a guide shows the command it has people copy and a lure does not. So these, and
+ * the Run-box ones below, count only on a page that does not show a command (showsCommand).
+ */
+const SHARED_CLAIM_PATTERNS: RegExp[] = [
+  /(?:verify|confirm|prove)\s+(?:that\s+)?you(?:['’]re|\s+are)\s+(?:(?:a\s+)?human|not\s+a\s+(?:ro)?bot)/i,
+  /i\s*(?:am|['’]m)\s+not\s+a\s+robot/i,
+];
+
+/**
  * Run-dialog / FileFix instructions. Unlike generic "open a terminal" wording
  * (common on developer docs beside a copy button), these rarely accompany a
  * legitimate command copy, so they — not every instruction pattern — pair with
@@ -103,15 +115,59 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
   /file\s+explorer(?:'s)?\s+address\s+bar/i,
 ];
 
-const INSTRUCTION_PATTERNS: RegExp[] = [
+/** "Paste" as a step, or the keys for it. */
+const PASTE_STEP = String.raw`\bpast(?:e|ing)\b|\b(?:ctrl|control|cmd|command)\s*(?:\+|and\s+(?:press\s+)?)\s*v\b|⌘\s*\+\s*v\b`;
+/** The Windows key and R in looser words: "Windows logo key + R", "hold the Windows key and press R". */
+const RUN_KEYS = String.raw`\bwin(?:dows)?(?:[\s-]+(?:logo\s+)?(?:key|button))?[\s"“”⊞]*\+\s*r\b|\bwin(?:dows)?\s+(?:key\s+)?and\s+(?:the\s+)?r\s+keys?\b|\bwindows\s+(?:logo\s+)?(?:key|button)\b[^.]{0,30}\b(?:press|tap|hit)\s+(?:the\s+)?["“]?r\b`;
+
+/**
+ * The Run box with the paste step soon after, on a page that shows no command. In a pop-up, or beside
+ * a human check, the command is replaced. Elsewhere it is only warned about: a guide may keep its
+ * command behind a copy button.
+ */
+const SHARED_RUN_PATTERNS: RegExp[] = [
+  new RegExp(`(?:${RUN_KEYS})(?:(?!\\bcmd\\s*(?:[^\\s+]|and\\s+press\\s+enter)|powershell|pwsh|terminal|command\\s+prompt)[^]){0,200}?(?:${PASTE_STEP})`, "i"),
+  /file\s+explorer’s\s+address\s+bar/i,
+];
+
+/**
+ * The same with a shell to type first ("type cmd, then paste"), "Windows logo key + X", or FileFix
+ * in looser words. That is how guides put it, so a command beside this is warned about, not
+ * replaced, and only where the page does not show it.
+ */
+const PASTE_STEPS_PATTERN = new RegExp(
+  `(?:${RUN_KEYS}|\\bwin(?:dows)?[\\s-]+(?:logo\\s+)?(?:key|button)[\\s"“”⊞]*\\+\\s*x\\b)[^]{0,200}?(?:${PASTE_STEP})|` +
+  /file\s+explorer’s\s+address\s+bar|file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/.source, "i");
+
+/** Wording that sends the person to a shell. Developer docs use it too, beside a real command. */
+const TERMINAL_PATTERNS: RegExp[] = [
   ...RUN_DIALOG_PATTERNS,
-  /press\s+ctrl\s*\+\s*v/i,
-  /ctrl\s*\+\s*l\b/i,
   /open\s+(?:a\s+|the\s+)?(?:run|terminal|command|cmd|powershell)(?:\s+(?:dialog|window|prompt))?/i,
   /windows\s+terminal/i,
   /paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?(?:run|terminal|command|address|search)/i,
-  /cmd\s*\+\s*space/i,
   /\bwin\s+r\b/i,
+  /cmd\s*\+\s*space/i,
+];
+
+/** In a pop-up these are as good as "Win + R": an installer has no reason to say them. */
+const POPUP_LURE_PATTERN =
+  /\bwin\s+r\b|open\s+(?:the\s+)?run\b|paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?run\b|press\s+enter\s+to\s+(?:verify|confirm)/i;
+
+/** "Press [picture of the key] + R. Press Ctrl + V. Press Enter": the picture has no text. */
+const POPUP_STEPS_PATTERN = /press\s+ctrl\s*\+\s*v\b[^]{0,80}\benter\b|ctrl\s*\+\s*l\b[^]{0,60}\bctrl\s*\+\s*v\b/i;
+
+/** "Open Terminal and paste": both steps, wherever they stand on the page. */
+function sendsToShell(text: string): boolean {
+  return TERMINAL_PATTERNS.some((pattern) => pattern.test(text)) && new RegExp(PASTE_STEP, "i").test(text);
+}
+
+/** The rest is ordinary beside a coupon code or a share link, so alone it says little. */
+const INSTRUCTION_PATTERNS: RegExp[] = [
+  ...TERMINAL_PATTERNS,
+  ...SHARED_RUN_PATTERNS,
+  PASTE_STEPS_PATTERN,
+  /press\s+ctrl\s*\+\s*v/i,
+  /ctrl\s*\+\s*l\b/i,
   /copy\s+and\s+paste/i,
   /press\s+enter\s+to\s+(?:verify|confirm|continue)/i,
   /click\s+(?:the\s+)?(?:verify|checkbox|button)(?:\s+\w+)*\s+(?:then|and)\s+(?:press|paste|open)/i,
@@ -213,11 +269,8 @@ export function hasLegitCaptcha(root: Document | Element = document): boolean {
  * Scan text content for CAPTCHA-like language patterns.
  * Returns true if the text matches common fake CAPTCHA wording.
  */
-export function matchesCaptchaPattern(text: string): boolean {
-  for (const pattern of CAPTCHA_PATTERNS) {
-    if (pattern.test(text)) return true;
-  }
-  return false;
+export function matchesCaptchaPattern(text: string, patterns = [...CAPTCHA_PATTERNS, ...SHARED_CLAIM_PATTERNS]): boolean {
+  return patterns.some((pattern) => pattern.test(text));
 }
 
 /**
@@ -236,9 +289,7 @@ function documentPart<K extends "body" | "head" | "documentElement">(doc: Docume
   return Reflect.get(Document.prototype, key, doc);
 }
 
-function matchesRunDialogPattern(text: string): boolean {
-  return RUN_DIALOG_PATTERNS.some((pattern) => pattern.test(text));
-}
+const matchesAny = (text: string, patterns: RegExp[]): boolean => patterns.some((pattern) => pattern.test(text));
 
 const SKIPPED_TEXT_ELEMENTS = new Set(["script", "style", "noscript", "template"]);
 
@@ -289,6 +340,22 @@ export function scannableText(root: Element | null | undefined, max: number, pie
     }
   }
   return text.slice(0, max);
+}
+
+/**
+ * Whether the page shows a command itself, as a guide does with the one it has people copy: in
+ * its text or in a copy field. "PowerShell" as a program's name is no command.
+ */
+function showsCommand(body: Element | null): boolean {
+  try {
+    let text = scannableText(body, MAX_LURE_TEXT);
+    for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input,textarea"))) {
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) text += ` ${field.value}`;
+    }
+    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? (?:["'&/$-]|[a-z]+ ?-|irm |iex ))/gi, ""));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -447,6 +514,11 @@ export function findClickFixOverlay(
     if (!rect || rect.width <= 0 || rect.height <= 0) continue;
     const coverage = (rect.width * rect.height) / viewportArea;
     if (coverage < minCoverage) continue;
+    // Toast libraries keep a click-through box over the whole window, empty or saying "Copied!".
+    if (!accept && cs.pointerEvents === "none") {
+      const text = scannableText(el, 2000).trim();
+      if (text.length <= 40 && !matchesCaptchaPattern(text) && !matchesInstructionPattern(text)) continue;
+    }
 
     if (!accept || accept(el)) return el;
   }
@@ -515,17 +587,27 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   const overlayText = scannableText(overlay, 2000);
   const body = documentPart(root, "body");
   const bodyText = scannableText(body, 5000);
+  // No pattern runs across the mark in between.
+  const bothTexts = `${overlayText}${". ".repeat(120)}${bodyText}`;
+
+  // The shared wordings say little beside a copy that is no known command either. The page is read
+  // only once one of them is there.
+  let shown: boolean | undefined;
+  const lacksCommand = (): boolean => hadCommandWrite && !(shown ??= showsCommand(body));
 
   // Without an overlay a copied command needs lure wording beside it, so a longer page is
   // also searched for wording drawn where the person is looking.
   let captchaOnScreen = false;
   let runDialogOnScreen = false;
+  let stepsOnScreen = false;
   if (hadCommandWrite && !overlay && bodyText.length >= 5000) {
     try {
       const pieces: TextPiece[] = [];
       const text = scannableText(body, MAX_LURE_TEXT, pieces);
       runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS);
-      captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS);
+      stepsOnScreen = isLureOnScreen(text, pieces, SHARED_RUN_PATTERNS);
+      captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS) ||
+        (isLureOnScreen(text, pieces, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(text) && lacksCommand());
     } catch {
       // The signals read above still count.
     }
@@ -534,9 +616,10 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // Captcha-text is the only ClickFix signal a legitimate CAPTCHA legitimately
   // trips, so it is the one (and only) signal suppressed when a real provider
   // CAPTCHA is present (#206 R2).
-  const hasCaptchaText =
-    !legitCaptcha && (captchaOnScreen || matchesCaptchaPattern(overlayText) || matchesCaptchaPattern(bodyText));
-  const hasInstructionText = runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
+  const captchaText = captchaOnScreen || matchesAny(bothTexts, CAPTCHA_PATTERNS) ||
+    (matchesAny(bothTexts, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(bothTexts) && lacksCommand());
+  const hasCaptchaText = !legitCaptcha && captchaText;
+  const hasInstructionText = stepsOnScreen || runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
 
   // Build score from combination of signals.
   //
@@ -545,21 +628,27 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // Either the clipboard content must look command-like, or the page text
   // must contain CAPTCHA / paste-instruction patterns.
 
-  if (hadCommandWrite && overlay) {
+  // Fake-verification or Run-box/FileFix wording beside a copied command reaches the threshold
+  // on its own, so full-page lures need no overlay. Generic terminal wording does not: a docs
+  // page's copy button stays quiet (#1167). For a copy that is not a known command, an overlay
+  // must itself send the person to a shell, or the page around it must do so and say "paste";
+  // "copy and paste" alone is what coupons and links say.
+  const hasLureText =
+    hasCaptchaText || runDialogOnScreen || matchesAny(bothTexts, RUN_DIALOG_PATTERNS) || POPUP_LURE_PATTERN.test(overlayText) ||
+    ((matchesAny(overlayText, SHARED_RUN_PATTERNS) || POPUP_STEPS_PATTERN.test(overlayText)) && lacksCommand());
+  if (hadCommandWrite && hasLureText) {
+    score += overlay ? 35 : 25;
+    reasons.push("clipboard_command_with_lure_text");
+  } else if (hadCommandWrite && overlay) {
     score += 35;
     reasons.push("clipboard_command_with_overlay");
-  } else if (hadClipboardWrite && overlay && (hasCaptchaText || hasInstructionText)) {
+  } else if (hadCommandWrite && (stepsOnScreen || PASTE_STEPS_PATTERN.test(bodyText)) && lacksCommand()) {
+    score += 25;
+    reasons.push("clipboard_command_with_paste_steps");
+  } else if (hadClipboardWrite && overlay &&
+    (hasLureText || POPUP_STEPS_PATTERN.test(overlayText) || matchesAny(overlayText, TERMINAL_PATTERNS) || sendsToShell(bodyText))) {
     score += 35;
     reasons.push("clipboard_write_with_overlay");
-  } else if (
-    hadCommandWrite &&
-    (hasCaptchaText || runDialogOnScreen || matchesRunDialogPattern(overlayText) || matchesRunDialogPattern(bodyText))
-  ) {
-    // Full-page lures need no overlay: a command write plus fake-verification or
-    // Run-dialog/FileFix text reaches the threshold on its own. Generic terminal
-    // wording does not, so a docs page's copy button stays quiet (#1167).
-    score += 25;
-    reasons.push("clipboard_command_with_lure_text");
   }
 
   if (hasCaptchaText && hasInstructionText) {
@@ -567,7 +656,8 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
     reasons.push("clickfix_instruction_pattern");
   } else if (hasInstructionText && overlay) {
     score += 15;
-    reasons.push("clickfix_paste_instruction");
+    // A lure can show a real provider's frame too: the wording still counts as one.
+    reasons.push(captchaText ? "clickfix_instruction_pattern" : "clickfix_paste_instruction");
   } else if (hasCaptchaText && overlay) {
     score += 10;
     reasons.push("clickfix_captcha_text_with_overlay");
