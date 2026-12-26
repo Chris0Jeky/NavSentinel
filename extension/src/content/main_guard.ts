@@ -2082,7 +2082,7 @@ function patchOpenerLocation(): void {
 
     // Watch for direct property assignment: window.opener.location = url
     // We proxy the opener object so we can intercept .location sets.
-    let openerProxy = new Proxy(realOpener, {
+    const openerProxy = new Proxy(realOpener, {
       set(_target, prop, value) {
         if (prop === "location") {
           // Forward exactly the observed string; reject Symbol like native.
@@ -2104,8 +2104,11 @@ function patchOpenerLocation(): void {
         }
         try {
           const val = Reflect.get(realOpener, prop);
-          if (typeof val === "function") return val.bind(realOpener);
-          return val;
+          if (val === realOpener) return openerProxy; // opener.window, opener.self
+          // Not bind(): that would hide what a function carries, such as opener.$.ajax.
+          return typeof val !== "function" ? val : new Proxy(val, {
+            apply: (fn, self, args) => Reflect.apply(fn, self === openerProxy || !self ? realOpener : self, args),
+          });
         } catch {
           return undefined;
         }
@@ -2116,18 +2119,32 @@ function patchOpenerLocation(): void {
     // window.opener after the proxy is installed.
     // Preserve setter so pages that intentionally do `window.opener = null`
     // (a common security hardening pattern) still work correctly.
+    let current: typeof realOpener | null = openerProxy;
     Object.defineProperty(window, "opener", {
-      get() { return openerProxy; },
+      get() { return current; },
       set(value) {
         // Allow disowning the opener (security best practice) but do not
         // allow replacing it with an arbitrary object.
         if (value === null || value === undefined) {
-          openerProxy = null;
+          current = null;
         }
         // Silently ignore other assignments; the proxy stays in place.
       },
       configurable: false
     });
+
+    // A sign-in or payment pop-up checks that a message comes from its opener, by
+    // comparing the two: `event.source === window.opener`. In a frame that its own page
+    // opened by name, the opener is the parent, and there the parent must stay equal.
+    if (realOpener !== window.parent && realOpener !== window.top) {
+      const source = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "source")!;
+      const readSource = source.get!;
+      source.get = nativeLooking(source, "get", function (this: MessageEvent) {
+        const from = Reflect.apply(readSource, this, []);
+        return from === realOpener ? openerProxy : from;
+      });
+      Object.defineProperty(MessageEvent.prototype, "source", source);
+    }
   } catch {
     // Some environments (cross-origin) may prevent redefining window.opener.
     // Fall back gracefully -- the SW child-close correlation still works.
