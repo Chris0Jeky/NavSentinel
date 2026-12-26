@@ -220,6 +220,7 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(() => packTrie({ com: 1 })).toThrow(/cannot be packed/);
     expect(() => packTrie({ "*": { a: 1 } })).toThrow(/cannot be packed/);
     expect(() => packTrie({ com: { "a_b": 1 } })).toThrow(/pack symbol _/);
+    expect(() => packTrie({ com: { "a~b": 1 } })).toThrow(/pack symbol ~/);
     expect(() => packTrie({ "c_m": { a: 1 } })).toThrow(/pack symbol _/);
     expect(() => packTrie({ com: { "a$b": 1 } })).toThrow(/pack symbol \$/);
     expect(() => packTrie({ com: { "a'b": 1 } })).toThrow(/pack symbol '/);

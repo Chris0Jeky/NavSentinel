@@ -43,7 +43,7 @@ export function decodePslTrie(text: string): TrieNode {
 export function unpackPslLine(line: string, words: string): string {
   // A symbol is one character, or "'" or "~" and one character. A word may use earlier words.
   const runs = new Map<string, string>();
-  const unpack = (text: string) => text.replace(/['~]?[^]/g, (symbol) => runs.get(symbol) ?? symbol);
+  const unpack = (text: string) => text.replace(/['~][^]|[^a-z0-9,{}*!+-]/g, (symbol) => runs.get(symbol) ?? symbol);
   for (const word of words.split(" ")) {
     const size = /^['~]/.test(word) ? 2 : 1;
     runs.set(word.slice(0, size), unpack(word.slice(size)));
