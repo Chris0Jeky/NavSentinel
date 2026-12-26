@@ -186,9 +186,11 @@ describe("detectBrandInDomain", () => {
       expect(detectSubdomainStuffing(host)).toBeNull();
     }
     for (const host of ["gitlab.com.northwind.example", "git1ab.northwind.example", "gitlab-login.northwind.example",
-      "login.github.northwind.example", "gitlab.vercel.app", "gitlab.paypal.northwind.example"]) {
+      "login.github.northwind.example", "gitlab.vercel.app", "github.com-login.example", "github.io.northwind.example", "gitlab.paypal.northwind.example"]) {
       expect(detectSubdomainStuffing(host), host).not.toBeNull();
     }
+    // "github" with a Cyrillic i.
+    expect(detectLookalike("xn--gthub-n2e.northwind.example", []).subdomainStuffing).toMatchObject({ brand: "github" });
   });
 
   it("catches brand with hyphens stripped (pay-pal-secure.com)", () => {

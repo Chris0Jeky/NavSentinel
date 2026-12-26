@@ -1095,7 +1095,9 @@ export function detectBrandInDomain(
  * Returns the matched brand info or null.
  */
 export function detectSubdomainStuffing(
-  fullHost: string
+  fullHost: string,
+  /** The host was spelled in other letters, which were folded to these. */
+  folded = false
 ): BrandMatch | null {
   const h = normalizeHost(fullHost);
   if (!h || isIPAddress(h)) return null;
@@ -1104,7 +1106,8 @@ export function detectSubdomainStuffing(
   const labels = splitLabels(h);
   const [, hosting] = pslSuffix(labels);
   // gitlab.company.com and github.company.com are how companies run their own server.
-  if (!hosting && /^git(?:lab|hub)$/.test(labels[0]!) && labels[1] !== "com") labels.shift();
+  // Not github.com-login.net, nor a name in look-alike letters.
+  if (!hosting && !folded && /^git(?:lab|hub)$/.test(labels[0]!) && !/^(?:com|io)(?:-|$)/.test(labels[1]!)) labels.shift();
   const subCount = labels.length - splitLabels(reg).length;
   // Labels before subCount are subdomains; the rest are the customer's name on a hosting service.
   const names = labels
@@ -1192,7 +1195,7 @@ export function detectLookalike(
   const brandKeyword = reg ? detectBrandInDomain(skelReg, idnFolded) : null;
   // Both forms, so decoding can only add a stuffing hit, never hide one.
   const subStuffing =
-    detectSubdomainStuffing(rawHost) ?? (h !== rawHost ? detectSubdomainStuffing(h) : null);
+    detectSubdomainStuffing(rawHost) ?? (h !== rawHost ? detectSubdomainStuffing(h, true) : null);
 
   return {
     levenshtein: lev,
