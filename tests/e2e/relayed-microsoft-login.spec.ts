@@ -19,8 +19,8 @@ const HOSTS = [RELAY, MICROSOFT, HOMOGRAPH, GOOGLE];
 const FORM = '<!doctype html><title>Sign in to your account</title><form><input type="email" id="i0116" name="loginfmt">' +
   '<input type="password" id="i0118" name="passwd" aria-label="password"></form>';
 const GOOGLE_FORM = '<!doctype html><title>Sign in - Google Accounts</title><form><input type="password" id="pw" name="Passwd" ' +
-const OTHER_FORM = '<!doctype html><title>Sign in</title><input type="password" id="pw" name="password">';
   'jsname="YPqjbf" autocomplete="current-password" aria-label="Enter your password"></form>';
+const OTHER_FORM = '<!doctype html><title>Sign in</title><input type="password" id="pw" name="password">';
 
 function mintCertificate(dir: string): { key: Buffer; cert: Buffer } | null {
   try {
