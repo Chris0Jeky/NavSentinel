@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).
   - Another destination, a `_top`/`_self`/`_parent` or named target, a late open, a replayed or untrusted click, and a click elsewhere all stay gated.
 - **Fewer false alarms when you copy something, and more fake checks caught.** Copying a coupon code or a share link from a pop-up that says "copy and paste" no longer raises the fake verification warning, and copying an install command from an ordinary page or pop-up is left alone more often. Heedline now also knows wording that current fake checks use, such as "Verify that you are human", "Windows Button + R" and "Open File Explorer and select the address bar", and the command `irm … | iex`.
+  - Fake checks in other languages are caught too. The steps "Windows-Taste + R", "touche Windows + R" and "Windowsキー＋R" count like "Win + R", and so does "I am not a robot" or "you are human" in twelve languages beside a copied command.
 - **The Protection Center says when a sign-in code was stopped.** A pasted sign-in code that Heedline kept out of a page was listed as a password paste warning "without a block" (#1217).
 
 ### Security

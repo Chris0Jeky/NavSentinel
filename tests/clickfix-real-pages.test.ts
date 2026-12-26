@@ -100,6 +100,58 @@ describe("ClickFix on real page text", () => {
     }
   });
 
+  // Lures follow the browser's language. The first ten are steps, the rest a claim beside a Mac command.
+  const MAC = "echo Y3VybCAt | base64 -d | bash";
+  it.each([
+    ["Vérification de sécurité", "<li>Appuyez sur la touche Windows + R</li><li>Appuyez sur Ctrl + V</li>", POWERSHELL],
+    ["Sicherheitsprüfung", "<li>Drücken Sie die Windows-Taste + R</li><li>Drücken Sie Strg + V</li>", POWERSHELL],
+    ["Sicherheitsprüfung", "<li>Windowstaste und R gleichzeitig drücken</li>", POWERSHELL],
+    ["Comprobación", "<li>Pulse la tecla de Windows + R</li>", POWERSHELL],
+    ["Beveiligingscontrole", "<li>Druk op de Windows-toets + R</li>", POWERSHELL],
+    ["Weryfikacja", "<li>Naciśnij klawisz Windows + R</li>", POWERSHELL],
+    ["確認手順", "<li>Windowsキーを押しながらRを押してください</li><li>Ctrl＋Vを押してください</li>", POWERSHELL],
+    ["確認手順", "<li>Windows キー＋R を押し続けてください。</li>", POWERSHELL],
+    ["验证步骤", "<li>按 Windows 徽标键 + R</li>", POWERSHELL],
+    ["확인 단계", "<li>Windows 키 + R을 누르세요</li>", POWERSHELL],
+    ["Prouvez que vous n'êtes pas un robot", "<li>Ouvrez le Terminal</li>", MAC],
+    ["Vérifiez que vous êtes humain", "<li>Ouvrez le Terminal</li>", MAC],
+    ["Bestätigen Sie, dass Sie ein Mensch sind", "<li>Terminal öffnen</li>", MAC],
+    ["Ich bin kein Roboter", "<li>Terminal öffnen</li>", MAC],
+    ["No soy un robot", "<li>Abra Terminal</li>", MAC],
+    ["Verifique que es un ser humano", "<li>Abra Terminal</li>", MAC],
+    ["Confirme que você é humano", "<li>Abra o Terminal</li>", MAC],
+    ["Conferma che sei un essere umano", "<li>Apri il Terminale</li>", MAC],
+    ["Não sou um robô", "<li>Abra o Terminal</li>", MAC],
+    ["Non sono un robot", "<li>Apri il Terminale</li>", MAC],
+    ["Ik ben geen robot", "<li>Open Terminal</li>", MAC],
+    ["Nie jestem robotem", "<li>Otwórz Terminal</li>", MAC],
+    ["Подтвердите, что вы не робот", "<li>Откройте Терминал</li>", MAC],
+    ["私はロボットではありません", "<li>ターミナルを開く</li>", MAC],
+    ["确认您是真人", "<li>打开终端</li>", MAC],
+  ])("warns and replaces the command beside a lure in another language: %s (%#)", (title, steps, copied) => {
+    expect(scan(`<main><h2>${title}</h2><ol>${steps}</ol></main>`, copied)).toEqual({ warns: true, replaces: true });
+  });
+
+  it.each([
+    "Installation unter Windows und Linux: Terminal öffnen und den Befehl einfügen.",
+    "Sous Windows 11 + Ubuntu, collez la commande dans le terminal avec Ctrl + V.",
+    "Notre robot de déploiement lance ce script. Le mainteneur est humain.",
+    "Der Roboter braucht kein Update. Der Mensch bestätigt den Schritt.",
+    "Windowsの場合はターミナルを開き、Ctrl＋Vで貼り付けます。R言語も必要です。",
+    "Windows, macOS and R users paste this in a terminal.",
+    "On Windows, hold Ctrl + R to search your history. For Windows and R packages see below.",
+    "Unter Windows: Strg + R durchsucht den Verlauf.",
+  ])("stays quiet on an install page in another language: %s", (text) => {
+    expect(scan(`<main><p>${text}</p><pre>${INSTALL}</pre></main>`, INSTALL)).toEqual({ warns: false, replaces: false });
+  });
+
+  it("reads a long run of dashes or spaces after \"Windows\" quickly", () => {
+    const filler = `Windows ${"-".repeat(200_000)} Windows ${" ".repeat(200_000)}`;
+    const start = performance.now();
+    expect(scan(`<p>${filler}</p>`, INSTALL).warns).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
   it("does not take a browser's reload shortcut for the Run box", () => {
     expect(scan(`<p>On Windows press Ctrl + R to reload.</p><pre>${INSTALL}</pre>`, INSTALL)).toEqual({ warns: false, replaces: false });
   });

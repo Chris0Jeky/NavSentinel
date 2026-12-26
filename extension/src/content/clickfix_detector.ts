@@ -86,6 +86,11 @@ const CAPTCHA_PATTERNS: RegExp[] = [
   /verify\s+(?:that\s+)?you\s+are\s+(?:not\s+)?(?:a\s+)?(?:bot|robot)/i,
   /anti[\s-]?bot\s+verification/i,
   /confirm\s+you\s+are\s+(?:a\s+)?human/i,
+  // "I am not a robot" and "you are human" as the same lures say them to people whose browser
+  // is set to another language: de, nl, fr, es, pt, it, pl, ru, uk, ja, zh, ko.
+  /(?:\b(?:kein|geen|pas\s+un|no\s+(?:soy|eres|es)\s+un|n[ãa]o\s+(?:sou|é)\s+um|non\s+(?:sono|sei)\s+un)\s+rob[oô](?:t(?:er)?)?|nie\s+jeste[mś]\s+robotem)(?!\w)/i,
+  /(?:ein\s+mensch\s+sind|een\s+mens\s+bent|êtes\s+(?:bien\s+)?(?:un\s+)?(?:être\s+)?humain|(?:\b(?:eres|es|sei)|\sé)\s+(?:u[nm]o?\s+)?(?:ser\s+|essere\s+)?h?umano|jesteś\s+człowiekiem)/i,
+  /(?:не|вы|ви)\s+(?:робот|человек|людина)|ロボットではありません|人間であること|是真人|不是[机機]器人|로봇이\s*아닙니다/i,
 ];
 
 /**
@@ -95,8 +100,12 @@ const CAPTCHA_PATTERNS: RegExp[] = [
  * a command-like clipboard write to detect without an overlay (#1167).
  */
 const RUN_DIALOG_PATTERNS: RegExp[] = [
-  // Win+R, Windows+R, Windows key + R, ⊞ Win + R; Win+X is the admin-shell variant.
-  /\bwin(?:dows)?(?:[\s-]+(?:logo\s+)?(?:key|button))?[\s"“”⊞]*\+\s*[rx]\b/i,
+  // Win+R, Windows key + R, Windows-Taste + R, Windowsキー＋R: any two words may name the key,
+  // but not another key ("On Windows press Ctrl + R"). Win+X is the admin-shell variant.
+  /\bwin(?:dows)?(?:\s*(?!ctrl|strg|alt|shift|cmd)[^\s\d+＋.,]{1,12}){0,2}[\s"“”⊞]*[+＋]\s*[rx]\b/i,
+  // The same with a word for the plus: "Windows key and R", "touche Windows et R".
+  /(?:\bwin(?:dows)?[\s-]*(?:key|button|taste)|(?:touche|tecla|tasto)\s+windows)\s+(?:and|und|et|[ye])\s+(?:the\s+|die\s+)?[rx]\b/i,
+  /windows\s*キーを押しながら\s*[rx]/i,
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
@@ -118,7 +127,7 @@ const TERMINAL_PATTERNS: RegExp[] = [
 /** The rest is ordinary beside a coupon code or a share link, so alone it says little. */
 const INSTRUCTION_PATTERNS: RegExp[] = [
   ...TERMINAL_PATTERNS,
-  /press\s+ctrl\s*\+\s*v/i,
+  /\b(?:ctrl|strg)\s*[+＋]\s*v\b/i,
   /ctrl\s*\+\s*l\b/i,
   /copy\s+and\s+paste/i,
   /press\s+enter\s+to\s+(?:verify|confirm|continue)/i,
