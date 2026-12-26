@@ -183,13 +183,16 @@ describe("detectBrandInDomain", () => {
 
   it("leaves a company's own GitLab or GitHub server alone", () => {
     for (const host of ["gitlab.northwind.example", "github.northwind.co.uk", "gitlab.int.northwind.example",
-      "github.cobalt.example", "gitlab.comet.example", "github.logistics.example", "github.accountants.example"]) {
+      "github.cobalt.example", "gitlab.comet.example", "github.logistics.example", "github.accountants.example",
+      "github.authors.example", "gitlab.network.example", "github.organic.example"]) {
       expect(detectSubdomainStuffing(host)).toBeNull();
     }
     for (const host of ["gitlab.com.northwind.example", "git1ab.northwind.example", "gitlab-login.northwind.example",
       "login.github.northwind.example", "gitlab.vercel.app", "github.com-login.example", "github.io.northwind.example", "gitlab.paypal.northwind.example",
       "github.c0m.northwind.example", "github.corn.northwind.example", "github.co.northwind.example", "github.i0.northwind.example",
-      "github.secure-login.top", "gitlab.my-signin.example", "github.verify-access.example", "github.weebly.com", "gitlab.glitch.me"]) {
+      "github.secure-login.top", "gitlab.my-signin.example", "github.verify-access.example", "github.weebly.com", "gitlab.glitch.me",
+      "github.login.northwind.example", "gitlab.verify.northwind.example", "github.secure-auth.top", "github.sso-portal.top", "github.2fa-reset.top",
+      "github.l0gin.top", "github.net.northwind.example", "github.jimdofree.com", "gitlab.webnode.page"]) {
       expect(detectSubdomainStuffing(host), host).not.toBeNull();
     }
     // "github" with a Cyrillic i.
