@@ -31,7 +31,7 @@ test("a page that gives a false reason to allow notifications is named, an ordin
       expect(await page.evaluate(() => Notification.permission), "the page may still ask").toBe("default");
       await waitForNavSentinelBridge(page);
       if (warned) {
-        expect(await waitForToastMatch(page, /wants you to press Allow/, 12_000)).toContain("news-video.test");
+        expect(await waitForToastMatch(page, /may send notifications, press Block/, 12_000)).toContain("news-video.test");
       } else {
         await page.waitForTimeout(8_000);
         expect(await readToastText(page)).toBeNull();
