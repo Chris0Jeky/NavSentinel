@@ -19,7 +19,7 @@
  *
  * Packed form (packTrie): one line per top-level suffix, without its closing "}", in which
  * a symbol no label can contain stands for a repeated run of text. A symbol is one
- * character, or "'" or "~" and one character once those run out. PSL_WORDS lists the runs,
+ * character, or one of ' ~ ^ _ and one character once those run out. PSL_WORDS lists the runs,
  * space-separated, each behind its symbol; a run may use the symbols listed before it.
  * domain.ts unpacks only the line of the top-level suffix it is asked about.
  *
@@ -203,12 +203,12 @@ export function renderTrieModule({ words, lines }) {
 }
 
 // Never part of a label or of the text form; quotes, backslash, backtick and "$" would need care in a JS string.
-const SHORT_SYMBOLS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#%&()./:;<=>?@[]^_|"];
+const SHORT_SYMBOLS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#%&()./:;<=>?@[]|"];
 // "'" costs nothing extra because the built module holds the table in double quotes or a template literal.
-const PACK_SYMBOLS = ["", "'", "~"].flatMap((lead) =>
+const PACK_SYMBOLS = ["", ..."'~^_"].flatMap((lead) =>
   [...(lead && "abcdefghijklmnopqrstuvwxyz0123456789"), ...SHORT_SYMBOLS].map((code) => lead + code));
 /** One symbol, or one character that is not part of any. */
-const PACK_TOKEN = /['~]?[^]/g;
+const PACK_TOKEN = /['~^_]?[^]/g;
 const MAX_RUN = 40;
 
 /** The run of text whose replacement by a symbol of this size saves the most characters, or "" when none pays for itself. */
@@ -216,7 +216,7 @@ function bestRun(text, size) {
   let best = "";
   let bestGain = 0;
   // A run holds whole symbols, never half of a two-character one.
-  let starts = Array.from(text, (_, index) => index).filter((index) => !/['~]/.test(text[index - 1] ?? ""));
+  let starts = Array.from(text, (_, index) => index).filter((index) => !/['~^_]/.test(text[index - 1] ?? ""));
   for (let length = size + 1; length <= MAX_RUN && starts.length > 0; length++) {
     const seen = new Map();
     for (const start of starts) {
@@ -235,7 +235,7 @@ function bestRun(text, size) {
       if (entry.starts.length < 2) continue;
       for (const start of entry.starts) starts.push(start);
       const gain = (length - size) * entry.count - length - size - 1;
-      if (gain > bestGain && !/['~]$/.test(run)) [best, bestGain] = [run, gain];
+      if (gain > bestGain && !/['~^_]$/.test(run)) [best, bestGain] = [run, gain];
     }
     starts.sort((a, b) => a - b);
   }
@@ -257,13 +257,13 @@ export function packTrie(trie) {
   let packed = bodies.join("\n");
   const plain = encodeTrie(trie);
   // "$" stays out: "${" would end the template literal the build may hold the table in.
-  const taken = [...SHORT_SYMBOLS, "'", "~", "$"].find((symbol) => plain.includes(symbol));
+  const taken = [...SHORT_SYMBOLS, ..."'~^_$"].find((symbol) => plain.includes(symbol));
   if (taken) throw new Error(`PSL label contains the pack symbol ${taken}`);
   let words = [];
   for (const symbol of PACK_SYMBOLS) {
     const run = bestRun(packed, symbol.length);
     if (!run) break;
-    packed = packed.replace(new RegExp(`(?<!['~])${run.replace(/[^a-z0-9]/gi, "\\$&")}`, "g"), symbol);
+    packed = packed.replace(new RegExp(`(?<!['~^_])${run.replace(/[^a-z0-9]/gi, "\\$&")}`, "g"), symbol);
     words.push(symbol + run);
   }
   // The runs were found in the order of what each saved then. Now that every use is known, the
