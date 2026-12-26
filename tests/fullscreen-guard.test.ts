@@ -67,12 +67,17 @@ describe("isScarewareFullscreen", () => {
     "Access to this PC has been blocked for security reasons. Threat detected: Trojan Spyware. Contact Windows Support: +1-888-555-0142",
     "Your computer has been locked. Virus detected. Call 1800 555 014",
     "Your computer has been locked. Virus detected. Call 1300 555 014",
+    "Your computer has been locked. Virus detected. Call (1800) 555 014",
+    "Your Windows PC has been blocked. Virus detected. Call 1 800 555 014",
+    "Access to this computer has been blocked. Error code 0x80070005. Call 1-800-555-0142",
   ])("flags reported scam wording: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
   });
 
   it.each([
     "Windows was blocked from restarting by an update. Help desk: +1-855-555-0142",
+    "Exam in progress. Pop-up windows have been blocked. Do not close this window. Support: 1-800-555-0142",
+    "Windows is locked while updates install. Do not turn off your PC. Help desk: 1-800-555-0142",
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
   ])("leaves a help desk's own notice alone: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
