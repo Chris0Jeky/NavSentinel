@@ -389,7 +389,7 @@ describe("service worker rollback gating", () => {
   describe("a form that takes the tab from inside a frame (#898)", () => {
     const TOP = "https://page.test/";
     const commit = async (
-      submits: Array<{ frameId: number; own?: boolean | number; left?: boolean; at: number }>,
+      submits: Array<{ frameId: number; own?: boolean | number; left?: boolean; held?: boolean; at: number }>,
       options: { at?: number; url?: string; allow?: boolean; beginAt?: number; fails?: boolean } = {}
     ) => {
       const mock = createChromeMock();
@@ -410,10 +410,11 @@ describe("service worker rollback gating", () => {
         mock.emitBeforeNavigate(details);
         if (options.fails) mock.emitErrorOccurred(details);
       };
-      for (const { at, frameId, own, left } of submits) {
+      for (const { at, frameId, own, left, held } of submits) {
         if (at > beginAt) begin();
         vi.setSystemTime(start + at);
-        mock.dispatchRuntimeMessage({ type: "ns-submit", own, left }, { tab, frameId });
+        mock.dispatchRuntimeMessage(
+          held ? { type: "ns-nav-allow", ttlMs: 0 } : { type: "ns-submit", own, left }, { tab, frameId });
       }
       if (options.allow) mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url }, { tab, frameId: 3 });
       begin();
@@ -470,6 +471,15 @@ describe("service worker rollback gating", () => {
         [{ frameId: 3, at: 18_000, own: 1_000, left: true }, { frameId: 3, at: 19_000 }, { frameId: 4, at: 19_900 }], {}, true],
       ["two clicked frames moved on and the first one's next page posted",
         [{ frameId: 3, at: 17_000, own: 1_000, left: true }, { frameId: 4, at: 18_000, own: 500, left: true }, { frameId: 3, at: 19_900 }], {}, false],
+      ["the next page's post is heard of before the clicked page has left",
+        [{ frameId: 3, at: 19_000 }, { frameId: 3, at: 19_005, own: 1_000, left: true }], {}, false],
+      ["a frame's script posted before the click that took the frame to another page",
+        [{ frameId: 3, at: 17_000 }, { frameId: 3, at: 19_005, own: 1_000, left: true }], {}, true],
+      ["the next page's post in time is reported again after the click's time",
+        [{ frameId: 3, at: 15_100, own: 100, left: true }, { frameId: 3, at: 19_900 }, { frameId: 3, at: 20_100 }],
+        { beginAt: 19_950, at: 21_000 }, false],
+      ["a click in the clicked frame's next page was held",
+        [{ frameId: 3, at: 17_000, own: 100, left: true }, { frameId: 3, at: 18_000, held: true }, { frameId: 3, at: 19_900 }], {}, true],
       ["a frame posted after a click in it", [{ ...child, own: 5_000 }], {}, false],
       ["the clicked frame posted again within 5 s of the click",
         [{ frameId: 3, at: 17_000, own: 5_000 }, { frameId: 3, at: 19_900, own: 5_000 }], {}, false],

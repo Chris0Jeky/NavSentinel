@@ -931,6 +931,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
         if (message.ttlMs === 0) {
           allowUntilByTab.delete(tabId);
           gestureUntilByTab.delete(tabId);
+          leftClickByFrame.delete(sender.frameId ?? 0);
           swState.persistMap(gestureUntilByTab, "gestureUntil");
         }
         swState.persistMap(allowUntilByTab, "allowUntil");
@@ -955,11 +956,17 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (message.left) {
         if (leftClickByFrame.size > 50) leftClickByFrame.clear();
         leftClickByFrame.set(frame, ts);
+        // The next page may run in another process, so its form can be heard of first.
+        const sent = lastSubmitByTab.get(tabId);
+        if (sent?.by !== frame || sent.ts < ts || sent.ts - ts >= TOP_SUBMIT_MS) return;
+        lastSubmitByTab.set(tabId, { by: -frame, ts });
+        swState.persistMap(lastSubmitByTab, "lastSubmit");
         return;
       }
       const leftAt = leftClickByFrame.get(frame) ?? 0;
       const own = message.own || ts - leftAt < TOP_SUBMIT_MS;
-      if (!message.own && own) ts = leftAt;
+      // One form can be reported twice; the second report must still find the first recent.
+      if (!message.own && own) ts = Math.max(leftAt, ts - TOP_SUBMIT_MS + 1_000);
       const by = own ? -frame : frame;
       const last = lastSubmitByTab.get(tabId);
       // The page's own submit may still be waiting for its server when a frame submits too.
