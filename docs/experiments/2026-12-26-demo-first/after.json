@@ -1,0 +1,196 @@
+[
+  {
+    "primary_top_px": 759,
+    "primary_fully_in_initial_viewport": true,
+    "viewport": "desktop",
+    "dimensions": [
+      1440,
+      900
+    ],
+    "nav": [
+      "Demo",
+      "What it watches",
+      "Limits",
+      "Developer setup",
+      "Privacy",
+      "Source"
+    ],
+    "hero": [
+      "Try the demo",
+      "Developer setup (Chrome)"
+    ],
+    "primary_href": "#demo",
+    "overflow": 0,
+    "initial_tab_route": [
+      "Skip to content",
+      "Heedline",
+      "Demo"
+    ],
+    "first_destination": "demo",
+    "focus_on_arrival": "demo",
+    "to_ticket_tabs": [
+      "Open my ticket"
+    ],
+    "next_control": "Allow",
+    "completed_illustration": true,
+    "reverse_next_control": "Try it again",
+    "reset_to_start": true,
+    "hero_destination": "demo",
+    "to_setup_tabs": [
+      "Skip to content",
+      "Heedline",
+      "Demo",
+      "What it watches",
+      "Limits",
+      "Developer setup",
+      "Privacy",
+      "Source",
+      "Try the demo",
+      "Developer setup (Chrome)"
+    ],
+    "setup_target": "install",
+    "setup_focus": "install",
+    "setup_contract": {
+      "Chrome 119": true,
+      "Git": true,
+      "Node.js": true,
+      "npm ci": true,
+      "npm run build": true,
+      "extension/dist": true,
+      "Heedline card": true,
+      "Remove": true
+    },
+    "privacy_route": "/NavSentinel/#demo",
+    "page_errors": [],
+    "external_requests": [],
+    "chromium": "151.0.7922.34"
+  },
+  {
+    "primary_top_px": 575,
+    "primary_fully_in_initial_viewport": true,
+    "viewport": "mobile",
+    "dimensions": [
+      390,
+      844
+    ],
+    "nav": [
+      "Demo",
+      "What it watches",
+      "Limits",
+      "Developer setup",
+      "Privacy",
+      "Source"
+    ],
+    "hero": [
+      "Try the demo",
+      "Developer setup (Chrome)"
+    ],
+    "primary_href": "#demo",
+    "overflow": 0,
+    "initial_tab_route": [
+      "Skip to content",
+      "Heedline",
+      "Demo"
+    ],
+    "first_destination": "demo",
+    "focus_on_arrival": "demo",
+    "to_ticket_tabs": [
+      "Open my ticket"
+    ],
+    "next_control": "Allow",
+    "completed_illustration": true,
+    "reverse_next_control": "Try it again",
+    "reset_to_start": true,
+    "hero_destination": "demo",
+    "to_setup_tabs": [
+      "Skip to content",
+      "Heedline",
+      "Demo",
+      "Developer setup",
+      "Privacy",
+      "Source",
+      "Try the demo",
+      "Developer setup (Chrome)"
+    ],
+    "setup_target": "install",
+    "setup_focus": "install",
+    "setup_contract": {
+      "Chrome 119": true,
+      "Git": true,
+      "Node.js": true,
+      "npm ci": true,
+      "npm run build": true,
+      "extension/dist": true,
+      "Heedline card": true,
+      "Remove": true
+    },
+    "privacy_route": "/NavSentinel/#demo",
+    "page_errors": [],
+    "external_requests": [],
+    "chromium": "151.0.7922.34"
+  },
+  {
+    "primary_top_px": 647,
+    "primary_fully_in_initial_viewport": true,
+    "viewport": "narrow",
+    "dimensions": [
+      320,
+      740
+    ],
+    "nav": [
+      "Demo",
+      "What it watches",
+      "Limits",
+      "Developer setup",
+      "Privacy",
+      "Source"
+    ],
+    "hero": [
+      "Try the demo",
+      "Developer setup (Chrome)"
+    ],
+    "primary_href": "#demo",
+    "overflow": 0,
+    "initial_tab_route": [
+      "Skip to content",
+      "Heedline",
+      "Demo"
+    ],
+    "first_destination": "demo",
+    "focus_on_arrival": "demo",
+    "to_ticket_tabs": [
+      "Open my ticket"
+    ],
+    "next_control": "Allow",
+    "completed_illustration": true,
+    "reverse_next_control": "Try it again",
+    "reset_to_start": true,
+    "hero_destination": "demo",
+    "to_setup_tabs": [
+      "Skip to content",
+      "Heedline",
+      "Demo",
+      "Developer setup",
+      "Privacy",
+      "Source",
+      "Try the demo",
+      "Developer setup (Chrome)"
+    ],
+    "setup_target": "install",
+    "setup_focus": "install",
+    "setup_contract": {
+      "Chrome 119": true,
+      "Git": true,
+      "Node.js": true,
+      "npm ci": true,
+      "npm run build": true,
+      "extension/dist": true,
+      "Heedline card": true,
+      "Remove": true
+    },
+    "privacy_route": "/NavSentinel/#demo",
+    "page_errors": [],
+    "external_requests": [],
+    "chromium": "151.0.7922.34"
+  }
+]

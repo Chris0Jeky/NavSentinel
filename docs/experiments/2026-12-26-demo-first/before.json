@@ -1,0 +1,224 @@
+[
+  {
+    "primary_top_px": 799,
+    "primary_fully_in_initial_viewport": true,
+    "viewport": "desktop",
+    "dimensions": [
+      1440,
+      900
+    ],
+    "nav": [
+      "What it watches",
+      "Limits",
+      "Install",
+      "Privacy",
+      "Source"
+    ],
+    "hero": [
+      "Install it yourself",
+      "Read the source"
+    ],
+    "primary_href": "#install",
+    "overflow": 0,
+    "initial_tab_route": [
+      "Skip to content",
+      "Heedline",
+      "What it watches",
+      "Limits",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself"
+    ],
+    "first_destination": "install",
+    "focus_on_arrival": "body",
+    "to_ticket_tabs": [
+      "Skip to content",
+      "Heedline",
+      "What it watches",
+      "Limits",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself",
+      "Read the source",
+      "honest limits",
+      "Open my ticket"
+    ],
+    "next_control": "Allow",
+    "completed_illustration": true,
+    "reverse_next_control": "Try it again",
+    "reset_to_start": true,
+    "hero_destination": "install",
+    "to_setup_tabs": [
+      "Skip to content",
+      "Heedline",
+      "What it watches",
+      "Limits",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself"
+    ],
+    "setup_target": "install",
+    "setup_focus": "body",
+    "setup_contract": {
+      "Chrome 119": true,
+      "Git": true,
+      "Node.js": true,
+      "npm ci": false,
+      "npm run build": true,
+      "extension/dist": true,
+      "Heedline card": false,
+      "Remove": false
+    },
+    "privacy_route": null,
+    "page_errors": [],
+    "external_requests": [],
+    "chromium": "151.0.7922.34"
+  },
+  {
+    "primary_top_px": 1055,
+    "primary_fully_in_initial_viewport": false,
+    "viewport": "mobile",
+    "dimensions": [
+      390,
+      844
+    ],
+    "nav": [
+      "What it watches",
+      "Limits",
+      "Install",
+      "Privacy",
+      "Source"
+    ],
+    "hero": [
+      "Install it yourself",
+      "Read the source"
+    ],
+    "primary_href": "#install",
+    "overflow": 0,
+    "initial_tab_route": [
+      "Skip to content",
+      "Heedline",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself"
+    ],
+    "first_destination": "install",
+    "focus_on_arrival": "body",
+    "to_ticket_tabs": [
+      "Skip to content",
+      "Heedline",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself",
+      "Read the source",
+      "honest limits",
+      "Open my ticket"
+    ],
+    "next_control": "Allow",
+    "completed_illustration": true,
+    "reverse_next_control": "Try it again",
+    "reset_to_start": true,
+    "hero_destination": "install",
+    "to_setup_tabs": [
+      "Skip to content",
+      "Heedline",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself"
+    ],
+    "setup_target": "install",
+    "setup_focus": "body",
+    "setup_contract": {
+      "Chrome 119": true,
+      "Git": true,
+      "Node.js": true,
+      "npm ci": false,
+      "npm run build": true,
+      "extension/dist": true,
+      "Heedline card": false,
+      "Remove": false
+    },
+    "privacy_route": null,
+    "page_errors": [],
+    "external_requests": [],
+    "chromium": "151.0.7922.34"
+  },
+  {
+    "primary_top_px": 993,
+    "primary_fully_in_initial_viewport": false,
+    "viewport": "narrow",
+    "dimensions": [
+      320,
+      740
+    ],
+    "nav": [
+      "What it watches",
+      "Limits",
+      "Install",
+      "Privacy",
+      "Source"
+    ],
+    "hero": [
+      "Install it yourself",
+      "Read the source"
+    ],
+    "primary_href": "#install",
+    "overflow": 0,
+    "initial_tab_route": [
+      "Skip to content",
+      "Heedline",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself"
+    ],
+    "first_destination": "install",
+    "focus_on_arrival": "body",
+    "to_ticket_tabs": [
+      "Skip to content",
+      "Heedline",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself",
+      "Read the source",
+      "honest limits",
+      "Open my ticket"
+    ],
+    "next_control": "Allow",
+    "completed_illustration": true,
+    "reverse_next_control": "Try it again",
+    "reset_to_start": true,
+    "hero_destination": "install",
+    "to_setup_tabs": [
+      "Skip to content",
+      "Heedline",
+      "Install",
+      "Privacy",
+      "Source",
+      "Install it yourself"
+    ],
+    "setup_target": "install",
+    "setup_focus": "body",
+    "setup_contract": {
+      "Chrome 119": true,
+      "Git": true,
+      "Node.js": true,
+      "npm ci": false,
+      "npm run build": true,
+      "extension/dist": true,
+      "Heedline card": false,
+      "Remove": false
+    },
+    "privacy_route": null,
+    "page_errors": [],
+    "external_requests": [],
+    "chromium": "151.0.7922.34"
+  }
+]

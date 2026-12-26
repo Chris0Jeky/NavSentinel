@@ -30,7 +30,7 @@ code { font: .92em var(--mono); background: color-mix(in oklab, var(--ink) 8%, t
 
 .site-header .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 2rem; padding-block: 1.2rem }
 .brand { display: inline-flex; align-items: center; gap: .6rem; margin-right: auto; font: 650 1.3rem var(--display); letter-spacing: -.02em; color: var(--ink); text-decoration: none }
-.site-nav { display: flex; gap: 1.6rem }
+.site-nav { display: flex; flex-wrap: wrap; gap: 0 1.6rem }
 .site-nav a { color: var(--ink); text-decoration: none; padding-block: .7rem }
 .site-nav a:hover { text-decoration: underline }
 .site-nav a[aria-current] { text-decoration: underline; text-decoration-color: var(--notice); text-decoration-thickness: 3px }
@@ -235,9 +235,11 @@ article.prose ul { padding-left: 1.2rem; display: grid; gap: .6rem }
 @media (max-width: 30rem) { .gap-list, .decide { gap: 2rem 1.25rem } .decide b { font-size: 1.25rem } }
 @media (max-width: 56rem) {
   .hide-sm { display: none }
-  .site-nav { gap: 1.2rem }
-  .cover { display: block }
-  .cover h1 { margin-right: 0 }
+  .site-nav { gap: 0 1.2rem }
+  .cover { display: flex; flex-direction: column }
+  .cover h1 { align-self: flex-start; margin-right: 0 }
+  /* On small screens, lead with what the visitor can do; the decorative art follows. */
+  .cover .art { order: 1 }
   .art { width: 118%; margin: .6rem -6% 0 }
   .exhibit figure, .two-col, .trick .wrap { grid-template-columns: minmax(0, 1fr) }
   .toast::before { right: auto; left: 2rem; top: auto; bottom: 100%; width: 3px; height: 1.5rem }

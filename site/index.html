@@ -25,9 +25,10 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="assets/heedline.svg" alt="" width="30" height="30">Heedline</a>
       <nav class="site-nav" aria-label="Primary">
+        <a href="#demo">Demo</a>
         <a href="#watches" class="hide-sm">What it watches</a>
         <a href="#limits" class="hide-sm">Limits</a>
-        <a href="#install">Install</a>
+        <a href="#install">Developer setup</a>
         <a href="privacy.html">Privacy</a>
         <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
       </nav>
@@ -47,10 +48,10 @@
         <div class="cells"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
       </div>
       <div class="answer">
-        <p class="lede">Heedline watches the instant a website turns your click, a copy to your clipboard or a password you type into something consequential, and steps in before it lands. It explains why. It runs entirely in your browser and sends nothing anywhere.</p>
+        <p class="lede">Heedline is a pre-alpha Chrome extension. It checks clicks, clipboard writes and password forms locally. Try the harmless two-click demo: no install or permissions needed.</p>
         <div class="actions">
-          <a class="button primary" href="#install">Install it yourself</a>
-          <a class="button" href="https://github.com/Chris0Jeky/NavSentinel">Read the source</a>
+          <a class="button primary" href="#demo">Try the demo</a>
+          <a class="button" href="#install">Developer setup (Chrome)</a>
         </div>
         <p class="fineprint">A free, GPL-3.0 licensed Chrome extension, still pre-alpha. Not yet in the Chrome Web Store, not independently audited. See the <a href="#limits">honest limits</a>.</p>
       </div>
@@ -96,11 +97,11 @@
       </div>
     </section>
 
-    <section class="trick" data-palette aria-labelledby="trick-title">
+    <section id="demo" tabindex="-1" class="trick" data-palette aria-labelledby="trick-title">
       <form class="wrap" autocomplete="off">
         <div class="told">
-          <h2 id="trick-title">Fall for one, safely.</h2>
-          <p class="before">Double-click the ticket button on this pretend page, at your usual speed. Then look at what you pressed.</p>
+          <h2 id="trick-title">Demo: the ticket that moves.</h2>
+          <p class="before">Press the ticket button twice in the same spot to see what changes. This is a simulation: no windows open and no permissions are granted.</p>
           <div class="result" aria-live="polite">
             <p class="between"><strong>The page has changed under your cursor.</strong> In a real double click you would not have had time to notice. Press the same spot again to finish it.</p>
             <div class="after">
@@ -219,16 +220,17 @@
       </div>
     </section>
 
-    <section id="install" aria-labelledby="install-title">
+    <section id="install" tabindex="-1" aria-labelledby="install-title">
       <div class="wrap two-col">
         <div>
-          <h2 id="install-title">Build it and load it.</h2>
-          <p class="section-intro">Heedline is not in the Chrome Web Store yet. You load it yourself in Chrome's developer mode. This page describes the current code, and building it is the way to get exactly that. You need Chrome 119 or newer, Git and Node.js (20.19+, 22.13+ or 24+).</p>
+          <h2 id="install-title">Developer setup for Chrome</h2>
+          <p class="section-intro">This is an unpacked pre-alpha extension, not a Chrome Web Store install. To build it on your computer, use desktop Chrome 119 or newer, Git and a supported Node.js version (20.19.x or later 20.x; 22.13.x or later 22.x; or 24+). Just looking around? <a href="#demo">Try the demo instead</a>.</p>
           <ol class="steps">
-            <li><span><strong>Get the code</strong> from the <a href="https://github.com/Chris0Jeky/NavSentinel">source repository</a> and, in its folder, run <code>npm install</code> then <code>npm run build</code>. The build lands in <code>extension/dist</code>.</span></li>
+            <li><span><strong>Get the code</strong> from the <a href="https://github.com/Chris0Jeky/NavSentinel">source repository</a> and, in its folder, run <code>npm ci</code> then <code>npm run build</code>. The build lands in <code>extension/dist</code>.</span></li>
             <li><span><strong>Open</strong> <code>chrome://extensions</code> and switch on <strong>Developer mode</strong>.</span></li>
-            <li><span><strong>Click Load unpacked</strong> and choose the <code>extension/dist</code> folder.</span></li>
+            <li><span><strong>Click Load unpacked</strong> and choose the <code>extension/dist</code> folder inside the repository. An enabled Heedline card should now appear on the extensions page.</span></li>
             <li><span><strong>To update</strong>, pull the new code, build again and press <strong>Reload</strong> on the extension's card before reloading open tabs. Your settings and history stay.</span></li>
+            <li><span><strong>To uninstall</strong>, open <code>chrome://extensions</code>, choose <strong>Remove</strong> on the Heedline card and confirm.</span></li>
           </ol>
           <p class="callout">There is also an older pre-built zip, v0.5.0 from September 2026, on <a href="https://github.com/Chris0Jeky/NavSentinel/releases">GitHub Releases</a>. It predates the rename, so it appears as NavSentinel, and it lacks later work described here: it has no clipboard replacement, and its alert details could still keep full form and frame addresses. Prefer a build from source.</p>
         </div>
