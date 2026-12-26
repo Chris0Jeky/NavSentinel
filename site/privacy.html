@@ -36,24 +36,27 @@
       <div class="prose">
         <h1>Nothing leaves your browser.</h1>
         <p class="lede">Heedline has no servers. The extension makes no network requests, so there is nowhere for your data to go. This page explains what it looks at, what it keeps on your own computer, and how to remove it.</p>
-        <p class="meta">Last updated 11 December 2026 · describes the current code (see the note on v0.5.0 below)</p>
+        <p class="meta">Last updated 25 December 2026 · describes the current code (see the note on v0.5.0 below)</p>
 
         <ul class="summary">
           <li><b>No telemetry</b>No analytics, crash reports, usage pings or background sync.</li>
           <li><b>No account</b>Nothing to sign up for, and no cloud scoring or remote lookups.</li>
           <li><b>No passwords stored</b>It checks where a password is going, never what it is.</li>
-          <li><b>No clipboard kept</b>Copied and pasted text is checked in the moment and dropped.</li>
+          <li><b>No clipboard kept</b>Copied and pasted text is checked in the moment and never saved. A stopped sign-in code can stay in the page's memory until you leave the page.</li>
         </ul>
       </div>
     </div>
 
     <div class="wrap">
       <article class="prose">
+        <h2>It asks first</h2>
+        <p>After you install it, Heedline runs on no page. A page opens that lists what it handles, and nothing starts until you press <strong>Turn on protection</strong>. You can turn it off again on the same screen, which Options → Analytics links to. Your settings and history stay until you clear them.</p>
+
         <h2>What it looks at while you browse</h2>
         <p>To judge a risky moment, Heedline briefly examines parts of the page you are on: bounded page text and markup, the page title, form and image signals, and properties of the element you clicked. This happens inside the page, at the moment it matters, and the raw content is <strong>not stored, exported or transmitted</strong>.</p>
         <h3>The clipboard</h3>
         <p>When a page writes to your clipboard, Heedline looks at that text inside the page only long enough to work out two things: how long it is and whether it looks like a command. Only those two facts are passed on. If a page swaps out what you selected during a copy (a trick called pastejacking), the extension reads the swapped-in text for the same two facts and drops it at once. Ordinary copies, where the page leaves your selection alone, are not read at all.</p>
-        <p>Pasting and dropping text is different. Heedline reads the text of each paste or drop into a page, and while password protection is on it checks whether that text is a sign-in authorization code being handed to the wrong site, a known account-takeover trick. It examines at most the first 4,096 characters, in memory, and never stores or sends the text. If it blocks a paste, the journal records the page address, not the text; if you then choose to allow that paste once, the text stays in the page's memory until you paste it again or leave the page.</p>
+        <p>Pasting and dropping text is different. While password protection is on, Heedline reads the text of each paste or drop into a page and checks whether it is a sign-in authorization code being handed to the wrong site, a known account-takeover trick. It examines at most the first 4,096 characters, in memory, and never stores or sends the text. If it blocks a paste, the journal records the page address, not the text. Heedline keeps the text in memory on that page while its notice or window waits, and drops it if you refuse. "Allow once" lasts one minute. If you do not use it, or another Heedline notice replaces this one, the text can stay in memory until you leave the page.</p>
         <p>On a high-confidence fake-CAPTCHA detection in Smart or Strict mode, Heedline tries to overwrite the clipboard with a fixed warning sentence so that pasting runs nothing. It does not read the clipboard to do this.</p>
 
         <h2>What it keeps on your computer</h2>
@@ -62,18 +65,18 @@
           <table>
             <thead><tr><th scope="col">Data</th><th scope="col">How much, how long</th></tr></thead>
             <tbody>
-              <tr><td>Settings</td><td>Until you change them or remove the extension.</td></tr>
+              <tr><td>Settings</td><td>Until you change them or remove the extension. This includes your answer to the opening question, with its date.</td></tr>
               <tr><td>Trusted sites and allowlist</td><td>Sites you chose to trust for passwords, and navigations you allowed. Kept until you remove them.</td></tr>
-              <tr><td>Event journal</td><td>What Heedline did and why. 300 entries by default (you can set 50 to 5,000); the oldest drop off.</td></tr>
+              <tr><td>Event journal</td><td>What Heedline did and why, including page moves and sign-ins that gave no warning, and your own marks on events. 300 entries by default (you can set 50 to 5,000); the oldest drop off.</td></tr>
               <tr><td>Prompt outcomes</td><td>Your answers to its prompts, by site name only. The latest 500.</td></tr>
-              <tr><td>Per-site scores and profiles</td><td>Adaptive scores for up to 200 sites and behaviour profiles for up to 500, which decay over time.</td></tr>
+              <tr><td>Per-site scores and profiles</td><td>Adaptive scores for up to 200 sites, worked out from your recent answers, and behaviour profiles for up to 500, which decay over time.</td></tr>
               <tr><td>Short-term counters</td><td>Navigation-category counts and 24-hour cooldowns that inform its scoring and allowlist suggestions.</td></tr>
-              <tr><td>Session state</td><td>Short-lived per-tab safety state, such as the exact address to roll back to, which can include a sign-in callback address. Cleared when the browser closes.</td></tr>
+              <tr><td>Session state</td><td>Short-lived per-tab safety state, such as the address to roll back to. The values of known sign-in parameters, such as codes and tokens, are left out of storage and stay only in memory while Heedline runs; a secret under another name, or in the path, is not recognised. Cleared when the browser closes.</td></tr>
             </tbody>
           </table>
         </div>
         <p>Journal entries can include times, site names, the outcome, risk scores, reason codes and simple details about the element you clicked. Where an entry records a page address, it keeps only the site and path: the query string and anything after <code>#</code> are dropped, and path segments that look like secrets are redacted. A path can still show which page you were on.</p>
-        <p><strong>Note on the v0.5.0 zip.</strong> The older pre-built release from September 2026 predates some of this. Its page-change alerts could still keep full form-submission and cross-site frame addresses, query strings included, and it has no clipboard replacement. A build of the current code does not have that gap.</p>
+        <p><strong>Note on the v0.5.0 zip.</strong> The older pre-built release from September 2026 predates some of this. Its page-change alerts could still keep full form-submission and cross-site frame addresses, query strings included, it starts without asking first, and it has no clipboard replacement. A build of the current code does not have those gaps.</p>
 
         <h2>What it never does</h2>
         <ul>
@@ -86,16 +89,17 @@
 
         <h2>Your controls</h2>
         <ul>
-          <li><strong>Clear behavioural data</strong> (Options → Analytics) erases the journal, prompt outcomes, per-site scores and site profiles in one step. It keeps your settings, trusted sites and allowlist, because erasing choices you made on purpose would be data loss.</li>
+          <li><strong>Clear behavioural data</strong> (Options → Analytics) erases the journal, prompt outcomes, per-site scores, site profiles and short-term counters in one step. It keeps your settings, trusted sites and allowlist, because erasing choices you made on purpose would be data loss.</li>
           <li>Narrower controls clear just the journal, just the statistics, or just the site profiles.</li>
           <li><strong>Export and import</strong> let you save your settings, lists, journal, prompt outcomes and per-site scores to a JSON file on your computer. Treat that file with care: it can reveal browsing-related history.</li>
+          <li><strong>Review assessments</strong> (Protection Center) saves a smaller file with only the events in view that you marked "Should block", "Should allow" or "Unsure". It leaves out site names, addresses and scores but keeps the times, and shows you the exact file first.</li>
           <li><strong>Removing the extension</strong> deletes everything it stored.</li>
         </ul>
         <h3>Known gaps</h3>
-        <p>We would rather tell you than have you find out. The short-term navigation-category counts and 24-hour cooldowns are not covered by <strong>Clear behavioural data</strong> and have no clear button of their own yet; removing the extension clears them. A site-profile write that is already in progress when you press the reset can survive it; pressing it again clears that.</p>
+        <p>We would rather tell you than have you find out. A site-profile or navigation-count write that is already in progress when you press <strong>Clear behavioural data</strong> can survive it; pressing it again clears that.</p>
 
         <h2>Permissions</h2>
-        <p>Heedline asks Chrome for access to all sites (its checks run inside every page and frame), <code>tabs</code> (to relate a pop-up to the page that opened it), <code>webNavigation</code> (to notice redirects and roll the main tab back) and <code>storage</code> (for the data above). It uses them only for the protection described on this site.</p>
+        <p>Heedline asks Chrome for access to all sites (its checks run inside every page and frame), <code>tabs</code> (to relate a pop-up to the page that opened it), <code>webNavigation</code> (to notice redirects and roll the main tab back), <code>scripting</code> (to start and stop its own bundled scripts when you turn protection on or off) and <code>storage</code> (for the data above). It uses them only for the protection described on this site.</p>
 
         <h2>This website</h2>
         <p>This site is a few static pages. It sets no cookies, runs no scripts and loads nothing from any other server: no outside fonts, analytics or embeds. It is served by GitHub Pages, which, like any web host, may record technical details of requests such as your IP address; see <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
