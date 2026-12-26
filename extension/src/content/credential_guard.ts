@@ -333,6 +333,8 @@ function resumeSubmit(
   };
   resumeBinding = binding;
   resumedTo.set(form, binding.approved[0]);
+  // The page has its submit now, so its next one is new.
+  inCheck.delete(form);
 
   try {
     HTMLFormElement.prototype.requestSubmit.call(form, submitter);
@@ -419,8 +421,10 @@ async function blockIfActionMutated(
   return true;
 }
 
-/** Forms whose held submit is being checked. */
-const inCheck = new WeakSet<HTMLFormElement>();
+/** Forms whose held submit is being checked: the button pressed, and when. */
+const inCheck = new WeakMap<HTMLFormElement, { by: HTMLElement | null; at: number }>();
+/** A check that hangs must not lock the form. */
+const CHECK_HOLDS_MS = 5000;
 
 async function handleSubmit(evt: SubmitEvent): Promise<void> {
   const form = evt.target;
@@ -429,15 +433,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     if (resumeBinding?.form === form) resumeBinding.event = evt;
     return;
   }
-  // The page can't disable its button while its submit is held, so the second press of a
-  // double click arrives too. Sending both would sign in or pay twice.
-  if (inCheck.has(form) && !recheckRequested.has(form)) {
-    evt.preventDefault();
-    evt.stopImmediatePropagation();
-    return;
-  }
-  if (recheckRequested.delete(form)) rechecking.add(form);
-  else rechecking.delete(form);
+  const recheck = recheckRequested.delete(form);
 
   // #227.5: when the guard is disabled, do not interpose at all. Only interpose
   // (preventDefault + synthetic resubmit) when the cached mode is not "off". While
@@ -448,7 +444,16 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
 
   evt.preventDefault();
   evt.stopImmediatePropagation();
-  inCheck.add(form);
+  // The page can't disable its button while its submit is held, so the second press of a
+  // double click arrives too. Sending both would sign in or pay twice. Another button is a
+  // new choice and goes on.
+  const at = Date.now();
+  const earlier = inCheck.get(form);
+  if (earlier && !recheck && earlier.by === submitter && at - earlier.at < CHECK_HOLDS_MS) return;
+  if (recheck) rechecking.add(form);
+  else rechecking.delete(form);
+  const held = { by: submitter, at };
+  inCheck.set(form, held);
 
   // #227.4: once the native submit is cancelled, an unexpected error before a
   // decision must fail OPEN (resume) rather than silently brick a legitimate
@@ -757,7 +762,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       console.warn("[NavSentinel] event log append failed (cred_submit_prompt/error):", logErr, "original:", e);
     }
   } finally {
-    inCheck.delete(form);
+    if (inCheck.get(form) === held) inCheck.delete(form);
   }
 }
 

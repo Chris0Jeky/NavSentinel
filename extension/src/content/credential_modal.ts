@@ -409,7 +409,8 @@ export function showCredentialModal(spec: ModalSpec): Promise<string> {
       };
       modalControlActions.set(btn, activate);
       btn.addEventListener("click", (e) => {
-        if (!e.isTrusted) return;
+        // Nor the second press of a double click on the page.
+        if (!e.isTrusted || e.detail > 1) return;
         activate(e);
       });
       footer.appendChild(btn);

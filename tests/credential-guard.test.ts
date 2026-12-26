@@ -483,6 +483,47 @@ describe("credential_guard", () => {
       expect(resumed).toHaveBeenCalledTimes(2);
     });
 
+    it("takes the page's own retry when the check failed open and its log write is slow", async () => {
+      mockGetSettings.mockRejectedValue(new Error("Extension context invalidated."));
+      mockAppendEvent.mockReturnValue(new Promise(() => {}));
+      const form = createPasswordForm();
+      const resumed = vi.fn();
+      stubRequestSubmit(form, resumed);
+      await dispatchSubmit(form);
+      await dispatchSubmit(form);
+      expect(resumed).toHaveBeenCalledTimes(2);
+    });
+
+    it("goes on with another button pressed while the first is checked", async () => {
+      mockShouldPrompt.mockReturnValue(false);
+      const form = createPasswordForm();
+      const resumed = vi.fn();
+      stubRequestSubmit(form, resumed);
+      const [forgot, signIn] = [document.createElement("button"), document.createElement("button")];
+      form.append(forgot, signIn);
+      form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: forgot }));
+      await dispatchSubmit(form, signIn);
+      expect(resumed.mock.calls.map(([button]) => button)).toEqual([forgot, signIn]);
+    });
+
+    it("lets go of a form whose check hangs", async () => {
+      mockShouldPrompt.mockReturnValue(false);
+      const form = createPasswordForm();
+      const resumed = vi.fn();
+      stubRequestSubmit(form, resumed);
+      mockGetSettings.mockReturnValueOnce(new Promise(() => {}));
+      const now = vi.spyOn(Date, "now");
+      const start = 1_000_000;
+      now.mockReturnValue(start);
+      await dispatchSubmit(form);
+      await dispatchSubmit(form);
+      expect(resumed).not.toHaveBeenCalled();
+      now.mockReturnValue(start + 5_001);
+      await dispatchSubmit(form);
+      now.mockRestore();
+      expect(resumed).toHaveBeenCalledTimes(1);
+    });
+
     it("asks again when the form is sent while its prompt is open", async () => {
       mockShowModal.mockReturnValue(new Promise(() => {}));
       const form = createPasswordForm("https://evil.com/collect");

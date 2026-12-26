@@ -340,6 +340,8 @@ describe("credential modal", () => {
       const promise = showCredentialModal(minimalSpec());
       vi.advanceTimersByTime(100);
       getOverlay()!.dispatchEvent(trusted(new MouseEvent("mousedown", { bubbles: true, detail: 2 })));
+      const button = getOverlay()!.querySelector("button")!;
+      button.dispatchEvent(trusted(new MouseEvent("click", { bubbles: true, detail: 2 })));
       expect(getOverlay()).not.toBeNull();
       getOverlay()!.dispatchEvent(trusted(new MouseEvent("mousedown", { bubbles: true, detail: 1 })));
       expect(await promise).toBe("cancel");
