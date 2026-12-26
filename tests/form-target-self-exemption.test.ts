@@ -68,20 +68,28 @@ describe("dispatchFormSubmit self-exemption (#1055)", () => {
     const declared = (name: string) => source.statements.find((node): node is ts.FunctionDeclaration =>
       ts.isFunctionDeclaration(node) && node.name?.text === name);
     const dispatch = declared("dispatchFormSubmit");
+    const stays = declared("staysInFrame");
     const effective = declared("effectiveFormTarget");
     expect(dispatch).toBeDefined();
+    expect(stays).toBeDefined();
     expect(effective).toBeDefined();
 
     const selfChecks: ts.CallExpression[] = [];
+    const staysChecks: ts.CallExpression[] = [];
     const reads: ts.CallExpression[] = [];
     const visit = (node: ts.Node): void => {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
         if (node.expression.text === "isFormSelfTarget") selfChecks.push(node);
+        if (node.expression.text === "staysInFrame") staysChecks.push(node);
         if (node.expression.text === "readCapturedFormTarget") reads.push(node);
       }
       ts.forEachChild(node, visit);
     };
     visit(dispatch!);
+    expect(selfChecks, "the check lives in staysInFrame").toHaveLength(0);
+    expect(staysChecks).toHaveLength(1);
+    expect(staysChecks[0]!.arguments.map((arg) => arg.getText(source))).toEqual(["form", "target"]);
+    visit(stays!);
     visit(effective!);
 
     expect(selfChecks).toHaveLength(1);
@@ -105,5 +113,6 @@ describe("dispatchFormSubmit self-exemption (#1055)", () => {
       binding.indexOf("capturedGetter"),
     );
     expect(guard.slice(dispatchAt, guard.indexOf("function patchForms("))).not.toContain("form.target");
+    expect(stays!.getText(source)).not.toContain("form.target");
   });
 });
