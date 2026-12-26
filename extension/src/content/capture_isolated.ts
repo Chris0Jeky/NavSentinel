@@ -1857,6 +1857,19 @@ addPersistentListener(window, "submit", (e) => {
   notifySubmit(byEnter);
 });
 
+// A click in a frame may lead to its next page, which then posts to the whole tab, as payment
+// frames do. That page knows nothing of the click, so tell the worker how long ago it was: the
+// frame keeps the rest of its time (#1134). Strict's time is shorter, so its click counts as older.
+addPersistentListener(window, "pagehide", () => {
+  const age = performance.now() - frameClickAt;
+  if (age >= clickMs()) return;
+  try {
+    chrome.runtime.sendMessage({ type: "ns-submit", own: Math.max(1, age) + CLICK_MS - clickMs(), left: true });
+  } catch {
+    // ignore
+  }
+});
+
 // A middle click opens a tab for the person: that spends no earlier click (see sw.ts).
 addPersistentListener(window, "auxclick", (e) => {
   if (!e.isTrusted || (e as MouseEvent).button !== 1) return;

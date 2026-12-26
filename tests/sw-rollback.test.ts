@@ -389,7 +389,7 @@ describe("service worker rollback gating", () => {
   describe("a form that takes the tab from inside a frame (#898)", () => {
     const TOP = "https://page.test/";
     const commit = async (
-      submits: Array<{ frameId: number; own?: boolean | number; at: number }>,
+      submits: Array<{ frameId: number; own?: boolean | number; left?: boolean; at: number }>,
       options: { at?: number; url?: string; allow?: boolean; beginAt?: number; fails?: boolean } = {}
     ) => {
       const mock = createChromeMock();
@@ -410,10 +410,10 @@ describe("service worker rollback gating", () => {
         mock.emitBeforeNavigate(details);
         if (options.fails) mock.emitErrorOccurred(details);
       };
-      for (const { at, frameId, own } of submits) {
+      for (const { at, frameId, own, left } of submits) {
         if (at > beginAt) begin();
         vi.setSystemTime(start + at);
-        mock.dispatchRuntimeMessage({ type: "ns-submit", own }, { tab, frameId });
+        mock.dispatchRuntimeMessage({ type: "ns-submit", own, left }, { tab, frameId });
       }
       if (options.allow) mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url }, { tab, frameId: 3 });
       begin();
@@ -450,6 +450,12 @@ describe("service worker rollback gating", () => {
       ["the person made the frame's submit", [{ frameId: 3, at: 100 }, { ...child, own: true }], {}, false],
       ["the destination was allowed", [child], { allow: true }, false],
       ["the form stays on the site", [child], { url: "https://www.page.test/next" }, false],
+      ["a clicked frame moved on to a page that posted within 5 s of the click",
+        [{ frameId: 3, at: 18_000, own: 1_000, left: true }, { frameId: 3, at: 19_900 }], {}, false],
+      ["a clicked frame moved on to a page that posted more than 5 s after the click",
+        [{ frameId: 3, at: 18_000, own: 4_000, left: true }, { frameId: 3, at: 19_900 }], {}, true],
+      ["a clicked frame left the page together with the tab that another frame took",
+        [child, { frameId: 4, at: 19_950, own: 1_000, left: true }], {}, true],
       ["a frame posted after a click in it", [{ ...child, own: 5_000 }], {}, false],
       ["the clicked frame posted again within 5 s of the click",
         [{ frameId: 3, at: 17_000, own: 5_000 }, { frameId: 3, at: 19_900, own: 5_000 }], {}, false],

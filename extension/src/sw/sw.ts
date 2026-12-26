@@ -954,6 +954,9 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       // What the person did in one frame speaks for no other frame.
       if (frame && last && (!last.by || (by > 0 && last.by === -by)) &&
         ts - last.ts < TOP_SUBMIT_MS) return;
+      // A clicked frame that only moved on says nothing about a form another frame sent:
+      // that form may be what is taking the tab, and all its frames, away.
+      if (message.left && last && last.by > 0 && last.by !== frame) return;
       lastSubmitByTab.set(tabId, { by, ts });
       swState.persistMap(lastSubmitByTab, "lastSubmit");
     }, false);
