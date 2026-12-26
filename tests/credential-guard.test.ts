@@ -2505,8 +2505,10 @@ describe("credential_guard", () => {
         answer();
         await flushMicrotasks();
         await flushMicrotasks();
-        // Decided: the page's next one is its own business again.
+        // Later on, what the page sends is its own business again.
+        const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2_000);
         expect(navigate(form, "https://evil.com/collect", false).defaultPrevented).toBe(false);
+        later.mockRestore();
       });
 
       it("assesses a user submit that a page capture listener stopped ahead of the guard", async () => {
