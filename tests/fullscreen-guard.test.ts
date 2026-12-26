@@ -135,6 +135,16 @@ describe("isScarewareFullscreen", () => {
     // "ligue" also means "switch on", and Italian "bel" means "nice".
     "Seu computador está bloqueado para a aula. Ligue o Windows às 9h. Suporte: 0800 555 0199",
     "Benvenuti! Il tuo computer è bloccato durante la lezione. Un bel Windows nuovo vi aspetta. Info: 02 5555 0199",
+    // An IT notice, and a screen that locked itself.
+    "Rufen Sie die IT an, falls Windows nicht startet. Aus Sicherheitsgründen den PC nicht ausschalten. 030 5555 0199",
+    "Appelez le service informatique si Windows ne démarre pas. Pour des raisons de sécurité, n'éteignez pas le PC. 01 86 55 01 99",
+    "Llame a informática si Windows no arranca. Por motivos de seguridad no apague el PC. 900 555 019",
+    "Votre ordinateur a été verrouillé après 15 minutes d'inactivité. Pour des raisons de sécurité, reconnectez-vous. Assistance : 01 86 55 01 99",
+    "Ihr Computer wurde wegen Inaktivität gesperrt. Aus Sicherheitsgründen melden Sie sich neu an. Hilfe: 030 5555 0199",
+    "Ihr PC wurde gesperrt, weil er 10 Minuten nicht benutzt wurde. Aus Sicherheitsgründen neu anmelden. 030 5555 0199",
+    "Il tuo computer è stato bloccato per inattività. Per motivi di sicurezza accedi di nuovo. Assistenza: 02 5555 0199",
+    "Uw computer is vergrendeld wegens inactiviteit. Om veiligheidsredenen opnieuw aanmelden. Helpdesk: 020 555 0199",
+    "離席のため、このPCへのアクセスはロックされました（無操作）。セキュリティ上の理由です。03-5555-0199",
     // Ward notices: a virus, a safety reason and a number, but no computer.
     "Station 3: Virus gefunden. Aus Sicherheitsgründen kein Besuch. Schließen Sie diese Tür nicht. Auskunft: 030 5555 0199",
     "Service 3 : virus détecté. Pour des raisons de sécurité, visites suspendues. Ne fermez pas cette porte. Accueil : 01 86 55 01 99",

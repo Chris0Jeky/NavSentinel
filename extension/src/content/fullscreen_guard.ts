@@ -44,14 +44,14 @@ const SCARE: ReadonlyArray<readonly [phrase: RegExp, weight: number, besideCompu
   [/\b(?:trojan|spyware|pornographic)/i, 1],
   // Kits follow the browser's language: the same phrases in German, French, Spanish, Italian,
   // Portuguese, Dutch and Japanese. "This PC is locked for the exam" stays out here too: with
-  // words in between, or after "access to this PC", only the past tense counts. A ward's notice about
+  // words in between, or after "access to this PC", only the past tense counts. A screen that locked itself after some minutes stays out too. A ward's notice about
   // a virus gives safety reasons too, so those two count only where the text names a computer.
-  [/(?:\b(?:ihr(?:en)?|votre|su|tu|[ts]uo|seu|uw)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|computadora?|equipo|computador)\s(?:(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?|(?:ist|est|está|è|is)\s)|(?:auf diesen|accès à ce|ac+es+o a (?:est[ae]|questo)|tot deze)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|equipo|computador)\s(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?)(?:gesperrt|blockiert|infi[zc]|bloqu|verrouill|infe[ct]t|ge[iï]nfec|blocc|geblokk|vergrend)/i, 2],
+  [/(?![^.!?]{0,110}(?:ina[ck]ti|inat+iv|minut))(?:\b(?:ihr(?:en)?|votre|su|tu|[ts]uo|seu|uw)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|computadora?|equipo|computador)\s(?:(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?|(?:ist|est|está|è|is)\s)|(?:auf diesen|accès à ce|ac+es+o a (?:est[ae]|questo)|tot deze)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|equipo|computador)\s(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?)(?:gesperrt|blockiert|infi[zc]|bloqu|verrouill|infe[ct]t|ge[iï]nfec|blocc|geblokk|vergrend)/i, 2],
   [/\b(?:v[ií]r(?:us|en)|malware|spyware|trojan)\S{0,12}\s(?:wurden? |a été |è stato |foi )?(?:erkannt|gefunden|détecté|detectad|rilevat|trovat|gevonden)|(?:detectado|détecté|rilevato)\s(?:une?\s|um\s)?v[ií]rus/i, 2, true],
-  [/(?:rufen sie|(?<!n['’])appelez|contacte[zr]?|kontaktieren sie|\bllame|chiam[ai]|contatta|\bligue\s(?:\S{1,12}\s){0,2}para|\bbel(?=\s(?:nu|direct|onmiddellijk|meteen|met|de|het|onze?|gratis)\s|\s(?:microsoft|windows[\s-](?:support|ondersteuning|helpdesk))))\s(?!nie|jamais|nunca|mai)[^.!?]{0,40}\b(?:microsoft|windows)/i, 2],
+  [/(?:rufen sie|(?<!n['’])appelez|contacte[zr]?|kontaktieren sie|\bllame|chiam[ai]|contatta|\bligue\s(?:\S{1,12}\s){0,2}para|\bbel(?=\s(?:nu|direct|onmiddellijk|meteen|met|de|het|onze?|gratis)\s|\s(?:microsoft|windows[\s-](?:support|ondersteuning|helpdesk))))\s(?!nie|jamais|nunca|mai)(?:(?!\s(?:falls|wenn|si|se|als|quando|cuando|lorsque)\s)[^.!?,]){0,40}\b(?:microsoft|windows)/i, 2],
   [/aus sicherheitsgründen|pour (?:des raisons|votre) (?:de )?sécurité|por (?:motivos|razones|razões) de seg|per motivi di sicur|om veiligheids|セキュリティ上の理由/i, 1, true],
   [/schlie(?:ß|ss)en sie[^.]{0,25} nicht|\bne (?:fermez|redémarrez)|n['’]éteignez|\bno (?:cierre|apague)|\bnon (?:chiud|spegn)|\bnão (?:fech|deslig)|\bsluit\s[^.]{0,25} niet|閉じないで/i, 1],
-  [/(?:PCへのアクセス|(?:お使い|あなた)の(?:PC|パソコン|コンピュ))[^。]{0,40}(?:ロック|ブロック|感染)(?!した場合)/, 2],
+  [/(?![^。]{0,60}無操作)(?:PCへのアクセス|(?:お使い|あなた)の(?:PC|パソコン|コンピュ))[^。]{0,40}(?:ロック|ブロック|感染)(?!した場合)/, 2],
   [/(?:ウ[イィ]ルス|木馬|スパイウェア)[^。]{0,15}(?:検出|感染)(?!した場合)/, 2, true],
   [/(?:マイクロソフト|microsoft|windows)\s?の?\s?サポート(?:センター|に連絡|に電話)/i, 2],
 ];
