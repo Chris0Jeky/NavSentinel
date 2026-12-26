@@ -181,6 +181,16 @@ describe("detectBrandInDomain", () => {
     expect(result!.brand).toBe("paypal");
   });
 
+  it("leaves a company's own GitLab or GitHub server alone", () => {
+    for (const host of ["gitlab.northwind.example", "github.northwind.co.uk", "gitlab.int.northwind.example"]) {
+      expect(detectSubdomainStuffing(host)).toBeNull();
+    }
+    for (const host of ["gitlab.com.northwind.example", "git1ab.northwind.example", "gitlab-login.northwind.example",
+      "login.github.northwind.example", "gitlab.vercel.app", "gitlab.paypal.northwind.example"]) {
+      expect(detectSubdomainStuffing(host), host).not.toBeNull();
+    }
+  });
+
   it("catches brand with hyphens stripped (pay-pal-secure.com)", () => {
     const result = detectBrandInDomain("pay-pal-secure.com");
     expect(result).not.toBeNull();

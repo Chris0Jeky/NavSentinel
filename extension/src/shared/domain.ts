@@ -1102,8 +1102,10 @@ export function detectSubdomainStuffing(
 
   const reg = getRegistrableDomain(h);
   const labels = splitLabels(h);
-  const subCount = labels.length - splitLabels(reg).length;
   const [, hosting] = pslSuffix(labels);
+  // gitlab.company.com and github.company.com are how companies run their own server.
+  if (!hosting && /^git(?:lab|hub)$/.test(labels[0]!) && labels[1] !== "com") labels.shift();
+  const subCount = labels.length - splitLabels(reg).length;
   // Labels before subCount are subdomains; the rest are the customer's name on a hosting service.
   const names = labels
     .slice(0, hosting ? labels.length - hosting : subCount)
