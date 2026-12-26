@@ -52,6 +52,7 @@ describe("document_start focus/PiP fence", () => {
       Object.defineProperty(event, "ports", { value: [port] });
       window.dispatchEvent(event);
     };
+    const before = { top, origin: globalThis.origin, location };
     const [guard, forged] = [new EventTarget(), new EventTarget()];
     hand(guard);
     hand(forged);
@@ -59,9 +60,34 @@ describe("document_start focus/PiP fence", () => {
       expect(globalThis.nsMainPort).toBe(guard);
       forged.dispatchEvent(new Event("submit"));
       expect(reports).toEqual([]);
-      guard.dispatchEvent(new Event("submit"));
-      expect(reports).toEqual([{ type: "ns-submit" }]);
+      const submits = () => {
+        reports.length = 0;
+        const passedOn = !guard.dispatchEvent(new Event("submit", { cancelable: true }));
+        expect(reports).toEqual(passedOn ? [{ type: "ns-submit" }] : []);
+        return passedOn;
+      };
+      expect(submits(), "the page itself").toBe(true);
+      const shop = "https://shop.example";
+      const seen = (own: string, referrer: string, top?: string) => {
+        vi.stubGlobal("top", top ? { location: { origin: top, href: `${top}/pay` } } : {
+          get location() { throw new DOMException("cross-origin", "SecurityError"); },
+        });
+        vi.stubGlobal("origin", own === "about:" ? shop : own);
+        vi.stubGlobal("location", { protocol: own === "about:" ? own : "https:" });
+        vi.spyOn(document, "referrer", "get").mockReturnValue(referrer);
+        return submits();
+      };
+      // Frames of the page's own.
+      expect(seen(shop, "", shop), "served by the page").toBe(true);
+      expect(seen(shop, `${shop}/pay`, shop), "opened from the page").toBe(true);
+      expect(seen("about:", ""), "made by a frame").toBe(true);
+      expect(seen("null", ""), "sandboxed out of any origin").toBe(true);
+      // A bank's result page, and the shop's own page that the bank returned to.
+      expect(seen("https://bank.example", `${shop}/pay`)).toBe(false);
+      expect(seen(shop, "https://bank.example/", shop)).toBe(false);
     } finally {
+      vi.restoreAllMocks();
+      for (const [name, value] of Object.entries(before)) vi.stubGlobal(name, value);
       globalThis.nsMainPort = undefined;
     }
   });

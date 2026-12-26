@@ -140,18 +140,15 @@ const ALLOWED = "allow-scripts allow-forms allow-same-origin allow-top-navigatio
 /** #1134: the frame posts before Heedline's own scripts in it have loaded, so before it knows the mode. */
 const undoneWhileLoading: Record<string, Case> = {
   "submit() in a new frame": fromNewFrame("d.body.append(f); f.submit();"),
+  "a frame of the page's own site that posts as it loads": {
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(`${PARENT}loading`)}, 0)`),
+  },
   "submit() in a new frame, answered late": fromNewFrame(`f.action += "?slow"; d.body.append(f); f.submit();`),
   "submit() in a frame removed at once": fromNewFrame("d.body.append(f); f.submit();", "frame.remove();"),
   "requestSubmit() in a new frame": fromNewFrame("d.body.append(f); f.requestSubmit(b);"),
   "a scripted click in a new frame": fromNewFrame("d.body.append(f); b.click();"),
   "a scripted click inside a closed shadow tree": fromNewFrame(
     `d.body.attachShadow({ mode: "closed" }).append(f); b.click();`),
-  "a frame of another site that posts as it loads": {
-    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(LOADING, ALLOWED)}, 0)`),
-  },
-  "a frame of another site that clicks its button as it loads": {
-    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(`${LOADING}?click`, ALLOWED)}, 0)`),
-  },
   "a frame of another site, clicked long ago, that borrows submit() from a new frame": {
     child: '<button id="p" type="button">Play</button>' + form('method="post" target="_top"', `
       p.onclick = () => setTimeout(() => {
@@ -163,6 +160,35 @@ const undoneWhileLoading: Record<string, Case> = {
 };
 
 const keptWhileLoading: Record<string, Case> = {
+  // A bank's result page: nobody clicks or types when the person approves on a phone.
+  "a frame of another site that posts as it loads": {
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(LOADING, ALLOWED)}, 0)`),
+  },
+  "a frame of another site that clicks its button as it loads": {
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(`${LOADING}?click`, ALLOWED)}, 0)`),
+  },
+  "the shop's own page in a frame that came back from a bank": {
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame("http://child.test/bank")}, 0)`),
+  },
+  "a page of the shop in a frame that answers a click slowly": {
+    child: "",
+    top: `<iframe src="${PARENT}pay"></iframe>`,
+    act: async (_frame, page) => {
+      const pay = page.frames().find((f) => f.url().endsWith("/pay"))!;
+      await pay.waitForFunction(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1");
+      await pay.click("#p", { noWaitAfter: true });
+    },
+  },
+  "a page of the shop in a frame that sends a code after its last digit": {
+    child: "",
+    top: `<iframe src="${PARENT}code"></iframe>`,
+    act: async (_frame, page) => {
+      const code = page.frames().find((f) => f.url().endsWith("/code"))!;
+      await code.waitForFunction(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1");
+      await code.focus("#c");
+      await page.keyboard.type("1");
+    },
+  },
   "a frame that returns the tab to its own site": {
     ...fromNewFrame(`f.action = "${PARENT}back"; d.body.append(f); f.submit();`), to: `${PARENT}back`,
   },
@@ -205,10 +231,16 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
     });
     const html = (body: string) => ({ contentType: "text/html", body: `<!doctype html><body>${body}` });
     const loading = (click: boolean) => html(form('method="post" target="_top"', click ? "b.click();" : "f.submit();"));
-    await context.route("http://parent.test/**", (route) => {
+    await context.route("http://parent.test/**", async (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname === "/back") return route.fulfill(html("Back"));
       if (pathname === "/loading") return route.fulfill(loading(false));
+      if (pathname === "/pay") return route.fulfill(html(`<button id="p" type="button" onclick="location = '/slow'">Pay</button>`));
+      if (pathname === "/code") return route.fulfill(html(`<input id="c" oninput="setTimeout(() => location = '/loading', 1000)">`));
+      if (pathname === "/slow") {
+        await new Promise((done) => setTimeout(done, 6_500));
+        return route.fulfill(loading(false)).catch(() => {});
+      }
       if (pathname === "/device") return route.fulfill(html(form('method="post"', "f.submit();")));
       const name = decodeURIComponent(new URL(route.request().url()).search.slice(1));
       return route.fulfill(html(`${cases[name]!.top ?? ""}
@@ -216,6 +248,7 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
     });
     await context.route("http://child.test/**", (route) =>
       route.fulfill(html(cases[decodeURIComponent(new URL(route.request().url()).search.slice(1))]!.child)));
+    await context.route("http://child.test/bank", (route) => route.fulfill(html(`<script>location = "${PARENT}loading";</script>`)));
     await context.route(`${LOADING}*`, (route) => route.fulfill(loading(route.request().url().endsWith("click"))));
     await context.route("http://elsewhere.test/**", async (route) => {
       if (route.request().url().includes("slow")) await new Promise((done) => setTimeout(done, 2_500));
@@ -275,7 +308,7 @@ for (const [name, entry] of Object.entries(keptWhileLoading)) {
     const { act, to = LANDING } = entry;
     await withTabs({ [name]: entry }, async (_name, page, frame) => {
       await act!(frame, page);
-      await expect.poll(() => page.url(), { timeout: 15_000 }).toContain(to);
+      await expect.poll(() => page.url(), { timeout: 20_000 }).toContain(to);
       // An undo starts as soon as the new page is ready.
       await page.waitForTimeout(2_500);
       expect(page.url()).toContain(to);

@@ -303,7 +303,7 @@ function hasVisibleBox(el: Element): boolean {
 /** Only for an element that hasVisibleBox. */
 function looksLikeLargeOverlay(el: Element): boolean {
   const rect = el.getBoundingClientRect();
-  const viewportArea = natives.max(window.innerWidth, 1) * natives.max(window.innerHeight, 1);
+  const viewportArea = natives.max(innerWidth, 1) * natives.max(innerHeight, 1);
   const elementArea = rect.width * rect.height;
   return elementArea / viewportArea >= MAX_POPUP_INTENT_VIEWPORT_SHARE;
 }
@@ -852,7 +852,7 @@ function callNativeOpen(
 
 // Subframes skip guards only for self-navigations; top-level nav is caught by the SW's onCommitted.
 function isSubframe(): boolean {
-  return window.top !== window; // Readable in every frame, whatever site the tab shows.
+  return top !== window; // Readable in every frame, whatever site the tab shows.
 }
 
 function isSubframeSelfTarget(target: string | undefined): boolean {
@@ -1319,15 +1319,15 @@ function formOpensWindow(form: HTMLFormElement, target: string | null): boolean 
  * still work on the page's form.
  */
 function isFormOfTab(form: HTMLFormElement): boolean {
-  const tab = window.top;
+  const tab = top;
   return tab !== window && (!tab || nativeApply(nativeNodeOwnerDocumentGetter!, form, [])!.location === tab.location);
 }
 
 /**
  * Tell the worker at once, through the isolated loader, that a frame submits before it
- * knows its mode. It may do that, as payment frames do while they load, but it authorizes
- * nothing for the tab, and a move of the tab to another site is undone as for a loaded
- * frame (#898, #1134). The site's answer, or the page removing the frame, would beat the
+ * knows its mode. The loader passes that on for a frame of the page's own, and says so by
+ * cancelling the event. Such a form is sent, but it authorizes nothing for the tab, and a
+ * move of the tab to another site is undone as for a loaded frame (#898, #1134). The site's answer, or the page removing the frame, would beat the
  * queued report. The page above reports its own form the same way, so that a frame
  * submitting meanwhile does not count as the last. A click in the frame leaves all as it was.
  * True when the form may authorize nothing for the tab.
@@ -1335,8 +1335,7 @@ function isFormOfTab(form: HTMLFormElement): boolean {
 function reportEarlySubmit(): boolean {
   const child = isSubframe();
   if (modeKnown || (child && lastGestureTs)) return false;
-  nativeApply(nativeDispatchEvent, loaderPort, [new NativeEvent("submit")]);
-  return child;
+  return !nativeApply(nativeDispatchEvent, loaderPort, [new NativeEvent("submit", { cancelable: true })]) && child;
 }
 
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */

@@ -67,11 +67,17 @@ export const UI_FOCUS_FENCE =
 
 /**
  * Takes the MAIN guard's private port (#186), first one only, and passes on at once that this
- * frame submits a form while the module still loads (#1134, main_guard.ts reportEarlySubmit).
- * The page never holds this port, so it cannot send or stop that event.
+ * page, or a frame of its own, submits a form while the module still loads (#1134, main_guard.ts
+ * reportEarlySubmit). Cancelling the event tells the guard so. The page never holds this port,
+ * so it cannot send or stop that event.
+ * A frame of the page's own is one it made (about:, or sandboxed out of any origin) or serves
+ * itself: it can move the tab like the page can. A frame of another site, or one that came back
+ * from there, is left alone: a bank's result page may post long after the person's last act, as
+ * after an approval on a phone. Chrome itself stops such a frame from taking the tab to a third
+ * site, unless the person used it or the page allowed it.
  */
 export const EARLY_FRAME_SUBMIT =
-  "addEventListener('ns-main-port',e=>{if(!globalThis.nsMainPort)(globalThis.nsMainPort=e.ports[0])?.addEventListener('submit',()=>{try{chrome.runtime.sendMessage({type:'ns-submit'})}catch(_){}})},true);";
+  "addEventListener('ns-main-port',e=>{if(!globalThis.nsMainPort)(globalThis.nsMainPort=e.ports[0])?.addEventListener('submit',v=>{try{if(top===self||origin==='null'||location.protocol==='about:'||new URL(document.referrer||top.location.href).origin===top.location.origin){chrome.runtime.sendMessage({type:'ns-submit'});v.preventDefault()}}catch(_){}})},true);";
 
 /**
  * The synchronous document_start loader for capture_isolated. CRXJS loads the

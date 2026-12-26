@@ -18,6 +18,8 @@ const click = vi.fn();
 const requestSubmit = vi.fn();
 /** What the guard tells the isolated loader at once, on the port the two share. */
 const early = vi.fn();
+/** Whether the loader passes a submit on: it leaves frames of another site alone. */
+let passesOn = true;
 let clock = 1_000;
 
 const sync = async () => {
@@ -64,7 +66,7 @@ beforeAll(async () => {
   EventTarget.prototype.dispatchEvent = function (event) {
     if (Object.getPrototypeOf(this) !== portPrototype) return dispatch.call(this, event);
     early(this, event.type);
-    return true;
+    return !passesOn;
   };
   port = await takeGuardPort(() => import("../extension/src/content/main_guard"));
   port.onmessage = (event: MessageEvent) => messages.push(event.data as Record<string, unknown>);
@@ -110,6 +112,25 @@ describe("before the mode is known", () => {
     await sync();
     expect(messages.map((message) => message.type), "a frame's own form clears nothing for the tab").not.toContain("ns-allow-target-nav");
     expect(await held()).toEqual([expect.objectContaining({ kind: "form_request_submit", url: AD })]);
+  });
+
+  it("leaves the form of another site's frame as it was, for a bank's result page (#1134)", async () => {
+    const top = vi.spyOn(window, "top", "get").mockReturnValue({ location: {} } as Window);
+    const element = document.body.appendChild(document.createElement("form"));
+    element.setAttribute("action", AD);
+    element.target = "_top";
+    passesOn = false;
+    try {
+      element.requestSubmit();
+    } finally {
+      passesOn = true;
+      top.mockRestore();
+    }
+    expect(requestSubmit).toHaveBeenCalledTimes(1);
+    await sync();
+    expect(messages.map((message) => message.type)).toContain("ns-allow-target-nav");
+    await held();
+    requestSubmit.mockClear();
   });
 
   it("reports a frame's form that takes the tab before it is sent, and clears nothing for it (#1134)", async () => {
