@@ -14,6 +14,7 @@
  * content looks command-like) is tracked.
  */
 
+import { looksLikeCommand } from "./command_keywords";
 import { isExtensionOwnedOverlayElement } from "./extension_owned_overlay";
 import { matchProviderHostSrc, type ProviderHostEntry } from "../shared/iframe_provider";
 
@@ -68,7 +69,7 @@ export function _resetClipboardEvents(): void {
 // Re-exported here so existing test imports keep working. The bridge carries
 // only the match boolean (ns-clipboard-write); the isolated world classifies
 // text itself only for the copy-event read in copy_listener.ts. (#810, #1168)
-export { looksLikeCommand } from "./command_keywords";
+export { looksLikeCommand };
 
 // --- ClickFix instruction text pattern matching ---
 
@@ -77,9 +78,9 @@ export { looksLikeCommand } from "./command_keywords";
  * These are tested against the visible text content of overlay elements.
  */
 const CAPTCHA_PATTERNS: RegExp[] = [
-  /verify\s+(?:that\s+)?you(?:['’]re|\s+are)\s+(?:a\s+)?human/i,
-  /prove\s+you(?:['’]re|\s+are)\s+not\s+a\s+robot/i,
-  /i\s*(?:am|['’]m)\s+not\s+a\s+robot/i,
+  /verify\s+you\s+are\s+(?:a\s+)?human/i,
+  /prove\s+you(?:'re|\s+are)\s+not\s+a\s+robot/i,
+  /i\s*(?:am|'m)\s+not\s+a\s+robot/i,
   /human\s+verification/i,
   /security\s+verification/i,
   /captcha\s+verification/i,
@@ -88,23 +89,20 @@ const CAPTCHA_PATTERNS: RegExp[] = [
   /confirm\s+you\s+are\s+(?:a\s+)?human/i,
 ];
 
-/** Comment boxes make these claims too, also under a guide, so they count only beside a terminal and a paste step. */
-const LOCAL_CLAIM_PATTERNS: RegExp[] = [
-  // The same claims in the languages the lures come in: de, nl, fr, es, pt, it, pl, ru, uk, zh,
-  // ja, ko. They speak of the reader or the speaker: "errar es humano" is no check.
-  /(?:\b(?:bin|bist|sie)\s+kein|\bben\s+geen|\b(?:suis|es)\s+pas\s+un|[êe]tes\s+pas\s+un|\b(?:no\s+(?:soy|eres)|que\s+no\s+es)\s+un|\bn[ãa]o\s+(?:sou|é)\s+um|\bnon\s+(?:sono|sei|essere)\s+un|nie\s+jeste[mśs])\s+(?:rob[oô](?:t(?:er|em)?)?|bot)(?![\w-])|geen\s+robot\s+bent/i,
-  /ein\s+mensch\s+(?:sind|bist)|een\s+mens\s+bent|[êe]tes\s+(?:bien\s+)?(?:un\s+)?(?:[êe]tre\s+)?humain|(?:\b(?:soy|sou|sono)|\bdi\s+essere|\bse\s+voc[êe]\s+é|\bque\s+(?:usted\s+|voc[êe]\s+)?(?:eres|es|é)|\bche\s+sei)\s+(?:u[nm]o?\s+)?(?:ser\s+|essere\s+)?h?umano\b|\bjeste[mśs]\s+cz[łl]owiekiem/i,
-  /(?<![а-яёіїєґ])(?:(?:я|вы|ви)\s+не\s+робот|(?:що|что)\s+(?:я|вы|ви)\s+(?:человек|людина))(?![а-яёіїєґ-])|[您你我](?:不是[机機]器人|是(?:真人|人[类類]))|人[机機][验驗][证證]|私はロボットでは|ロボットではないこと|人間であること|(?:사람|인간)(?:인지|임을)\s*확인|로봇이\s*아[닙님닌]/i,
+/**
+ * Wordings that lures and honest guides share: a blog's comment form asks "Confirm that you're
+ * human" under an install command, and Microsoft writes "Windows logo key + R". What sets them
+ * apart is that a guide shows the command it has people copy and a lure does not. So these, and
+ * the Run-box ones below, count only on a page that does not show a command (showsCommand).
+ */
+const SHARED_CLAIM_PATTERNS: RegExp[] = [
+  /(?:verify|confirm|prove)\s+(?:that\s+)?you(?:['’]re|\s+are)\s+(?:(?:a\s+)?human|not\s+a\s+(?:ro)?bot)/i,
+  /i\s*(?:am|['’]m)\s+not\s+a\s+robot/i,
 ];
 
+/** A robot or a human in the other languages. Comment forms name them too, so they count only as below. */
+const HUMAN_CHECK = /(?<![a-z])rob[oô](?:t(?:er|em)?)?(?![a-z])|mensch|mens\b|\bhum(?:ain|an[oa]?)\b|\b[uú]man[oa]\b|cz[łl]owiek|робот|человек|людин|真人|人[类類机機間]|[机機]器人|ロボット|로봇|사람/i;
 const SHELL_WORD = /terminal|powershell|терм[иі]нал|终端|終端|ターミナル|터미널/i;
-/** "Paste" as a step, or the keys for it. */
-const PASTE_STEP = "\\bpast(?:e|ing)\\b|(?:ctrl|control|strg|cmd|command|⌘)\\s*[+＋]\\s*v\\b|einf[üu]g|\\bcoll(?:ez|er?)\\b|\\bpeg(?:a|ue)\\b|\\bcol(?:e|ar)\\b|incoll|\\bplak|wklej|встав|貼|粘贴|붙여";
-/** The claims that count on a page with this text. */
-const claimsFor = (text: string): RegExp[] =>
-  SHELL_WORD.test(text) && new RegExp(PASTE_STEP, "i").test(text) ? [...CAPTCHA_PATTERNS, ...LOCAL_CLAIM_PATTERNS] : CAPTCHA_PATTERNS;
-const THEN_PASTE = `[^]{0,200}?(?:${PASTE_STEP})`;
-const WINDOWS_KEY = "\\bwin(?:dows)?(?:[\\s-]*(?:logo|徽[标標]|key|button|taste|toets|キー|[键鍵키]))";
 
 /**
  * Run-dialog / FileFix instructions. Unlike generic "open a terminal" wording
@@ -115,19 +113,6 @@ const WINDOWS_KEY = "\\bwin(?:dows)?(?:[\\s-]*(?:logo|徽[标標]|key|button|tas
 const RUN_DIALOG_PATTERNS: RegExp[] = [
   // Win+R, Windows+R, Windows key + R, ⊞ Win + R; Win+X is the admin-shell variant.
   /\bwin(?:dows)?(?:\s+key)?\s*\+\s*[rx]\b/i,
-  // Microsoft's guides use the wordings that lures borrow from them ("Windows logo key + X, then
-  // choose Terminal"), so the others count only for the Run box and with the paste step soon after.
-  ...[
-    // Windows-Taste + R, Windowsキー＋R, but "Windows (Ctrl + R)" is an ordinary shortcut: only
-    // words for the key stand in between.
-    `${WINDOWS_KEY}{0,3}[\\s"“”⊞]*[+＋]\\s*r\\b`,
-    // With a word for the plus: "Windows key and R", "touche Windows et R", "Windowsキーを押しながらR".
-    /(?:\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets|キー|[键鍵키])|\b(?:touches?|teclas?|tast[oi]|klawisze?)\s+(?:de\s+)?windows|клав[иі]ш\S{0,6}\s+windows)\s*(?:and|und|et|en|i|та|[yeиі]|[と和와]|を押しながら)\s*(?:(?:press|the|die|la|a|il|de|taste)\s+){0,2}r(?![a-z])/.source,
-    // Two steps: "Hold the Windows key and press R", "Halten Sie die Windows-Taste gedrückt und
-    // drücken Sie R", "按住 Windows 键并按 R".
-    /(?:windows[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets)|(?:touche|tecla|tasto|klawisz|клав[иі]ш\S{0,3})\s+(?:de\s+)?windows)[^.]{0,30}(?:press|dr[üu]ck|appuy|puls|presion|prem[ia]|druk|naci[śs]n|нажм|нат[иі]сн)\S{0,6}\s+(?:\S{1,6}\s+){0,2}["“]?r(?![a-z0-9à-ÿ])/.source,
-    /按住\s*win(?:dows)?\s*(?:徽[标標]\s*)?[键鍵][^。]{0,8}按[^。]{0,3}\s*r\b|\bwin(?:dows)?\s*키를[^.]{0,15}\sr\b/.source,
-  ].map((source) => new RegExp(`(?:${source})${THEN_PASTE}`, "i")),
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
@@ -135,17 +120,35 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
 ];
 
 /**
- * FileFix in looser words, or "Windows logo key + X", with the paste step: guides say "click the
- * address bar, type cmd". Honest ones also say "and paste %appdata%", or "choose Terminal and paste
- * the command below", so a command beside this is warned about, not replaced.
+ * Lures follow the browser's language, so the shared wordings come in twelve more: German, French,
+ * Spanish, Portuguese, Italian, Dutch, Polish, Russian, Ukrainian, Chinese, Japanese and Korean.
+ * A key's letter stands alone: "press Return" is not R.
+ */
+const lone = (letter: string): string => `(?<![a-zà-ÿ])${letter}(?![a-zà-ÿ0-9])`;
+/** "Paste" as a step, or the keys for it: "Ctrl + V", "hold Ctrl and press V". */
+const PASTE_STEP = String.raw`\bpast(?:e|ing)\b|(?:\b(?:ctrl|control|strg|cmd|command|befehl|commande|comando)|⌘)[^.。]{0,30}?${lone("v")}|einf[üu]g|\bfüge[nr]?\b|\bcoll(?:ez|er?)\b|\bpeg(?:a|ue|ar)\b|\bcol(?:e|ar)\b|incoll|\bplak|wklej|встав|貼|粘贴|붙여`;
+const WINDOWS_KEY = String.raw`\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|tast|toets|キー|徽[标標]|[键鍵]|키)|(?:touches?|teclas?|tast[oi]|klawis\S{0,4}|клав[иі]ш\S{0,3})\s+(?:\S{1,8}\s+){0,3}?win(?:dows)?\b`;
+/** The Windows key and R in looser words: "Windows logo key + R", "hold the Windows key and press R". */
+const RUN_KEYS = String.raw`(?:${WINDOWS_KEY})[^.。]{0,50}?${lone("r")}|\bwin(?:dows)?["“”⊞\s\])]{0,4}(?:[+＋]|and|und|et|[yei]|en|и|та|і|[和と])\s*[\["“]?${lone("r")}`;
+
+/** The Run box with the paste step soon after. See SHARED_CLAIM_PATTERNS for when it counts. */
+const SHARED_RUN_PATTERNS: RegExp[] = [
+  new RegExp(`(?:${RUN_KEYS})(?:(?!\\bcmd\\s*(?:[^\\s+]|and\\s+press\\s+enter)|powershell|pwsh|терм[иі]нал|terminal|终端|終端|ターミナル|터미널|command\\s+prompt)[^]){0,200}?(?:${PASTE_STEP})`, "i"),
+];
+
+/**
+ * The same with a shell to type first ("type cmd, then paste"), "Windows logo key + X", or FileFix
+ * in looser words. That is how guides put it, so a command beside this is warned about, not
+ * replaced, and only where the page does not show it.
  */
 const PASTE_STEPS_PATTERN = new RegExp(
-  `${WINDOWS_KEY}{1,3}[\\s"“”⊞]*[+＋]\\s*x\\b${THEN_PASTE}|` +
+  `(?:${RUN_KEYS}|(?:${WINDOWS_KEY})[^.。]{0,50}?${lone("x")})[^]{0,200}?(?:${PASTE_STEP})|` +
   /file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/.source, "i");
 
 /** Wording that sends the person to a shell. Developer docs use it too, beside a real command. */
 const TERMINAL_PATTERNS: RegExp[] = [
   ...RUN_DIALOG_PATTERNS,
+  ...SHARED_RUN_PATTERNS,
   PASTE_STEPS_PATTERN,
   /open\s+(?:a\s+|the\s+)?(?:run|terminal|command|cmd|powershell)(?:\s+(?:dialog|window|prompt))?/i,
   /windows\s+terminal/i,
@@ -158,9 +161,16 @@ const TERMINAL_PATTERNS: RegExp[] = [
 const POPUP_LURE_PATTERN =
   /\bwin\s+r\b|open\s+(?:the\s+)?run\b|paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?run\b|press\s+enter\s+to\s+(?:verify|confirm)/i;
 
+/** "Press [picture of the key] + R. Press Ctrl + V. Press Enter": the picture has no text. */
+const POPUP_STEPS_PATTERN = /press\s+ctrl\s*\+\s*v\b[^]{0,80}\benter\b/i;
+
+/** A human check beside a paste step, for the shell or the Run box: neither alone says much. */
+const asksHumanToPaste = (text: string): boolean =>
+  SHELL_WORD.test(text) && HUMAN_CHECK.test(text) && new RegExp(PASTE_STEP, "i").test(text);
+
 /** "Open Terminal and paste": both steps, wherever they stand on the page. */
 function sendsToShell(text: string): boolean {
-  return TERMINAL_PATTERNS.some((pattern) => pattern.test(text)) && new RegExp(PASTE_STEP, "i").test(text);
+  return TERMINAL_PATTERNS.some((pattern) => pattern.test(text)) && /\bpast(?:e|ing)\b|(?:ctrl|control|cmd|command|⌘)\s*\+\s*v\b/i.test(text);
 }
 
 /** The rest is ordinary beside a coupon code or a share link, so alone it says little. */
@@ -269,8 +279,8 @@ export function hasLegitCaptcha(root: Document | Element = document): boolean {
  * Scan text content for CAPTCHA-like language patterns.
  * Returns true if the text matches common fake CAPTCHA wording.
  */
-export function matchesCaptchaPattern(text: string): boolean {
-  return claimsFor(text).some((pattern) => pattern.test(text));
+export function matchesCaptchaPattern(text: string, patterns = [...CAPTCHA_PATTERNS, ...SHARED_CLAIM_PATTERNS]): boolean {
+  return patterns.some((pattern) => pattern.test(text));
 }
 
 /**
@@ -289,9 +299,7 @@ function documentPart<K extends "body" | "head" | "documentElement">(doc: Docume
   return Reflect.get(Document.prototype, key, doc);
 }
 
-function matchesRunDialogPattern(text: string): boolean {
-  return RUN_DIALOG_PATTERNS.some((pattern) => pattern.test(text));
-}
+const matchesAny = (text: string, patterns: RegExp[]): boolean => patterns.some((pattern) => pattern.test(text));
 
 const SKIPPED_TEXT_ELEMENTS = new Set(["script", "style", "noscript", "template"]);
 
@@ -342,6 +350,22 @@ export function scannableText(root: Element | null | undefined, max: number, pie
     }
   }
   return text.slice(0, max);
+}
+
+/**
+ * Whether the page shows a command itself, as a guide does with the one it has people copy: in
+ * its text or in a copy field. "PowerShell" as a program's name is no command.
+ */
+function showsCommand(body: Element | null): boolean {
+  try {
+    let text = scannableText(body, MAX_LURE_TEXT);
+    for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input,textarea"))) {
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) text += ` ${field.value}`;
+    }
+    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? ["'&/-])/gi, ""));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -570,11 +594,18 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
 
   // Signal 3: text pattern matching
   // Scan both overlay text and body text — instruction text may be outside the overlay
-  // NFKC: full-width letters and split accents read like ordinary ones.
   const overlayText = scannableText(overlay, 2000).normalize("NFKC");
   const body = documentPart(root, "body");
   const rawBodyText = scannableText(body, 5000);
+  // Full-width letters and split accents read like ordinary ones.
   const bodyText = rawBodyText.normalize("NFKC");
+  // No pattern runs across the mark in between.
+  const bothTexts = `${overlayText}${". ".repeat(120)}${bodyText}`;
+
+  // The shared wordings say little beside a copy that is no known command either. The page is read
+  // only once one of them is there.
+  let shown: boolean | undefined;
+  const lacksCommand = (): boolean => hadCommandWrite && !(shown ??= showsCommand(body));
 
   // Without an overlay a copied command needs lure wording beside it, so a longer page is
   // also searched for wording drawn where the person is looking.
@@ -584,8 +615,10 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
     try {
       const pieces: TextPiece[] = [];
       const text = scannableText(body, MAX_LURE_TEXT, pieces);
-      runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS);
-      captchaOnScreen = isLureOnScreen(text, pieces, claimsFor(text));
+      runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS) ||
+        (isLureOnScreen(text, pieces, SHARED_RUN_PATTERNS) && lacksCommand());
+      captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS) ||
+        (isLureOnScreen(text, pieces, SHARED_CLAIM_PATTERNS) && lacksCommand());
     } catch {
       // The signals read above still count.
     }
@@ -594,9 +627,11 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // Captcha-text is the only ClickFix signal a legitimate CAPTCHA legitimately
   // trips, so it is the one (and only) signal suppressed when a real provider
   // CAPTCHA is present (#206 R2).
-  const captchaText = captchaOnScreen || matchesCaptchaPattern(overlayText) || matchesCaptchaPattern(bodyText);
+  const captchaText = captchaOnScreen || matchesAny(bothTexts, CAPTCHA_PATTERNS) ||
+    (matchesAny(bothTexts, SHARED_CLAIM_PATTERNS) && lacksCommand());
   const hasCaptchaText = !legitCaptcha && captchaText;
-  const hasInstructionText = runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
+  const humanPaste = asksHumanToPaste(bothTexts);
+  const hasInstructionText = humanPaste || runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
 
   // Build score from combination of signals.
   //
@@ -611,15 +646,15 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // must itself send the person to a shell, or the page around it must do so and say "paste";
   // "copy and paste" alone is what coupons and links say.
   const hasLureText =
-    hasCaptchaText || runDialogOnScreen || matchesRunDialogPattern(overlayText) || matchesRunDialogPattern(bodyText) ||
-    POPUP_LURE_PATTERN.test(overlayText);
+    hasCaptchaText || runDialogOnScreen || matchesAny(bothTexts, RUN_DIALOG_PATTERNS) || POPUP_LURE_PATTERN.test(overlayText) ||
+    ((matchesAny(bothTexts, SHARED_RUN_PATTERNS) || POPUP_STEPS_PATTERN.test(overlayText) || humanPaste) && lacksCommand());
   if (hadCommandWrite && hasLureText) {
     score += overlay ? 35 : 25;
     reasons.push("clipboard_command_with_lure_text");
   } else if (hadCommandWrite && overlay) {
     score += 35;
     reasons.push("clipboard_command_with_overlay");
-  } else if (hadCommandWrite && PASTE_STEPS_PATTERN.test(bodyText)) {
+  } else if (hadCommandWrite && PASTE_STEPS_PATTERN.test(bodyText) && lacksCommand()) {
     score += 25;
     reasons.push("clipboard_command_with_paste_steps");
   } else if (hadClipboardWrite && overlay &&
