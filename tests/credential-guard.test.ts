@@ -618,6 +618,18 @@ describe("credential_guard", () => {
       expect(resumed.mock.calls.map(([button]) => button)).toEqual([pay]);
     });
 
+    it("sends the last button's submit when only the first one's needs a question", async () => {
+      mockShouldPrompt.mockReturnValueOnce(true).mockReturnValue(false);
+      const form = createPasswordForm();
+      const resumed = vi.fn();
+      stubRequestSubmit(form, resumed);
+      const button = form.appendChild(document.createElement("button"));
+      form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+      await dispatchSubmit(form, button);
+      expect(mockShowModal).not.toHaveBeenCalled();
+      expect(resumed.mock.calls.map(([by]) => by)).toEqual([button]);
+    });
+
     it("lets go of a form whose check hangs", async () => {
       mockShouldPrompt.mockReturnValue(false);
       const form = createPasswordForm();

@@ -622,6 +622,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       console.warn("[NavSentinel] event log append failed (cred_submit_prompt):", err);
     });
 
+    // A later press that took over sends the form or asks for itself.
+    if (inCheck.get(form) !== held) return;
     // From here a new submit replaces the prompt.
     inCheck.delete(form);
     const choice = await askInReviewWindow({
