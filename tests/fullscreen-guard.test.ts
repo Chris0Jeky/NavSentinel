@@ -62,6 +62,22 @@ describe("isScarewareFullscreen", () => {
     expect(isScarewareFullscreen(el).scare).toBe(true);
   });
 
+  it.each([
+    "Windows Defender Security Center. Threat detected: Trojan Spyware. Windows was blocked due to questionable activity. Contact Technical Support: +1-855-555-0142",
+    "Access to this PC has been blocked for security reasons. Threat detected: Trojan Spyware. Contact Windows Support: +1-888-555-0142",
+    "Your computer has been locked. Virus detected. Call 1800 555 014",
+    "Your computer has been locked. Virus detected. Call 1300 555 014",
+  ])("flags reported scam wording: %s", (text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
+  });
+
+  it.each([
+    "Windows was blocked from restarting by an update. Help desk: +1-855-555-0142",
+    "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
+  ])("leaves a help desk's own notice alone: %s", (text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
+  });
+
   it("combines three weak scare words", () => {
     const el = div("<p>Error code 0x80070005, firewall breach, trojan on disk. Call 1-800-555-0100</p>");
     expect(isScarewareFullscreen(el).scare).toBe(true);
