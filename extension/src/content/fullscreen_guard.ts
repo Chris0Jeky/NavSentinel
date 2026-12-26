@@ -12,6 +12,7 @@
 
 import { appendEvent } from "../shared/storage";
 import { showToast } from "./ui_toast";
+import { domAttribute, own } from "./dom_access";
 
 const MAX_TEXT = 5000;
 const MAX_NODES = 2000;
@@ -77,7 +78,7 @@ export interface FullscreenVerdict {
 }
 
 function area(el: Element): number {
-  const r = el.getBoundingClientRect();
+  const r = own(el, "getBoundingClientRect").call(el);
   return r.width * r.height;
 }
 
@@ -90,7 +91,7 @@ function area(el: Element): number {
  * revisit if lockers are seen doing this.
  */
 function mediaDominated(el: Element): boolean {
-  const media = el.querySelectorAll("video,canvas");
+  const media = own(el, "querySelectorAll").call(el, "video,canvas");
   if (!media.length) return false;
   const total = area(el);
   // Unmeasurable layout: stay on the side of not exiting.
@@ -116,10 +117,11 @@ function boundedText(root: Element): string {
     }
     if (n.nodeType === 1) {
       const e = n as Element;
-      if (SKIP_TAGS.has(e.tagName) || e.hasAttribute("hidden") || getComputedStyle(e).display === "none") continue;
-      if (e.shadowRoot) stack.push(e.shadowRoot);
+      if (SKIP_TAGS.has(e.tagName) || domAttribute(e, "hidden") !== null || getComputedStyle(e).display === "none") continue;
+      const shadow = own(e, "shadowRoot");
+      if (shadow) stack.push(shadow);
     }
-    for (let c = n.lastChild; c; c = c.previousSibling) stack.push(c);
+    for (let c = own(n, "lastChild"); c; c = own(c, "previousSibling")) stack.push(c);
   }
   return out.slice(0, MAX_TEXT).normalize("NFKC").replace(/\s+/g, " ");
 }

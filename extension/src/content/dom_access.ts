@@ -3,6 +3,14 @@ export function domProperty<T, K extends keyof T>(prototype: T, node: T, key: K)
   return Object.getOwnPropertyDescriptor(prototype, key)!.get!.call(node);
 }
 
+/**
+ * A member of any element. A form's controls hide the form's own members:
+ * <input name="getAttribute"> turns form.getAttribute into that input, in this world too.
+ */
+export function own<E extends Node, K extends keyof E>(el: E, key: K): E[K] {
+  return el instanceof HTMLFormElement ? Reflect.get(HTMLFormElement.prototype, key, el) : el[key];
+}
+
 export function domAttribute(node: Element, name: string): string | null {
   return Element.prototype.getAttribute.call(node, name);
 }

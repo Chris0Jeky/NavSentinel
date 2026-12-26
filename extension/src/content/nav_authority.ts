@@ -1,4 +1,5 @@
 import type { Mode } from "../shared/types";
+import { domAttribute, own } from "./dom_access";
 
 const HTML_WHITESPACE_EDGES = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/g;
 
@@ -84,7 +85,7 @@ export interface TabNavigationAuthorityInputs {
  * click on one never submits via an outer one.
  */
 export function findSubmitControl(target: Element | null): Element | null {
-  const control = target?.closest("button, input") ?? null;
+  const control = target && own(target, "closest").call(target, "button, input");
   if (!control) return null;
   const type = (control.getAttribute("type") ?? "").toLowerCase();
   if (control.tagName.toLowerCase() === "button") {
@@ -123,7 +124,7 @@ export function formSubmitIntentUrl(
   const form = (control as HTMLButtonElement | HTMLInputElement | null)?.form;
   if (!form) return null;
   const submitterAction = control?.getAttribute("formaction");
-  const formAction = form.getAttribute("action");
+  const formAction = domAttribute(form, "action");
   // An explicitly empty submitter action overrides the form action and
   // declares this document. Only a missing attribute inherits the form. The
   // MAIN-world gate resolves the same way, so the click grant matches (#900).

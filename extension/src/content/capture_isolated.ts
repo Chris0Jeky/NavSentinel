@@ -53,6 +53,7 @@ import {
   capturePointerDown,
   type DownCapture
 } from "./dom_builder";
+import { own } from "./dom_access";
 import type { DebugInfo } from "./debug_overlay";
 import { clickFixToastPrefix, hasRecentCommandClipboardWrite, isPlaceOnScreen, scanForClickFix, scannableText } from "./clickfix_detector";
 import { recordClipboardBridgeWrite } from "./clipboard_bridge";
@@ -1498,7 +1499,8 @@ function getNrsBlockThreshold(mode: Mode): number {
 }
 
 function tryOpenShadowRoot(el: Element): ShadowRoot | null {
-  if (el.shadowRoot) return el.shadowRoot;
+  const open = own(el, "shadowRoot");
+  if (open) return open;
   try {
     // chrome.dom API is available to MV3 content scripts without permissions
     // and reliably accesses shadow roots from the isolated world.
@@ -1513,7 +1515,7 @@ function findAnchorInShadowRoots(x: number, y: number): HTMLAnchorElement | null
     if (!sr) continue;
     const inner = sr.elementFromPoint(x, y);
     if (inner?.tagName === "A") return inner as HTMLAnchorElement;
-    const anc = inner?.closest?.("a");
+    const anc = inner && own(inner, "closest")?.call(inner, "a");
     if (anc) return anc as HTMLAnchorElement;
     const first = sr.querySelector("a");
     if (first) return first as HTMLAnchorElement;
@@ -1533,7 +1535,7 @@ function findAnchorFromEvent(e: MouseEvent): HTMLAnchorElement | null {
       return el as unknown as HTMLAnchorElement;
   }
   const target = e.target as Element | null;
-  const fromClosest = (target?.closest("a") as HTMLAnchorElement | null) ?? null;
+  const fromClosest = target && own(target, "closest").call(target, "a") as HTMLAnchorElement | null;
   if (fromClosest) return fromClosest;
   // Shadow DOM fallback: composedPath() may not pierce shadow roots in all
   // Chromium builds when called from the extension's isolated world.

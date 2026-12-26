@@ -16,6 +16,7 @@
 
 import { looksLikeCommand } from "./command_keywords";
 import { isExtensionOwnedOverlayElement } from "./extension_owned_overlay";
+import { own } from "./dom_access";
 import { matchProviderHostSrc, type ProviderHostEntry } from "../shared/iframe_provider";
 
 // --- Clipboard event tracking ---
@@ -524,8 +525,9 @@ export function findClickFixOverlay(
       const child = body.children[i]!;
       addCandidate(child);
       // Also check one level of children for framework wrappers.
-      for (let j = child.children.length - 1; j >= 0 && candidates.length < maxCandidates; j--) {
-        addCandidate(child.children[j]!);
+      const inner = own(child, "children");
+      for (let j = inner.length - 1; j >= 0 && candidates.length < maxCandidates; j--) {
+        addCandidate(inner[j]!);
       }
     }
   }
