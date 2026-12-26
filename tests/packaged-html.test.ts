@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Build helpers are plain ESM and intentionally ship without runtime TypeScript.
-import { compactKnownOptionsHtml } from "../scripts/packaged-html.mjs";
+import { compactKnownOptionsHtml, dropNeedlessQuotes } from "../scripts/packaged-html.mjs";
 
 const OPTIONS_PATH = "options/options.html";
 const SAFE_STYLES = new Map([
@@ -130,5 +130,58 @@ describe("known Options artifact HTML compaction", () => {
   it("never compacts another extension page", () => {
     const html = optionsDocument("<div>\n      <span>x</span>\n    </div>");
     expect(compactKnownOptionsHtml("popup/popup.html", html, SAFE_STYLES)).toBe(html);
+  });
+});
+
+describe("needless attribute quotes", () => {
+  // Every node in order, with exact attribute values and exact text.
+  const nodes = (html: string): unknown[] => {
+    const walk = (node: Node): unknown[] => [
+      node.nodeName,
+      node.nodeType === 1
+        ? Array.from((node as Element).attributes).map(({ name, value }) => [name, value])
+        : node.nodeValue,
+      ...Array.from(node.childNodes).map(walk),
+    ];
+    return walk(new DOMParser().parseFromString(html, "text/html"));
+  };
+
+  const pages = ["evidence/evidence", "onboarding/onboarding", "options/options", "popup/popup", "review/review"];
+  it.each(pages)("leaves every node of the %s page as it was", (page) => {
+    const source = fs.readFileSync(path.resolve(`extension/src/${page}.html`), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+    const plainer = dropNeedlessQuotes(source);
+    expect(plainer.length).toBeLessThan(source.length);
+    expect(nodes(plainer)).toEqual(nodes(source));
+  });
+
+  it("keeps quotes that the value needs", () => {
+    for (const html of [
+      '<p title="">x</p>',
+      '<p title="two words">x</p>',
+      '<a href="/?a=1">x</a>',
+      '<a href="/a&amp;b">x</a>',
+      `<p title="it's">x</p>`,
+      '<p title="a>b">x</p>',
+      '<p title="`">x</p>',
+      '<input value="x"/>',
+    ]) expect(dropNeedlessQuotes(html), html).toBe(html);
+    expect(dropNeedlessQuotes('<input value="x" checked />')).toBe('<input value=x checked />');
+  });
+
+  it("does not touch text that looks like an attribute", () => {
+    expect(dropNeedlessQuotes('<p id="a">set id="b" here, 1 < 2</p>')).toBe('<p id=a>set id="b" here, 1 < 2</p>');
+    for (const html of [`<p title='<b id="c">'>x</p>`, `<p title=" a='b' id=" class="">x</p>`, `<p title=' id="c" '>x</p>`]) {
+      expect(dropNeedlessQuotes(html), html).toBe(html);
+    }
+  });
+
+  it("leaves pages with comments or tag-like raw text alone", () => {
+    for (const html of [
+      '<!-- <p id="a"> --><p id="b">x</p>',
+      '<script>const a = \'<p id="a">\';</script><p id="b">x</p>',
+      '<textarea><p id="a"></textarea>',
+      '<title>About <p id="a"></title>',
+      '<noscript><p id="a"></p></noscript>',
+    ]) expect(dropNeedlessQuotes(html), html).toBe(html);
   });
 });

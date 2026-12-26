@@ -166,3 +166,21 @@ export function compactKnownOptionsHtml(relativePath, html, stylesheetsByHref) {
   if (!linkedStylesheetsAreSafe(html, stylesheetsByHref)) return html;
   return stripIndentBeforeTags(html);
 }
+
+// Elements whose content the parser reads as text, holding something that could look like a tag.
+const TAG_LIKE_RAW_TEXT =
+  /<plaintext\b|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)\b[^>]*>[^<]*<(?!\/\1\s*>)/i;
+const START_TAG = /<[a-z][a-z0-9-]*(?:\s+[a-z_:][\w.:-]*(?:=(?:"[^"]*"|'[^']*'))?)*\s*\/?>/gi;
+const ATTRIBUTE = /(\s[a-z_:][\w.:-]*=)(?:"([^"]*)"(?=(\/?))|'[^']*')/gi;
+
+/**
+ * Drop the quotes around attribute values that HTML reads the same without them.
+ * Values that are empty, or hold a space, a quote, an ampersand or one of = < > `,
+ * keep theirs, and so does a value right before "/>", where the slash would join it.
+ * Pages with comments, or with raw text that could look like a tag, are returned as they are.
+ */
+export function dropNeedlessQuotes(html) {
+  if (/<!--|<!\[/.test(html) || TAG_LIKE_RAW_TEXT.test(html)) return html;
+  return html.replace(START_TAG, (tag) => tag.replace(ATTRIBUTE, (whole, name, value, slash) =>
+    value && !slash && !/[\s"'=<>`&]/.test(value) ? name + value : whole));
+}
