@@ -54,7 +54,7 @@ import {
   type DownCapture
 } from "./dom_builder";
 import type { DebugInfo } from "./debug_overlay";
-import { clickFixToastPrefix, hasRecentCommandClipboardWrite, scanForClickFix, scannableText } from "./clickfix_detector";
+import { clickFixToastPrefix, hasRecentCommandClipboardWrite, isPlaceOnScreen, scanForClickFix, scannableText } from "./clickfix_detector";
 import { recordClipboardBridgeWrite } from "./clipboard_bridge";
 import { installCopyListener } from "./copy_listener";
 import { OutboundQueue } from "./bridge_outbound";
@@ -285,7 +285,7 @@ function lookForNotificationLure(again = true): void {
   if (again) setTimeout(() => lookForNotificationLure(false), 4000);
   if (settings.defaultMode === "off" || globalThis.Notification?.permission !== "default" ||
     document.getElementsByTagName("*").length > 500) return;
-  import("./notification_lure").then((m) => m.checkNotificationLure(scannableText), () => {});
+  import("./notification_lure").then((m) => m.checkNotificationLure(scannableText, isPlaceOnScreen), () => {});
 }
 
 /** Safe top-frame check that won't throw in sandboxed iframes without allow-same-origin. */

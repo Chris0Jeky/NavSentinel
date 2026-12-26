@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { showToast } from "../extension/src/content/ui_toast";
-import { scannableText } from "../extension/src/content/clickfix_detector";
+import { scannableText, type TextPiece } from "../extension/src/content/clickfix_detector";
+import { registerExtensionOwnedOverlayElement } from "../extension/src/content/extension_owned_overlay";
 import { _resetNotificationLure, checkNotificationLure } from "../extension/src/content/notification_lure";
 
 vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
@@ -9,10 +10,14 @@ vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
 /** NS-ADV-PERM-001: a page that gives a false reason to press Allow in Chrome's notification prompt. */
 describe("checkNotificationLure", () => {
   const show = (html: string) => { document.body.innerHTML = html; };
-  const check = () => checkNotificationLure(scannableText);
+  let hidden = "";
+  const seen = (pieces: TextPiece[], index: number) =>
+    !hidden || !pieces.filter(({ start }) => start <= index).pop()!.node.nodeValue!.includes(hidden);
+  const check = () => checkNotificationLure(scannableText, seen);
 
   beforeEach(() => {
     _resetNotificationLure();
+    hidden = "";
     vi.mocked(showToast).mockClear();
   });
 
@@ -30,6 +35,9 @@ describe("checkNotificationLure", () => {
     "<p>Klik op Toestaan om te bevestigen dat u geen robot bent</p>",
     "<p>Kliknij Zezwól, aby potwierdzić, że nie jesteś robotem</p>",
     "<p>Нажмите «Разрешить», чтобы подтвердить, что вы не робот</p>",
+    "<p>„Ich bin kein Roboter“: jetzt auf Zulassen klicken</p>",
+    "<p>点击“允许”以确认您不是机器人</p>",
+    "<p>Tap Allow so we know that you aren't a robot</p>",
     "<p>ロボットではないことを確認するには「許可」をクリックしてください</p>",
   ])("warns once: %s", (html) => {
     show(html);
@@ -52,9 +60,57 @@ describe("checkNotificationLure", () => {
     "<p>robots.txt: User-agent: * Allow: /</p>",
     "<p>Photo Viewer wants to access your account. Cancel Allow</p>",
     "<p>Please confirm that you are not a robot.</p>",
+    "<h1>Robot vacuums</h1><p>Click Allow to hear when a robot is back in stock.</p>",
+    "<p>Click Allow for news about our robotics club. We are human, so expect typos.</p>",
+    "<p>Haga clic en Permitir para recibir alertas de robo en su barrio.</p>",
+    "<p>Permitir notificaciones: su robot aspirador no es ruidoso.</p>",
+    "<p>Appuyez sur Autoriser pour suivre votre robot tondeuse.</p>",
+    "<p>Klicken Sie auf Zulassen, damit der Roboter Sie erinnert. Kein Roboter fährt ohne Ihr OK.</p>",
+    "<p>Нажмите «Разрешить», чтобы робот-пылесос присылал отчёты.</p>",
+    "<p>ロボット掃除機の通知を「許可」してください。</p>",
+    "<p>Scam pages tell you to click Allow to prove that you are not a robot.</p>",
+    "<p>Betrug: „Klicken Sie auf Zulassen, um zu bestätigen, dass Sie kein Roboter sind“.</p>",
   ])("leaves an ordinary page alone: %s", (html) => {
     show(html);
     check();
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each(["not a robot", "Allow"])("ignores the lure when %j is not drawn on the screen", (words) => {
+    hidden = words;
+    show("<p>Click <b>Allow</b> to</p><p>confirm that you are not a robot</p>");
+    check();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("is not silenced by a page's own element with that name", () => {
+    show("<div id=__navsentinel_toast_host><p class=wrap>x</p></div><p>Click Allow to confirm that you are not a robot</p>");
+    vi.stubGlobal("chrome", { dom: { openOrClosedShadowRoot: (el: Element) => el } });
+    try {
+      check();
+      expect(showToast).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not take the place of another notice, and looks again once that one is gone", () => {
+    show("<p>Click Allow to confirm that you are not a robot</p>");
+    const host = registerExtensionOwnedOverlayElement(document.createElement("div"));
+    host.id = "__navsentinel_toast_host";
+    const root = host.attachShadow({ mode: "closed" });
+    root.innerHTML = "<div class=wrap>This is Google's sign-in form</div>";
+    document.documentElement.append(host);
+    vi.stubGlobal("chrome", { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+    try {
+      check();
+      expect(showToast).not.toHaveBeenCalled();
+      root.replaceChildren();
+      check();
+      expect(showToast).toHaveBeenCalledTimes(1);
+    } finally {
+      host.remove();
+      vi.unstubAllGlobals();
+    }
   });
 });

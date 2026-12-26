@@ -8,6 +8,7 @@ import { readToastText, waitForNavSentinelBridge, waitForToastMatch } from "./ex
 const PAGES: Record<string, string> = {
   "/lure": "<h1>Click Allow to confirm that you are not a robot</h1>",
   "/late": "<h1>Loading</h1><script>setTimeout(() => { document.body.innerHTML = '<p>Press <b>Allow</b> to verify that you are not a robot</p>'; }, 3000);</script>",
+  "/hidden": "<h1>Sign in</h1><p>Click Allow <span style='opacity:0'>to confirm that you are not a robot</span></p>",
   "/orders": "<h1>Thank you</h1><p>Get a message when your order ships. Click Allow in the next step.</p>",
 };
 
@@ -25,7 +26,7 @@ test("a page that gives a false reason to allow notifications is named, an ordin
     await context.route("https://news-video.test/**", (route) => route.fulfill({
       contentType: "text/html", body: `<!doctype html><body>${PAGES[new URL(route.request().url()).pathname]}`,
     }));
-    for (const [name, warned] of [["/lure", true], ["/late", true], ["/orders", false]] as const) {
+    for (const [name, warned] of [["/lure", true], ["/late", true], ["/hidden", false], ["/orders", false]] as const) {
       const page = await context.newPage();
       await page.goto(`https://news-video.test${name}`);
       expect(await page.evaluate(() => Notification.permission), "the page may still ask").toBe("default");
