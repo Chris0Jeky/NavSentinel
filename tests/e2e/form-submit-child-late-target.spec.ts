@@ -22,7 +22,7 @@ const form = (attributes: string, script = "", field = '<input name="a" value="1
   `<form id="f" action="${LANDING}" ${attributes}>${field}<button id="b">Go</button></form><script>${script}</script>`;
 const LATE = 'f.addEventListener("submit", () => { f.target = "_top"; });';
 
-type Case = { child: string; act?: (frame: Frame, page: Page) => Promise<void>; top?: string };
+type Case = { child: string; act?: (frame: Frame, page: Page) => Promise<void>; top?: string; to?: string };
 const run = async (frame: Frame): Promise<void> => {
   // Let the call return before the page goes away.
   await frame.evaluate(() => { setTimeout((window as unknown as { run(): void }).run, 0); });
@@ -115,6 +115,48 @@ const kept: Record<string, Case & { landsIn: "tab" | "frame" }> = {
   },
 };
 
+/** Script for the page: `body` runs in a frame made at that moment, so nothing of ours but the guard is there yet. */
+const inNewFrame = (body: string, after = "") => `setTimeout(() => {
+  const frame = document.body.appendChild(document.createElement("iframe")), d = frame.contentDocument;
+  const f = d.createElement("form"), b = d.createElement("button");
+  f.action = "${LANDING}"; f.method = "post"; f.target = "_top"; f.append(b);
+  ${body}
+  ${after}
+}, 0)`;
+const fromNewFrame = (body: string, after?: string): Case => ({
+  child: "", act: (_frame, page) => page.evaluate(inNewFrame(body, after)),
+});
+/** The page loads a frame of another site that posts to the whole tab from its first script. */
+const LOADING = "http://child.test/loading";
+const loadFrame = `document.body.append(Object.assign(document.createElement("iframe"), { src: "${LOADING}" }))`;
+
+/** #1134: the frame posts before Heedline's own scripts in it have loaded, so before it knows the mode. */
+const undoneWhileLoading: Record<string, Case> = {
+  "submit() in a new frame": fromNewFrame("d.body.append(f); f.submit();"),
+  "submit() in a new frame, answered late": fromNewFrame(`f.action += "?slow"; d.body.append(f); f.submit();`),
+  "a GET form in a new frame, answered late": fromNewFrame(
+    `f.action += "?slow"; f.method = "get"; f.innerHTML = '<input type="hidden" name="slow">'; d.body.append(f); f.submit();`),
+  "submit() in a frame removed at once": fromNewFrame("d.body.append(f); f.submit();", "frame.remove();"),
+  "requestSubmit() in a new frame": fromNewFrame("d.body.append(f); f.requestSubmit(b);"),
+  "a scripted click in a new frame": fromNewFrame("d.body.append(f); b.click();"),
+  "a scripted click inside a closed shadow tree": fromNewFrame(
+    `d.body.attachShadow({ mode: "closed" }).append(f); b.click();`),
+  "a frame of another site that posts as it loads": {
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${loadFrame}, 0)`),
+  },
+};
+
+const keptWhileLoading: Record<string, Case> = {
+  "a frame that returns the tab to its own site": {
+    ...fromNewFrame(`f.action = "${PARENT}back"; d.body.append(f); f.submit();`), to: `${PARENT}back`,
+  },
+  "a payment frame that posts as it loads, right after a click on the page": {
+    child: "",
+    top: `<button id="pay" type="button" onclick='${loadFrame}'>Pay</button>`,
+    act: (_frame, page) => page.click("#pay", { noWaitAfter: true }),
+  },
+};
+
 async function withTabs(cases: Record<string, Case>, check: (name: string, page: Page, frame: Frame) => Promise<void>) {
   expect(fs.existsSync(extensionPath), "build required").toBe(true);
   fs.mkdirSync("test-results", { recursive: true });
@@ -134,13 +176,18 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
     });
     const html = (body: string) => ({ contentType: "text/html", body: `<!doctype html><body>${body}` });
     await context.route("http://parent.test/**", (route) => {
+      if (new URL(route.request().url()).pathname === "/back") return route.fulfill(html("Back"));
       const name = decodeURIComponent(new URL(route.request().url()).search.slice(1));
       return route.fulfill(html(`${cases[name]!.top ?? ""}
         <iframe src="http://child.test/?${encodeURIComponent(name)}" style="width:900px;height:600px"></iframe>`));
     });
     await context.route("http://child.test/**", (route) =>
       route.fulfill(html(cases[decodeURIComponent(new URL(route.request().url()).search.slice(1))]!.child)));
-    await context.route("http://elsewhere.test/**", (route) => route.fulfill(html("Landed")));
+    await context.route(LOADING, (route) => route.fulfill(html(form('method="post" target="_top"', "f.submit();"))));
+    await context.route("http://elsewhere.test/**", async (route) => {
+      if (route.request().url().includes("slow")) await new Promise((done) => setTimeout(done, 2_500));
+      await route.fulfill(html("Landed")).catch(() => {});
+    });
     const pages: Array<[string, Page]> = [];
     for (const name of Object.keys(cases)) {
       const page = await context.newPage();
@@ -165,16 +212,39 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
   }
 }
 
-test("a frame's form that takes the tab late is undone (#898) @regression", async () => {
-  test.setTimeout(240_000);
-  await withTabs(undone, async (name, page, frame) => {
+async function expectUndone(cases: Record<string, Case>): Promise<void> {
+  await withTabs(cases, async (name, page, frame) => {
     const landed = page.waitForURL((url) => url.href.startsWith(LANDING), { waitUntil: "commit", timeout: 30_000 });
     // If the action below fails, report that and not this wait.
     landed.catch(() => {});
-    await (undone[name]!.act ?? run)(frame, page);
+    await (cases[name]!.act ?? run)(frame, page);
     await landed;
     await page.waitForURL((url) => url.href.startsWith(PARENT), { timeout: 15_000 });
     await waitForToastText(page, ROLLED_BACK, 10_000);
+  });
+}
+
+test("a frame's form that takes the tab late is undone (#898) @regression", async () => {
+  test.setTimeout(240_000);
+  await expectUndone(undone);
+});
+
+for (const [name, entry] of Object.entries(undoneWhileLoading)) {
+  test(`a form that takes the tab while its frame loads is undone: ${name} (#1134) @regression`, async () => {
+    test.setTimeout(120_000);
+    await expectUndone({ [name]: entry });
+  });
+}
+
+test("forms that a loading frame may send are left alone (#1134) @regression", async () => {
+  test.setTimeout(120_000);
+  await withTabs(keptWhileLoading, async (name, page, frame) => {
+    const { act, to = LANDING } = keptWhileLoading[name]!;
+    await act!(frame, page);
+    await expect.poll(() => page.url(), { timeout: 15_000 }).toContain(to);
+    // An undo starts as soon as the new page is ready.
+    await page.waitForTimeout(2_500);
+    expect(page.url()).toContain(to);
   });
 });
 
