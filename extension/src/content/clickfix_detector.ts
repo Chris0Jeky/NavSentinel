@@ -102,6 +102,9 @@ const SHELL_WORD = /terminal|powershell|терм[иі]нал|终端|終端|タ�
 const claimsFor = (text: string): RegExp[] =>
   SHELL_WORD.test(text) ? [...CAPTCHA_PATTERNS, ...LOCAL_CLAIM_PATTERNS] : CAPTCHA_PATTERNS;
 
+/** "Paste" as a step, or the keys for it. */
+const PASTE_STEP = "\\bpast(?:e|ing)\\b|[+＋]\\s*v\\b|einf[üu]g|\\bcoll(?:ez|er?)\\b|\\bpeg(?:a|ue)|\\bcol(?:e|ar)\\b|incoll|\\bplak|wklej|встав|貼|粘贴|붙여";
+
 /**
  * Run-dialog / FileFix instructions. Unlike generic "open a terminal" wording
  * (common on developer docs beside a copy button), these rarely accompany a
@@ -109,32 +112,53 @@ const claimsFor = (text: string): RegExp[] =>
  * a command-like clipboard write to detect without an overlay (#1167).
  */
 const RUN_DIALOG_PATTERNS: RegExp[] = [
-  // Win+R, Windows key + R, Windows-Taste + R, Windowsキー＋R, but "Windows (Ctrl + R)" is an
-  // ordinary shortcut: only words for the key stand in between. Win+X is the admin-shell variant.
-  /\bwin(?:dows)?(?:[\s-]*(?:logo|徽[标標]|key|button|taste|toets|キー|[键鍵키])){0,3}[\s"“”⊞]*[+＋]\s*[rx]\b/i,
-  // With a word for the plus: "Windows key and R", "touche Windows et R", "Windowsキーを押しながらR".
-  /(?:\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets|キー|[键鍵키])|\b(?:touches?|teclas?|tast[oi]|klawisze?)\s+(?:de\s+)?windows|клав[иі]ш\S{0,6}\s+windows)\s*(?:and|und|et|en|i|та|[yeиі]|[と和와]|を押しながら)\s*(?:(?:press|the|die|la|a|il|de|taste)\s+){0,2}[rx](?![a-z])/i,
-  // Two steps: "Hold the Windows key and press R", "Halten Sie die Windows-Taste gedrückt und
-  // drücken Sie R", "按住 Windows 键并按 R".
-  /(?:windows[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets)|(?:touche|tecla|tasto|klawisz|клав[иі]ш\S{0,3})\s+(?:de\s+|do\s+)?windows)[^.]{0,30}(?:press|hit|dr[üu]ck|appuy|puls|presion|pression|prem[ia]|druk|naci[śs]n|нажм|нат[иі]сн)\S{0,6}\s+(?:\S{1,6}\s+){0,2}["“]?[rx](?![\p{L}\p{N}])/iu,
-  /按住\s*win(?:dows)?\s*(?:徽[标標]\s*)?[键鍵][^。]{0,8}按[^。]{0,3}\s*[rx]\b|\bwin(?:dows)?\s*키를[^.]{0,15}\s[rx]\b/i,
+  // Win+R, Windows+R, Windows key + R, ⊞ Win + R; Win+X is the admin-shell variant.
+  /\bwin(?:dows)?(?:\s+key)?\s*\+\s*[rx]\b/i,
+  // Microsoft's guides use the wordings that lures borrow from them ("Windows logo key + X, then
+  // choose Terminal"), so the others count only with the paste step soon after.
+  ...[
+    // Windows-Taste + R, Windowsキー＋R, but "Windows (Ctrl + R)" is an ordinary shortcut: only
+    // words for the key stand in between.
+    /\bwin(?:dows)?(?:[\s-]*(?:logo|徽[标標]|key|button|taste|toets|キー|[键鍵키])){0,3}[\s"“”⊞]*[+＋]\s*[rx]\b/,
+    // With a word for the plus: "Windows key and R", "touche Windows et R", "Windowsキーを押しながらR".
+    /(?:\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets|キー|[键鍵키])|\b(?:touches?|teclas?|tast[oi]|klawisze?)\s+(?:de\s+)?windows|клав[иі]ш\S{0,6}\s+windows)\s*(?:and|und|et|en|i|та|[yeиі]|[と和와]|を押しながら)\s*(?:(?:press|the|die|la|a|il|de|taste)\s+){0,2}[rx](?![a-z])/,
+    // Two steps: "Hold the Windows key and press R", "Halten Sie die Windows-Taste gedrückt und
+    // drücken Sie R", "按住 Windows 键并按 R".
+    /(?:windows[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets)|(?:touche|tecla|tasto|klawisz|клав[иі]ш\S{0,3})\s+(?:de\s+)?windows)[^.]{0,30}(?:press|dr[üu]ck|appuy|puls|presion|prem[ia]|druk|naci[śs]n|нажм|нат[иі]сн)\S{0,6}\s+(?:\S{1,6}\s+){0,2}["“]?[rx](?![\p{L}\p{N}])/u,
+    /按住\s*win(?:dows)?\s*(?:徽[标標]\s*)?[键鍵][^。]{0,8}按[^。]{0,3}\s*[rx]\b|\bwin(?:dows)?\s*키를[^.]{0,15}\s[rx]\b/,
+  ].map(({ source }) => new RegExp(`(?:${source})[^]{0,200}?(?:${PASTE_STEP})`, "iu")),
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
-  // The looser wording needs its paste step: guides say "click the address bar, type cmd".
   /file\s+explorer(?:['’]s)?\s+address\s+bar/i,
-  /file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/i,
 ];
+
+/**
+ * FileFix in looser words, with its paste step: guides say "click the address bar, type cmd".
+ * Honest ones also say "and paste %appdata%", so a command beside this is warned about, not replaced.
+ */
+const PATH_PASTE_PATTERN =
+  /file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/i;
 
 /** Wording that sends the person to a shell. Developer docs use it too, beside a real command. */
 const TERMINAL_PATTERNS: RegExp[] = [
   ...RUN_DIALOG_PATTERNS,
+  PATH_PASTE_PATTERN,
   /open\s+(?:a\s+|the\s+)?(?:run|terminal|command|cmd|powershell)(?:\s+(?:dialog|window|prompt))?/i,
   /windows\s+terminal/i,
   /paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?(?:run|terminal|command|address|search)/i,
   /\bwin\s+r\b/i,
   /(?:cmd|command)\s*\+\s*space/i,
 ];
+
+/** In a pop-up these are as good as "Win + R": an installer has no reason to say them. */
+const POPUP_LURE_PATTERN =
+  /\bwin\s+r\b|open\s+(?:the\s+)?run\b|paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?run\b|press\s+enter\s+to\s+(?:verify|confirm)/i;
+
+/** "Open Terminal and paste": both steps, wherever they stand on the page. */
+function sendsToShell(text: string): boolean {
+  return TERMINAL_PATTERNS.some((pattern) => pattern.test(text)) && new RegExp(PASTE_STEP, "i").test(text);
+}
 
 /** The rest is ordinary beside a coupon code or a share link, so alone it says little. */
 const INSTRUCTION_PATTERNS: RegExp[] = [
@@ -581,16 +605,22 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // Fake-verification or Run-box/FileFix wording beside a copied command reaches the threshold
   // on its own, so full-page lures need no overlay. Generic terminal wording does not: a docs
   // page's copy button stays quiet (#1167). For a copy that is not a known command, an overlay
-  // must itself send the person to a shell; "copy and paste" is what coupons and links say.
+  // must itself send the person to a shell, or the page around it must do so and say "paste";
+  // "copy and paste" alone is what coupons and links say.
   const hasLureText =
-    hasCaptchaText || runDialogOnScreen || matchesRunDialogPattern(overlayText) || matchesRunDialogPattern(bodyText);
+    hasCaptchaText || runDialogOnScreen || matchesRunDialogPattern(overlayText) || matchesRunDialogPattern(bodyText) ||
+    POPUP_LURE_PATTERN.test(overlayText);
   if (hadCommandWrite && hasLureText) {
     score += overlay ? 35 : 25;
     reasons.push("clipboard_command_with_lure_text");
   } else if (hadCommandWrite && overlay) {
     score += 35;
     reasons.push("clipboard_command_with_overlay");
-  } else if (hadClipboardWrite && overlay && (hasLureText || TERMINAL_PATTERNS.some((p) => p.test(overlayText)))) {
+  } else if (hadCommandWrite && PATH_PASTE_PATTERN.test(bodyText)) {
+    score += 25;
+    reasons.push("clipboard_command_with_path_text");
+  } else if (hadClipboardWrite && overlay &&
+    (hasLureText || TERMINAL_PATTERNS.some((p) => p.test(overlayText)) || sendsToShell(bodyText))) {
     score += 35;
     reasons.push("clipboard_write_with_overlay");
   }
