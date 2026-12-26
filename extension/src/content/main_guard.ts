@@ -2104,8 +2104,11 @@ function patchOpenerLocation(): void {
         }
         try {
           const val = Reflect.get(realOpener, prop);
-          if (typeof val === "function") return val.bind(realOpener);
-          return val;
+          if (val === realOpener) return openerProxy; // opener.window, opener.self
+          // Not bind(): that would hide what a function carries, such as opener.$.ajax.
+          return typeof val !== "function" ? val : new Proxy(val, {
+            apply: (fn, self, args) => Reflect.apply(fn, self === openerProxy || !self ? realOpener : self, args),
+          });
         } catch {
           return undefined;
         }
@@ -2128,6 +2131,16 @@ function patchOpenerLocation(): void {
       },
       configurable: false
     });
+
+    // A sign-in or payment pop-up checks that a message comes from its opener, by
+    // comparing the two: `event.source === window.opener`.
+    const source = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "source")!;
+    const readSource = source.get!;
+    source.get = function () {
+      const from = Reflect.apply(readSource, this, []);
+      return (from === realOpener && openerProxy) || from;
+    };
+    Object.defineProperty(MessageEvent.prototype, "source", source);
   } catch {
     // Some environments (cross-origin) may prevent redefining window.opener.
     // Fall back gracefully -- the SW child-close correlation still works.
