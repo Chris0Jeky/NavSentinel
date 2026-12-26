@@ -888,7 +888,8 @@ addPersistentListener(window, "focusin", (e) => {
 // submitting); before one, forms in shadow roots (whose submit never reaches the
 // window) must keep working. A resumed form is re-assessed if it left its approved
 // destination.
-// ponytail: same-frame only; a submit targeting another window or frame stays open (#1186).
+// ponytail: same-frame only; a submit targeting another window or frame stays open (#1186),
+// except inside a component (guardRootSubmit).
 type FormNavigateEvent = Event & { sourceElement?: Element | null; userInitiated: boolean; destination: { url: string } };
 (self as { navigation?: EventTarget }).navigation?.addEventListener("navigate", (e) => {
   const n = e as FormNavigateEvent;
