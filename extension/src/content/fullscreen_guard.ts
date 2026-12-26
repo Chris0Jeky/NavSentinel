@@ -29,8 +29,11 @@ const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
 // total of 3, so one stray phrase beside a support number never triggers.
 // All gaps are bounded, so a hostile page cannot trigger catastrophic backtracking.
 const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
-  // Plain "windows" only with "was": "pop-up windows have been blocked", "Windows is locked while it updates".
-  [/\b(?:(?:your (?:windows )?(?:computer|pc|device|browser|system|windows)|access to this (?:pc|computer))\s{1,3}(?:has been|is|was|have been)|windows\s{1,3}(?:has been|was))\s{1,3}(?:locked|blocked|infected|compromised|disabled)/i, 2],
+  [/\byour (?:windows )?(?:computer|pc|device|browser|system|windows)\s{1,3}(?:has been|is|was|have been)\s{1,3}(?:locked|blocked|infected|compromised|disabled)/i, 2],
+  // A company's own lock and error screens say these too, so they weigh less. Plain "windows" only
+  // with "was": "pop-up windows have been blocked", "Windows is locked while it updates".
+  [/\b(?:access to this (?:pc|computer)\s{1,3}(?:has been|is|was)|windows\s{1,3}(?:has been|was))\s{1,3}(?:locked|blocked|infected|compromised|disabled)(?!\s(?:by|from)\b)/i, 1],
+  [/\bthreats?\s{1,3}(?:was\s|were\s)?(?:detected|found)/i, 1],
   [/\b(?:virus(?:es)?|malware|spyware|trojan)s?\s{1,3}(?:detected|found|alert|warning)/i, 2],
   [/\bcall\s{1,3}(?:(?:microsoft|windows|apple|google|chrome|security|tech|technical)\s{1,3}){1,2}(?:support|helpline|center|centre|team|department)/i, 2],
   [/\bdo\s{1,3}not\s{1,3}(?:close|restart|shut\s?down|turn\s{1,3}off|ignore)/i, 1],
@@ -40,10 +43,11 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\b(?:trojan|spyware|pornographic)/i, 1],
 ];
 
-// US/CA toll-free, UK freephone, and generic +country-code numbers.
+// US/CA toll-free, UK freephone, and generic +country-code numbers. A bare 1800123456 is an event
+// number or a time as often as an Australian or Irish phone number, so those must be set apart.
 const PHONE: readonly RegExp[] = [
   /(?<!\d)(?:\+?1[\s.-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/,
-  /(?<!\d)(?:0(?:80[08]|900)|\(?1[\s.-]?[38]00\)?)[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
+  /(?<!\d)(?:0(?:80[08]|900)|\(1[\s.-]?[38]00\)|1[\s.-]?[38]00(?=[\s.-]))[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
   /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}(?!\d)/,
 ];
 

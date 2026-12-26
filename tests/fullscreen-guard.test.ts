@@ -69,7 +69,7 @@ describe("isScarewareFullscreen", () => {
     "Your computer has been locked. Virus detected. Call 1300 555 014",
     "Your computer has been locked. Virus detected. Call (1800) 555 014",
     "Your Windows PC has been blocked. Virus detected. Call 1 800 555 014",
-    "Access to this computer has been blocked. Error code 0x80070005. Call 1-800-555-0142",
+    "Windows has been locked. Threat found. Firewall breach. Do not restart. Call 1800-555-014",
   ])("flags reported scam wording: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
   });
@@ -78,6 +78,11 @@ describe("isScarewareFullscreen", () => {
     "Windows was blocked from restarting by an update. Help desk: +1-855-555-0142",
     "Exam in progress. Pop-up windows have been blocked. Do not close this window. Support: 1-800-555-0142",
     "Windows is locked while updates install. Do not turn off your PC. Help desk: 1-800-555-0142",
+    "Access to this PC has been blocked. Do not turn off the computer. Help desk: 1300 555 014",
+    "Access to this computer was blocked by the firewall. Error code 5. Help desk: 1-800-555-0142",
+    "Windows was blocked from starting. Error code 0xc000000f. Do not turn off your PC. Help desk: 1-800-555-0142",
+    "Virus detected and removed. Firewall event 1800123456.",
+    "Malware detected at 1800123456. Error code 7. Firewall on.",
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
   ])("leaves a help desk's own notice alone: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
