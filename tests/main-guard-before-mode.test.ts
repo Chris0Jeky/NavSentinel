@@ -133,9 +133,10 @@ describe("before the mode is known", () => {
     } finally {
       top.mockRestore();
     }
-    // The page's own form, as a sign-in page sends while it loads.
+    // The page's own form, as a sign-in page sends while it loads. The report keeps an
+    // earlier frame from counting as the last to submit.
     send();
-    expect(early).not.toHaveBeenCalled();
+    expect(early.mock.calls).toEqual([[port, "submit"]]);
     await sync();
     expect(messages.map((message) => message.type)).toContain("ns-allow-target-nav");
     await held();

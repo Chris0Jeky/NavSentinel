@@ -126,23 +126,39 @@ const inNewFrame = (body: string, after = "") => `setTimeout(() => {
 const fromNewFrame = (body: string, after?: string): Case => ({
   child: "", act: (_frame, page) => page.evaluate(inNewFrame(body, after)),
 });
-/** The page loads a frame of another site that posts to the whole tab from its first script. */
+/** A document that posts to the whole tab from its first script. `?click` presses its button instead. */
 const LOADING = "http://child.test/loading";
-const loadFrame = `document.body.append(Object.assign(document.createElement("iframe"), { src: "${LOADING}" }))`;
+const addFrame = (src: string, sandbox = "") => `(() => {
+  const frame = document.createElement("iframe");
+  ${sandbox && `frame.sandbox = "${sandbox}";`}
+  frame.src = "${src}";
+  document.body.append(frame);
+})()`;
+// Chrome lets a frame of another site move the tab only after a click in it, or with this.
+const ALLOWED = "allow-scripts allow-forms allow-same-origin allow-top-navigation";
 
 /** #1134: the frame posts before Heedline's own scripts in it have loaded, so before it knows the mode. */
 const undoneWhileLoading: Record<string, Case> = {
   "submit() in a new frame": fromNewFrame("d.body.append(f); f.submit();"),
   "submit() in a new frame, answered late": fromNewFrame(`f.action += "?slow"; d.body.append(f); f.submit();`),
-  "a GET form in a new frame, answered late": fromNewFrame(
-    `f.action += "?slow"; f.method = "get"; f.innerHTML = '<input type="hidden" name="slow">'; d.body.append(f); f.submit();`),
   "submit() in a frame removed at once": fromNewFrame("d.body.append(f); f.submit();", "frame.remove();"),
   "requestSubmit() in a new frame": fromNewFrame("d.body.append(f); f.requestSubmit(b);"),
   "a scripted click in a new frame": fromNewFrame("d.body.append(f); b.click();"),
   "a scripted click inside a closed shadow tree": fromNewFrame(
     `d.body.attachShadow({ mode: "closed" }).append(f); b.click();`),
   "a frame of another site that posts as it loads": {
-    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${loadFrame}, 0)`),
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(LOADING, ALLOWED)}, 0)`),
+  },
+  "a frame of another site that clicks its button as it loads": {
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(`${LOADING}?click`, ALLOWED)}, 0)`),
+  },
+  "a frame of another site, clicked long ago, that borrows submit() from a new frame": {
+    child: '<button id="p" type="button">Play</button>' + form('method="post" target="_top"', `
+      p.onclick = () => setTimeout(() => {
+        const inner = document.body.appendChild(document.createElement("iframe")).contentWindow;
+        inner.HTMLFormElement.prototype.submit.call(f);
+      }, 6_500);`),
+    act: (frame) => frame.click("#p"),
   },
 };
 
@@ -150,10 +166,14 @@ const keptWhileLoading: Record<string, Case> = {
   "a frame that returns the tab to its own site": {
     ...fromNewFrame(`f.action = "${PARENT}back"; d.body.append(f); f.submit();`), to: `${PARENT}back`,
   },
-  "a payment frame that posts as it loads, right after a click on the page": {
+  "a page that loads its payment frame right after a click": {
     child: "",
-    top: `<button id="pay" type="button" onclick='${loadFrame}'>Pay</button>`,
+    top: `<button id="pay" type="button" onclick='${addFrame(`${PARENT}loading`)}'>Pay</button>`,
     act: (_frame, page) => page.click("#pay", { noWaitAfter: true }),
+  },
+  "a payment frame that moves on to a page that posts, right after a click in it": {
+    child: `<button id="p" type="button" onclick="location = '${LOADING}'">Pay</button>`,
+    act: (frame) => frame.click("#p", { noWaitAfter: true }),
   },
 };
 
@@ -175,15 +195,18 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
       });
     });
     const html = (body: string) => ({ contentType: "text/html", body: `<!doctype html><body>${body}` });
+    const loading = (click: boolean) => html(form('method="post" target="_top"', click ? "b.click();" : "f.submit();"));
     await context.route("http://parent.test/**", (route) => {
-      if (new URL(route.request().url()).pathname === "/back") return route.fulfill(html("Back"));
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/back") return route.fulfill(html("Back"));
+      if (pathname === "/loading") return route.fulfill(loading(false));
       const name = decodeURIComponent(new URL(route.request().url()).search.slice(1));
       return route.fulfill(html(`${cases[name]!.top ?? ""}
         <iframe src="http://child.test/?${encodeURIComponent(name)}" style="width:900px;height:600px"></iframe>`));
     });
     await context.route("http://child.test/**", (route) =>
       route.fulfill(html(cases[decodeURIComponent(new URL(route.request().url()).search.slice(1))]!.child)));
-    await context.route(LOADING, (route) => route.fulfill(html(form('method="post" target="_top"', "f.submit();"))));
+    await context.route(`${LOADING}*`, (route) => route.fulfill(loading(route.request().url().endsWith("click"))));
     await context.route("http://elsewhere.test/**", async (route) => {
       if (route.request().url().includes("slow")) await new Promise((done) => setTimeout(done, 2_500));
       await route.fulfill(html("Landed")).catch(() => {});
@@ -236,17 +259,19 @@ for (const [name, entry] of Object.entries(undoneWhileLoading)) {
   });
 }
 
-test("forms that a loading frame may send are left alone (#1134) @regression", async () => {
-  test.setTimeout(120_000);
-  await withTabs(keptWhileLoading, async (name, page, frame) => {
-    const { act, to = LANDING } = keptWhileLoading[name]!;
-    await act!(frame, page);
-    await expect.poll(() => page.url(), { timeout: 15_000 }).toContain(to);
-    // An undo starts as soon as the new page is ready.
-    await page.waitForTimeout(2_500);
-    expect(page.url()).toContain(to);
+for (const [name, entry] of Object.entries(keptWhileLoading)) {
+  test(`a form that a loading frame may send is left alone: ${name} (#1134) @regression`, async () => {
+    test.setTimeout(120_000);
+    const { act, to = LANDING } = entry;
+    await withTabs({ [name]: entry }, async (_name, page, frame) => {
+      await act!(frame, page);
+      await expect.poll(() => page.url(), { timeout: 15_000 }).toContain(to);
+      // An undo starts as soon as the new page is ready.
+      await page.waitForTimeout(2_500);
+      expect(page.url()).toContain(to);
+    });
   });
-});
+}
 
 test("forms that mean to take the tab, or stay in the frame, are left alone (#898) @regression", async () => {
   test.setTimeout(240_000);

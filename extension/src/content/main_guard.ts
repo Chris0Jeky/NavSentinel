@@ -380,10 +380,9 @@ function looksLikePopupOpen(target?: string, features?: string): boolean {
   const normalizedTarget = natives.lower(natives.trim(target ?? ""));
   const normalizedFeatures = natives.lower(features ?? "");
   if (
-    normalizedTarget === "" ||
-    (normalizedTarget !== "_self" &&
-      normalizedTarget !== "_top" &&
-      normalizedTarget !== "_parent")
+    normalizedTarget !== "_self" &&
+    normalizedTarget !== "_top" &&
+    normalizedTarget !== "_parent"
   ) {
     return true;
   }
@@ -1325,16 +1324,19 @@ function isFormOfTab(form: HTMLFormElement): boolean {
 }
 
 /**
- * A frame that does not know its mode yet may send its own forms, as payment frames do
- * while they load. Such a form authorizes nothing for the tab, and the worker hears of it
- * now, through the isolated loader: if it takes the tab to another site, that is undone as
- * for a loaded frame (#898, #1134). The answer, or the page removing the frame, would beat
- * the queued report. A click in the frame leaves it as it was.
+ * Tell the worker at once, through the isolated loader, that a frame submits before it
+ * knows its mode. It may do that, as payment frames do while they load, but it authorizes
+ * nothing for the tab, and a move of the tab to another site is undone as for a loaded
+ * frame (#898, #1134). The site's answer, or the page removing the frame, would beat the
+ * queued report. The page above reports its own form the same way, so that a frame
+ * submitting meanwhile does not count as the last. A click in the frame leaves all as it was.
+ * True when the form may authorize nothing for the tab.
  */
 function reportEarlySubmit(): boolean {
-  if (modeKnown || !isSubframe() || lastGestureTs) return false;
+  const child = isSubframe();
+  if (modeKnown || (child && lastGestureTs)) return false;
   nativeApply(nativeDispatchEvent, loaderPort, [new NativeEvent("submit")]);
-  return true;
+  return child;
 }
 
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
@@ -1505,10 +1507,7 @@ function judgeScriptedSubmit(event: Event): void {
   if (!inScriptedClick || !event.isTrusted || popupGuardOff() || nativeApply(nativeDefaultPrevented, event, [])) return;
   const form = nativeApply(nativeEventTarget, event, []) as HTMLFormElement;
   const submitter = nativeApply(nativeSubmitter, event, []);
-  if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) {
-    reportEarlySubmit();
-    return;
-  }
+  if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) return void reportEarlySubmit();
   // Such a form only closes its dialog, whatever its target.
   if (natives.lower(submitAttribute(form, submitter, "method") ?? "") === "dialog") return;
   let allowed = false;
