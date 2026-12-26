@@ -149,13 +149,8 @@ const undoneWhileLoading: Record<string, Case> = {
   "a scripted click in a new frame": fromNewFrame("d.body.append(f); b.click();"),
   "a scripted click inside a closed shadow tree": fromNewFrame(
     `d.body.attachShadow({ mode: "closed" }).append(f); b.click();`),
-  "a frame of another site, clicked long ago, that borrows submit() from a new frame": {
-    child: '<button id="p" type="button">Play</button>' + form('method="post" target="_top"', `
-      p.onclick = () => setTimeout(() => {
-        const inner = document.body.appendChild(document.createElement("iframe")).contentWindow;
-        inner.HTMLFormElement.prototype.submit.call(f);
-      }, 6_500);`),
-    act: (frame) => frame.click("#p"),
+  "a frame of the page's own site that borrows submit() from a new frame": {
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(`${PARENT}borrow`)}, 0)`),
   },
 };
 
@@ -177,6 +172,22 @@ const keptWhileLoading: Record<string, Case> = {
       const pay = page.frames().find((f) => f.url().endsWith("/pay"))!;
       await pay.waitForFunction(() => document.documentElement.getAttribute("data-navsentinel-bridge-ready") === "1");
       await pay.click("#p", { noWaitAfter: true });
+    },
+  },
+  "a page of the shop in a frame whose form answers at the same address": {
+    child: "",
+    top: `<iframe src="${PARENT}postback"></iframe>`,
+    act: async (_frame, page) => {
+      const own = page.frames().find((f) => f.url().endsWith("/postback"))!;
+      await own.evaluate(() => { setTimeout(() => document.querySelector("form")!.submit(), 0); });
+    },
+  },
+  "a bank's frame after a new frame of the page has sent its hidden device check": {
+    child: "",
+    act: async (_frame, page) => {
+      await page.evaluate(inNewFrame(`f.target = ""; d.body.append(f); f.submit();`));
+      await page.waitForTimeout(6_500);
+      await page.evaluate(`setTimeout(() => ${addFrame(LOADING, ALLOWED)}, 0)`);
     },
   },
   "a page of the shop in a frame that sends a code after its last digit": {
@@ -240,6 +251,16 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
       if (pathname === "/slow") {
         await new Promise((done) => setTimeout(done, 6_500));
         return route.fulfill(loading(false)).catch(() => {});
+      }
+      if (pathname === "/borrow") {
+        return route.fulfill(html(form('method="post" target="_top"', `setTimeout(() => {
+          const inner = document.body.appendChild(document.createElement("iframe")).contentWindow;
+          inner.HTMLFormElement.prototype.submit.call(f);
+        }, 1_000);`)));
+      }
+      // Answers its own address: a page with a form first, then one that takes the tab.
+      if (pathname === "/postback") {
+        return route.fulfill(route.request().method() === "POST" ? loading(false) : html('<form method="post"></form>'));
       }
       if (pathname === "/device") return route.fulfill(html(form('method="post"', "f.submit();")));
       const name = decodeURIComponent(new URL(route.request().url()).search.slice(1));

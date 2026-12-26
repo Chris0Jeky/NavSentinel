@@ -736,8 +736,6 @@ let submitNotifiedAt = -Infinity;
 const CLICK_MS = 5000;
 const clickMs = () => settings.defaultMode === "strict" ? NAV_ALLOW_TTL_MS : CLICK_MS;
 let frameClickAt = -Infinity;
-/** As long as the worker waits for the answer to a form (FRAME_SUBMIT_MS in sw.ts). */
-const SLOW_ANSWER_MS = 60_000;
 
 /** Tell the worker which frame submits, so a form that then takes the tab can be undone (#898). */
 function notifySubmit(own = false): void {
@@ -1859,29 +1857,6 @@ addPersistentListener(window, "submit", (e) => {
   notifySubmit(byEnter);
 });
 
-// A click or typing in a frame may lead to its next page, which then posts to the whole tab, as
-// payment frames do. That page knows nothing of it, so tell the worker how long ago it was: the
-// frame keeps the rest of its time (#1134). Strict's time is shorter, so there it counts as older.
-// A move that began in time counts from now, however long the server took to answer.
-let frameTypedAt = -Infinity;
-let frameLeavingAt = -Infinity;
-const frameActAge = () => performance.now() - Math.max(frameClickAt, frameTypedAt);
-addPersistentListener(window, "input", (e) => {
-  if (e.isTrusted) frameTypedAt = performance.now();
-}, true);
-addPersistentListener(window, "beforeunload", (e) => {
-  if (e.isTrusted) frameLeavingAt = frameActAge() < clickMs() ? performance.now() : -Infinity;
-});
-addPersistentListener(window, "pagehide", (e) => {
-  const age = performance.now() - frameLeavingAt < SLOW_ANSWER_MS ? 1 : Math.max(1, frameActAge());
-  if (!e.isTrusted || age >= clickMs()) return;
-  try {
-    chrome.runtime.sendMessage({ type: "ns-submit", own: age + CLICK_MS - clickMs(), left: true });
-  } catch {
-    // ignore
-  }
-});
-
 // A middle click opens a tab for the person: that spends no earlier click (see sw.ts).
 addPersistentListener(window, "auxclick", (e) => {
   if (!e.isTrusted || (e as MouseEvent).button !== 1) return;
@@ -2272,7 +2247,7 @@ addPersistentListener(
     if (e.isTrusted && !topFrame) {
       frameClickAt = decision === "allow" && !ownPrompt
         ? performance.now()
-        : (frameTypedAt = frameLeavingAt = -Infinity);
+        : -Infinity;
     }
     // A held click ends what an earlier click allowed: five seconds is long enough to click
     // twice. So does answering our own prompt: Cancel is a no, and an approval grants its own.

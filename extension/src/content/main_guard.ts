@@ -303,9 +303,7 @@ function hasVisibleBox(el: Element): boolean {
 /** Only for an element that hasVisibleBox. */
 function looksLikeLargeOverlay(el: Element): boolean {
   const rect = el.getBoundingClientRect();
-  const viewportArea = natives.max(innerWidth, 1) * natives.max(innerHeight, 1);
-  const elementArea = rect.width * rect.height;
-  return elementArea / viewportArea >= MAX_POPUP_INTENT_VIEWPORT_SHARE;
+  return rect.width * rect.height >= innerWidth * innerHeight * MAX_POPUP_INTENT_VIEWPORT_SHARE;
 }
 
 function findPopupIntentSource(target: EventTarget | null): Element | null {
@@ -1323,19 +1321,25 @@ function isFormOfTab(form: HTMLFormElement): boolean {
   return tab !== window && (!tab || nativeApply(nativeNodeOwnerDocumentGetter!, form, [])!.location === tab.location);
 }
 
+/** Whether a frame sends its own form to itself. */
+function staysInFrame(form: HTMLFormElement, target: string | null): boolean {
+  return isSubframe() && !isFormOfTab(form) && target !== null && isFormSelfTarget(target);
+}
+
 /**
  * Tell the worker at once, through the isolated loader, that a frame submits before it
- * knows its mode. The loader passes that on for a frame of the page's own, and says so by
- * cancelling the event. Such a form is sent, but it authorizes nothing for the tab, and a
- * move of the tab to another site is undone as for a loaded frame (#898, #1134). The site's answer, or the page removing the frame, would beat the
- * queued report. The page above reports its own form the same way, so that a frame
- * submitting meanwhile does not count as the last. A click in the frame leaves all as it was.
+ * knows its mode, unless the form stays in the frame, as a bank's hidden device check does.
+ * The loader passes that on for a frame of the page's own, and says so by cancelling the
+ * event. Such a form is sent, but it authorizes nothing for the tab, and a move of the tab to
+ * another site is undone as for a loaded frame (#898, #1134). The site's answer, or the page
+ * removing the frame, would beat the queued report. The page above reports its own form the
+ * same way, so that a frame submitting meanwhile does not count as the last. A click leaves
+ * all as it was.
  * True when the form may authorize nothing for the tab.
  */
 function reportEarlySubmit(): boolean {
-  const child = isSubframe();
-  if (modeKnown || (child && lastGestureTs)) return false;
-  return !nativeApply(nativeDispatchEvent, loaderPort, [new NativeEvent("submit", { cancelable: true })]) && child;
+  return !modeKnown && !lastGestureTs &&
+    !nativeApply(nativeDispatchEvent, loaderPort, [new NativeEvent("submit", { cancelable: true })]);
 }
 
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
@@ -1364,12 +1368,12 @@ function dispatchFormSubmit(
   };
   const allow = (notifyTab = true): void => {
     postAllowed(kind, actionUrl);
-    if (!reportEarlySubmit() && notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
+    if (notifyTab && !reportEarlySubmit()) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
     (proceed ?? invokeNative)();
   };
   const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
   const ofTab = isFormOfTab(form);
-  const childSelf = isSubframe() && !ofTab && target !== null && isFormSelfTarget(target);
+  const childSelf = staysInFrame(form, target);
   if (isOff() && !opensPopup && (modeKnown || !ofTab)) {
     allow(!childSelf);
     return;
@@ -1506,7 +1510,11 @@ function judgeScriptedSubmit(event: Event): void {
   if (!inScriptedClick || !event.isTrusted || popupGuardOff() || nativeApply(nativeDefaultPrevented, event, [])) return;
   const form = nativeApply(nativeEventTarget, event, []) as HTMLFormElement;
   const submitter = nativeApply(nativeSubmitter, event, []);
-  if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) return void reportEarlySubmit();
+  const target = effectiveFormTarget(form, submitter);
+  if (!formOpensWindow(form, target)) {
+    if (!staysInFrame(form, target)) reportEarlySubmit();
+    return;
+  }
   // Such a form only closes its dialog, whatever its target.
   if (natives.lower(submitAttribute(form, submitter, "method") ?? "") === "dialog") return;
   let allowed = false;

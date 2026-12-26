@@ -104,8 +104,6 @@ const MOVE_JOURNEY_MS = 10_000;
 // 5 s old (`own` is then a number) and covers nothing after it.
 const FRAME_SUBMIT_MS = 60_000;
 const TOP_SUBMIT_MS = 5_000;
-/** When the person clicked in a frame that then moved on. Chrome gives every frame its own id. */
-const leftClickByFrame = new Map<number, number>();
 const lastSubmitByTab = swState.lastSubmitByTab;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
@@ -931,7 +929,6 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
         if (message.ttlMs === 0) {
           allowUntilByTab.delete(tabId);
           gestureUntilByTab.delete(tabId);
-          leftClickByFrame.delete(sender.frameId ?? 0);
           swState.persistMap(gestureUntilByTab, "gestureUntil");
         }
         swState.persistMap(allowUntilByTab, "allowUntil");
@@ -950,25 +947,9 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       const tabId = sender.tab?.id;
       if (typeof tabId !== "number") return;
       const frame = sender.frameId ?? 0;
-      let ts = Date.now() - (message.own | 0);
-      // A clicked frame that moved on has sent no form, so it takes no other form's place. If its
-      // next page posts within the click's time, that is still what the person did (#1134).
-      if (message.left) {
-        if (leftClickByFrame.size > 50) leftClickByFrame.clear();
-        leftClickByFrame.set(frame, ts);
-        // The next page may run in another process, so its form can be heard of first.
-        const sent = lastSubmitByTab.get(tabId);
-        if (sent?.by !== frame || sent.ts < ts || sent.ts - ts >= TOP_SUBMIT_MS) return;
-        lastSubmitByTab.set(tabId, { by: -frame, ts });
-        swState.persistMap(lastSubmitByTab, "lastSubmit");
-        return;
-      }
-      const leftAt = leftClickByFrame.get(frame) ?? 0;
-      const own = message.own || ts - leftAt < TOP_SUBMIT_MS;
-      // One form can be reported twice; the second report must still find the first recent.
-      if (!message.own && own) ts = Math.max(leftAt, ts - TOP_SUBMIT_MS + 1_000);
-      const by = own ? -frame : frame;
+      const by = message.own ? -frame : frame;
       const last = lastSubmitByTab.get(tabId);
+      const ts = Date.now() - (message.own | 0);
       // The page's own submit may still be waiting for its server when a frame submits too.
       // What the person did in one frame speaks for no other frame.
       if (frame && last && (!last.by || (by > 0 && last.by === -by)) &&

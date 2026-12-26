@@ -68,16 +68,20 @@ export const UI_FOCUS_FENCE =
 /**
  * Takes the MAIN guard's private port (#186), first one only, and passes on at once that this
  * page, or a frame of its own, submits a form while the module still loads (#1134, main_guard.ts
- * reportEarlySubmit). Cancelling the event tells the guard so. The page never holds this port,
+ * reportEarlySubmit). Cancelling the event tells the guard of a frame so. The page never holds this port,
  * so it cannot send or stop that event.
- * A frame of the page's own is one it made (about:, or sandboxed out of any origin) or serves
- * itself: it can move the tab like the page can. A frame of another site, or one that came back
- * from there, is left alone: a bank's result page may post long after the person's last act, as
- * after an approval on a phone. Chrome itself stops such a frame from taking the tab to a third
- * site, unless the person used it or the page allowed it.
+ * A frame of the page's own is one it made (about:), or one that still shows the first page the
+ * page above put in it, up to the tab's own page: such a frame can move the tab like the page
+ * can. Every other frame is left alone, because that is where sign-ins and payments take their
+ * steps: a bank's page, the shop's own page after the bank, or the answer to a form in the
+ * frame. Those may post long after the person's last act, as after an approval on a phone. The
+ * element of a frame can't be read from another site, and is marked in this world only.
  */
 export const EARLY_FRAME_SUBMIT =
-  "addEventListener('ns-main-port',e=>{if(!globalThis.nsMainPort)(globalThis.nsMainPort=e.ports[0])?.addEventListener('submit',v=>{try{if(top===self||origin==='null'||location.protocol==='about:'||new URL(document.referrer||top.location.href).origin===top.location.origin){chrome.runtime.sendMessage({type:'ns-submit'});v.preventDefault()}}catch(_){}})},true);";
+  "const own=w=>w.location.protocol==='about:',fe=own(self)?null:frameElement,first=!fe?.nsSeen;if(fe)fe.nsSeen=1;" +
+  "addEventListener('ns-main-port',e=>{if(!globalThis.nsMainPort)(globalThis.nsMainPort=e.ports[0])?.addEventListener('submit',v=>{try{" +
+  "for(let w=self;w!==top;w=w.parent)if(!own(w)&&!(first&&w.frameElement.src===w.location.href))return;" +
+  "chrome.runtime.sendMessage({type:'ns-submit'});if(top!==self)v.preventDefault()}catch(_){}})},true);";
 
 /**
  * The synchronous document_start loader for capture_isolated. CRXJS loads the

@@ -27,6 +27,7 @@ export const EARLY_MAIN_PRELUDE: string;
 export function assertEarlyMainPrelude(loader: string): void;
 export const UI_FENCE_STATE: string;
 export const UI_FOCUS_FENCE: string;
+export const EARLY_FRAME_SUBMIT: string;
 export function uiGuardLoaderTemplate(chunkPath: string): string;
 export function assertUiFocusFence(loader: string | Uint8Array): void;
 export const CREDENTIAL_SUBMIT_HOLD: string;

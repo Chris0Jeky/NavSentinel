@@ -18,7 +18,7 @@ const click = vi.fn();
 const requestSubmit = vi.fn();
 /** What the guard tells the isolated loader at once, on the port the two share. */
 const early = vi.fn();
-/** Whether the loader passes a submit on: it leaves frames of another site alone. */
+/** Whether the loader takes a submit for one of the page's own frames. */
 let passesOn = true;
 let clock = 1_000;
 
@@ -100,6 +100,7 @@ describe("before the mode is known", () => {
       for (const owner of [document, above]) {
         const element = owner.body.appendChild(owner.createElement("form"));
         element.setAttribute("action", AD);
+        element.target = "_top";
         HTMLFormElement.prototype.requestSubmit.call(element);
       }
     } finally {
@@ -155,11 +156,30 @@ describe("before the mode is known", () => {
       top.mockRestore();
     }
     // The page's own form, as a sign-in page sends while it loads. The report keeps an
-    // earlier frame from counting as the last to submit.
+    // earlier frame from counting as the last to submit. The loader cancels only a frame's.
+    passesOn = false;
     send();
+    passesOn = true;
     expect(early.mock.calls).toEqual([[port, "submit"]]);
     await sync();
     expect(messages.map((message) => message.type)).toContain("ns-allow-target-nav");
+    await held();
+    requestSubmit.mockClear();
+  });
+
+  it.each(["submit()", "a scripted click"])("does not report a frame's form that stays in the frame, by %s (#1134)", async (by) => {
+    const top = vi.spyOn(window, "top", "get").mockReturnValue({ location: {} } as Window);
+    const element = document.body.appendChild(document.createElement("form"));
+    element.setAttribute("action", AD);
+    const button = element.appendChild(document.createElement("button"));
+    early.mockClear();
+    try {
+      if (by === "submit()") element.submit();
+      else button.click();
+    } finally {
+      top.mockRestore();
+    }
+    expect(early).not.toHaveBeenCalled();
     await held();
     requestSubmit.mockClear();
   });

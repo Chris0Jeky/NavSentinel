@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   assertUiFocusFence,
+  EARLY_FRAME_SUBMIT,
   finalizeUiGuardLoader,
   UI_FENCE_STATE,
   UI_FOCUS_FENCE,
@@ -33,6 +34,8 @@ describe("document_start focus/PiP fence", () => {
       },
     });
     vi.stubGlobal("documentPictureInPicture", documentPip);
+    // As in the page itself.
+    vi.stubGlobal("frameElement", null);
     const { content } = finalizeUiGuardLoader(uiGuardLoaderTemplate("assets/capture.js"));
     // Stand in for the module import; the fence itself runs unmodified.
     const loader = content.replace("await import(", "await __import(");
@@ -46,50 +49,67 @@ describe("document_start focus/PiP fence", () => {
     expect(imports).toEqual(["assets/capture.js"]);
   });
 
-  it("tells the worker at once that a frame submits, over the first port only (#1134)", () => {
+  it("tells the worker at once that a frame of the page's own submits, over the first port only (#1134)", () => {
+    const [guard, forged] = [new EventTarget(), new EventTarget()];
     const hand = (port: EventTarget) => {
       const event = new Event("ns-main-port");
       Object.defineProperty(event, "ports", { value: [port] });
-      window.dispatchEvent(event);
+      dispatchEvent(event);
     };
-    const before = { top, origin: globalThis.origin, location };
-    const [guard, forged] = [new EventTarget(), new EventTarget()];
-    hand(guard);
-    hand(forged);
+    const reported = () => {
+      reports.length = 0;
+      const cancelled = !guard.dispatchEvent(new Event("submit", { cancelable: true }));
+      return [reports.length, cancelled];
+    };
+    type FrameElement = { src: string; nsSeen?: number };
+    interface Win { top: Win; parent: Win; location: { protocol: string; href: string }; frameElement: FrameElement | null }
+    const page = { location: { protocol: "https:", href: "https://shop.example/pay" }, frameElement: null } as unknown as Win;
+    page.top = page.parent = page;
+    // What a frame of another site sees of the windows above it.
+    const closed = new Proxy({}, { get() { throw new DOMException("cross-origin", "SecurityError"); } }) as Win;
+    const frame = (href: string, src: string | FrameElement | null, parent = page): Win => ({
+      top: page, parent, location: { protocol: href.slice(0, href.indexOf(":") + 1), href },
+      frameElement: typeof src === "string" ? { src } : src,
+    });
     try {
+      hand(guard);
+      hand(forged);
       expect(globalThis.nsMainPort).toBe(guard);
+      reports.length = 0;
       forged.dispatchEvent(new Event("submit"));
       expect(reports).toEqual([]);
-      const submits = () => {
-        reports.length = 0;
-        const passedOn = !guard.dispatchEvent(new Event("submit", { cancelable: true }));
-        expect(reports).toEqual(passedOn ? [{ type: "ns-submit" }] : []);
-        return passedOn;
-      };
-      expect(submits(), "the page itself").toBe(true);
-      const shop = "https://shop.example";
-      const seen = (own: string, referrer: string, top?: string) => {
-        vi.stubGlobal("top", top ? { location: { origin: top, href: `${top}/pay` } } : {
-          get location() { throw new DOMException("cross-origin", "SecurityError"); },
-        });
-        vi.stubGlobal("origin", own === "about:" ? shop : own);
-        vi.stubGlobal("location", { protocol: own === "about:" ? own : "https:" });
-        vi.spyOn(document, "referrer", "get").mockReturnValue(referrer);
-        return submits();
-      };
-      // Frames of the page's own.
-      expect(seen(shop, "", shop), "served by the page").toBe(true);
-      expect(seen(shop, `${shop}/pay`, shop), "opened from the page").toBe(true);
-      expect(seen("about:", ""), "made by a frame").toBe(true);
-      expect(seen("null", ""), "sandboxed out of any origin").toBe(true);
-      // A bank's result page, and the shop's own page that the bank returned to.
-      expect(seen("https://bank.example", `${shop}/pay`)).toBe(false);
-      expect(seen(shop, "https://bank.example/", shop)).toBe(false);
+      expect(reported(), "the page itself").toEqual([1, false]);
     } finally {
-      vi.restoreAllMocks();
-      for (const [name, value] of Object.entries(before)) vi.stubGlobal(name, value);
       globalThis.nsMainPort = undefined;
     }
+
+    /** Whether the loader, run in that window, passes a submit on. */
+    const inWindow = (w: Win) => {
+      const port = new EventTarget();
+      const own = new EventTarget();
+      const at = { self: w, ...w, globalThis: {}, addEventListener: own.addEventListener.bind(own), chrome };
+      new Function(...Object.keys(at), EARLY_FRAME_SUBMIT)(...Object.values(at));
+      const event = new Event("ns-main-port");
+      Object.defineProperty(event, "ports", { value: [port] });
+      own.dispatchEvent(event);
+      reports.length = 0;
+      const cancelled = !port.dispatchEvent(new Event("submit", { cancelable: true }));
+      expect(reports).toEqual(cancelled ? [{ type: "ns-submit" }] : []);
+      return cancelled;
+    };
+    const ad = frame("https://shop.example/ad", "https://shop.example/ad");
+    expect(inWindow(ad), "the page put it there").toBe(true);
+    expect(inWindow(frame("about:blank", "")), "made by the page").toBe(true);
+    expect(inWindow(frame("about:blank", "", ad)), "made by such a frame").toBe(true);
+
+    const bank = { ...frame("https://bank.example/3ds", null), top: closed, parent: closed };
+    expect(inWindow(bank), "a bank's page").toBe(false);
+    expect(inWindow({ ...frame("about:blank", "", bank), top: closed }), "a frame that the bank made").toBe(false);
+    expect(inWindow(frame("https://shop.example/thanks", "https://bank.example/3ds")), "the shop's page after the bank").toBe(false);
+    // The answer to a form in the frame may have the address the page put there.
+    const element = { src: "https://shop.example/card" };
+    expect(inWindow(frame(element.src, element))).toBe(true);
+    expect(inWindow(frame(element.src, element)), "the frame's second page").toBe(false);
   });
 
   it("records a short blur that a later page capture listener stops", () => {
