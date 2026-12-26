@@ -1486,7 +1486,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     return;
   }
 
-  const inTypedOriginWindow = typedOriginEntry !== null && typedOriginEntry !== undefined
+  const inTypedOriginWindow = typedOriginEntry
     && now - typedOriginEntry.ts < TYPED_ORIGIN_TTL_MS
     && now < typedOriginEntry.deadline;
   if (inTypedOriginWindow) {
@@ -1561,7 +1561,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     moveStartByTab.delete(tabId);
     wentOn();
     // Where another window can move the tab, it may be that one.
-    addTabnabPending(tabId, { origReg: trail[0] === "" ? "" : insists, ts: now, k: 2 });
+    addTabnabPending(tabId, { origReg: trail[0] === "" ? "?" : insists, ts: now, k: 2 });
     swState.persistAll();
     return;
   }
@@ -1649,11 +1649,10 @@ function onErrorOccurredHandler(details: { tabId: number; frameId: number; url?:
 }
 
 // --- DoubleClickjacking: track tab creation with opener ---
+const isTabId = (id: unknown): id is number => Number.isInteger(id) && (id as number) > 0;
 chrome.tabs.onCreated.addListener(whenConsented((tab) => {
-  if (typeof tab.id !== "number") return;
-  if (typeof tab.openerTabId !== "number") return;
-  const tabId = tab.id;
-  const openerTabId = tab.openerTabId;
+  const { id: tabId, openerTabId } = tab;
+  if (!isTabId(tabId) || !isTabId(openerTabId)) return;
   // Before hydration, persistMap() early-returns (SessionStateManager skips
   // writes while !hydrated), so a synchronous set here would NOT be persisted —
   // the entry would live only in memory and be lost on the next SW restart,
@@ -1674,10 +1673,8 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(whenConsented((detail
   const tabId = details.tabId;
   const openerTabId = details.sourceTabId;
   const sourceFrameId = details.sourceFrameId;
-  if (typeof tabId !== "number" || !Number.isInteger(tabId) || tabId <= 0) return;
-  if (typeof openerTabId !== "number" || !Number.isInteger(openerTabId) || openerTabId <= 0) return;
-  if (tabId === openerTabId) return;
-  if (typeof sourceFrameId !== "number" || !Number.isInteger(sourceFrameId) || sourceFrameId < 0) return;
+  if (!isTabId(tabId) || !isTabId(openerTabId) || tabId === openerTabId) return;
+  if (!Number.isInteger(sourceFrameId) || sourceFrameId < 0) return;
   const run = () => {
     onCreatedHandler(tabId, openerTabId);
     // An empty window never reports whether it can move its opener.
@@ -1693,8 +1690,6 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(whenConsented((detail
   run();
 }));
 function onCreatedHandler(tabId: number, openerTabId: number): void {
-  if (!Number.isInteger(tabId) || tabId <= 0) return;
-  if (!Number.isInteger(openerTabId) || openerTabId <= 0) return;
   if (tabId === openerTabId) return;
   // Both event sources can report one child. Preserve its first relationship,
   // original age and observed-write flag, including on conflicting duplicates.

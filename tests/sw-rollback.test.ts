@@ -35,7 +35,7 @@ function createChromeMock(options: { deferSends?: boolean } = {}) {
     (changes: Record<string, { oldValue: unknown; newValue: unknown }>, areaName: string) => void
   >();
   const beforeNavigate = createEvent<
-    (details: { tabId: number; frameId: number; url: string }) => void
+    (details: { tabId: number; frameId: number; url: string; timeStamp?: number }) => void
   >();
   const errorOccurred = createEvent<
     (details: { tabId: number; frameId: number; url?: string }) => void
@@ -158,7 +158,7 @@ function createChromeMock(options: { deferSends?: boolean } = {}) {
         )
       }
     },
-    emitBeforeNavigate(details: { tabId: number; frameId: number; url: string }) {
+    emitBeforeNavigate(details: { tabId: number; frameId: number; url: string; timeStamp?: number }) {
       beforeNavigate.emit({ ...details, timeStamp: Date.now() } as typeof details);
     },
     emitCommitted(details: {
@@ -667,9 +667,10 @@ describe("service worker rollback gating", () => {
       vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
       await import("../extension/src/sw/sw");
       await flushMicrotasks();
-      const move = (s: number, url: string, transitionType = "link", transitionQualifiers: string[] = []) => {
+      const move = (s: number, url: string, transitionType = "link", transitionQualifiers: string[] = [], began = s) => {
+        vi.setSystemTime(T0 + began * 1000);
+        mock.emitBeforeNavigate({ tabId: 5, frameId: 0, url, timeStamp: Date.now() });
         vi.setSystemTime(T0 + s * 1000);
-        mock.emitBeforeNavigate({ tabId: 5, frameId: 0, url });
         mock.emitCommitted({ tabId: 5, frameId: 0, url, transitionType, transitionQualifiers });
         return (mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 5 } }) as {
           shouldRollback: boolean;
@@ -712,7 +713,7 @@ describe("service worker rollback gating", () => {
         move(0, NEWS, "typed", ["from_address_bar"]);
         expect(move(20, SCAM, "link", SCRIPT)).toBe(true);
         takeBack(20.5);
-        return { move, click, takeBack, warnings };
+        return { mock, move, click, takeBack, warnings };
       };
       const WARNING = { type: "ns-tabnab-warning", from: "news.test", kind: "again" };
 
@@ -754,6 +755,20 @@ describe("service worker rollback gating", () => {
         move(21.2, "https://hop.test/", "link", SCRIPT);
         move(21.4, SCAM, "link", SCRIPT);
         expect(await warnings()).toEqual([WARNING]);
+      });
+
+      it("ends the circle however slowly the other site answers", async () => {
+        const { move, warnings } = await start();
+        // The return arrived at 20.9 s. The page moved the tab again at once; the site took 2 s.
+        expect(move(23, SCAM, "link", SCRIPT, 21)).toBe(false);
+        expect(await warnings()).toEqual([WARNING]);
+      });
+
+      it("names no page when another window may have moved the tab", async () => {
+        const { mock, move, warnings } = await start();
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 9, openerTabId: 5 } });
+        move(21.2, SCAM, "link", SCRIPT);
+        expect(await warnings()).toEqual([{ ...WARNING, from: "?" }]);
       });
 
       it("gives way to the warning about a device sign-in page", async () => {
