@@ -20,7 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A page can no longer switch checks off by naming a form field.** A field's name hides the form's own properties, also from Heedline. A hidden field with a name such as `getRootNode` made the check of a click stop with an error, so an invisible link inside that form opened its page unseen. Other names switched off the watch for password boxes and frames added later, hiding an overlay, and the check of full-screen pages. Heedline now reads the browser's own properties.
 - **A click that opens a tab no longer also sends the old tab to an ad.** Many sites open what you wanted in a new tab and move the page you came from to an advert. Heedline let that pass, because it was the same click. Now one click pays for one move: the old tab comes back with the usual message, also when the page sends a form. The new tab stays open. Your next click, and moves within the same site, work as before.
 - **Slow sites are interrupted less.** A page may now move on up to 5 seconds after your click, instead of 1.5. If a slow server answers your click by sending you to another address, that is no longer undone, however long it took. Strict keeps the 1.5 seconds, now for a form in a frame too. The cost: a bad page you click also gets those 5 seconds. A click Heedline holds or blocks ends them, and so does Cancel in its sign-in prompt.
 - **A brand's exact name on a hosting service raises the brand warning.** Anyone can publish at `paypal.vercel.app` or `paypal.surge.sh`, yet clicking into the password field there showed nothing. Country addresses such as `paypal.co.uk` stay quiet, and so do the GitHub Pages addresses of 14 companies whose GitHub account is verified, such as `microsoft.github.io`. The warning can also show on a hosting address that a brand really owns, because the address alone cannot tell; trust the site and it stops. Known limit: a brand name with extra words on a hosting service, such as `paypal-login.vercel.app`, still raises only the weaker signal, which shows when you submit.
@@ -47,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).
   - Another destination, a `_top`/`_self`/`_parent` or named target, a late open, a replayed or untrusted click, and a click elsewhere all stay gated.
 - **The Protection Center says when a sign-in code was stopped.** A pasted sign-in code that Heedline kept out of a page was listed as a password paste warning "without a block" (#1217).
+- **A page can no longer switch checks off by naming a form field.** A field's name hides the form's own properties, also from Heedline. A hidden field with a name such as `getRootNode` made the check of a click stop with an error, so an invisible link inside that form opened its page unseen. Other names switched off the watch for password boxes and frames added later, hiding an overlay, and the check of full-screen pages. Heedline now reads the browser's own properties.
 
 ### Security
 
