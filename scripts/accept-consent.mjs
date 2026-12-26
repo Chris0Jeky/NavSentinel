@@ -13,6 +13,9 @@ import { createRequire } from "node:module";
 export const KEEP_CONSENT_UNANSWERED = "--heedline-test-keep-consent-unanswered";
 const CONSENT_KEY = "sentinelsuite:consent_v1";
 const CONSENT_VERSION = 1;
+/** In 120 passing CI shards the first test, launch and test body included, never took 12 s. */
+const FIRST_WAIT_MS = 12_000;
+const LAST_WAIT_MS = 30_000;
 
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const proto = Object.getPrototypeOf(chromium);
@@ -22,10 +25,46 @@ function loadsConsentingBuild(args) {
     .some((dir) => fs.existsSync(path.join(dir, "page-scripts.json"))));
 }
 
-async function acceptConsent(context) {
+function findWorker(context, timeout) {
   const isOurs = (worker) => worker.url().endsWith("/service-worker-loader.js");
-  const worker = context.serviceWorkers().find(isOurs)
-    ?? await context.waitForEvent("serviceworker", { predicate: isOurs, timeout: 30_000 });
+  return context.serviceWorkers().find(isOurs)
+    ?? context.waitForEvent("serviceworker", { predicate: isOurs, timeout });
+}
+
+const isEmptyFolder = (folder) => !fs.existsSync(folder) || fs.readdirSync(folder).length === 0;
+
+/**
+ * Launch, and wait for Heedline's worker. Now and then one of the first browsers on a
+ * cold CI runner never starts it: 30 s was not enough, and the next browser was fine. So a launch
+ * without a worker is closed and made once more, and says so in the log. This is before
+ * any test step, so it cannot hide a failed check. It needs a profile that was empty: one
+ * with data in it belongs to a test about restarts, and is never emptied or relaunched.
+ */
+export async function launchUntilWorkerStarts(launch, userDataDir, firstWaitMs = FIRST_WAIT_MS) {
+  const mayRelaunch = !userDataDir || isEmptyFolder(userDataDir);
+  const context = await launch();
+  try {
+    return { context, worker: await findWorker(context, mayRelaunch ? firstWaitMs : LAST_WAIT_MS) };
+  } catch (error) {
+    await context.close().catch(() => undefined);
+    if (!mayRelaunch || error?.name !== "TimeoutError") throw error;
+  }
+  const annotation = process.env.GITHUB_ACTIONS ? "::warning title=Browser launched twice::" : "";
+  console.warn(`${annotation}Heedline's worker did not start within ${firstWaitMs} ms of the browser launch; launching once more`);
+  // Everything in it came from the launch above. A half-installed extension must not carry over.
+  for (const name of userDataDir && fs.existsSync(userDataDir) ? fs.readdirSync(userDataDir) : []) {
+    fs.rmSync(path.join(userDataDir, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  const second = await launch();
+  try {
+    return { context: second, worker: await findWorker(second, LAST_WAIT_MS) };
+  } catch (error) {
+    await second.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+async function acceptConsent(worker) {
   await worker.evaluate(async ({ key, version }) => {
     const until = async (ready, what) => {
       const deadline = Date.now() + 15_000;
@@ -55,12 +94,13 @@ export function answerConsentOnLaunch() {
   proto.launchPersistentContext = async function launchWithConsent(userDataDir, options = {}) {
     const args = options.args ?? [];
     const keep = args.includes(KEEP_CONSENT_UNANSWERED);
-    const context = await original.call(this, userDataDir, keep
+    const launch = () => original.call(this, userDataDir, keep
       ? { ...options, args: args.filter((arg) => arg !== KEEP_CONSENT_UNANSWERED) }
       : options);
-    if (keep || !loadsConsentingBuild(args)) return context;
+    if (keep || !loadsConsentingBuild(args)) return launch();
+    const { context, worker } = await launchUntilWorkerStarts(launch, userDataDir);
     try {
-      await acceptConsent(context);
+      await acceptConsent(worker);
     } catch (error) {
       await context.close().catch(() => undefined);
       throw error;
