@@ -591,6 +591,25 @@ describe("computeCredentialRisk enhanced detection", () => {
     expect(risk.reasons.map((r) => r.code)).toContain("BRAND_KEYWORD_DOMAIN");
   });
 
+  const lookalikeCodes = (host: string, trusted: string): string[] => computeCredentialRisk({
+    pageUrl: `https://${host}/login`, actionUrl: `https://${host}/post`, trustedDomains: [trusted], config: baseConfig,
+  }).reasons.map((r) => r.code).filter((c) => c === "LOOKALIKE_DOMAIN" || c === "HOMOGLYPH_LOOKALIKE");
+
+  it.each([
+    ["etsy.com", "ebay.com"], ["nike.com", "ikea.com"], ["usps.com", "ups.com"], ["ing.com", "bing.com"],
+    ["cnn.com", "pnc.com"], ["visa.com", "wise.com"], ["bol.com", "aol.com"],
+  ])("does not take %s for the short name %s", (host, trusted) => {
+    expect(lookalikeCodes(host, trusted)).toEqual([]);
+    expect(lookalikeCodes(trusted, host)).toEqual([]);
+  });
+
+  it.each([
+    ["ebayy.com", "ebay.com"], ["eb4y.com", "ebay.com"], ["ebay.co", "ebay.com"], ["dh1.com", "dhl.com"], ["dhl.co", "dhl.com"],
+    ["ups.cm", "ups.com"], ["cahse.com", "chase.com"], ["gogle.com", "google.com"],
+  ])("still flags %s as a look-alike of %s", (host, trusted) => {
+    expect(lookalikeCodes(host, trusted)).toHaveLength(1);
+  });
+
   it("does not double-count raw and homoglyph Levenshtein", () => {
     // paypa1.com: raw Levenshtein = 1 (already caught), so homoglyph should not add extra
     const risk = computeCredentialRisk({

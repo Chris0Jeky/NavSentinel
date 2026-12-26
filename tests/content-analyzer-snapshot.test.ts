@@ -55,7 +55,7 @@ describe("buildPageSnapshot htmlSnippet cap", () => {
   it("preserves native serialization for ordinary markup and detector fixtures", () => {
     document.documentElement.innerHTML = `<head><title>A &amp; B</title>
       <script>if (a < b) window.marker = "&";</script><style>a > b { color: red }</style></head>
-      <body><!--marker--><form style="display: none" data-value="&quot;&amp;&nbsp;&lt;&gt;">
+      <body><!--marker--><form action="data:text/html,x" data-value="&quot;&amp;&nbsp;&lt;&gt;">
       <input type="password"><textarea>&lt;&amp;&nbsp;</textarea></form>
       <template><b>template &amp; text</b></template>
       <svg><use href="#icon"></use></svg><xml:label data:kind="colon"></xml:label></body>`;
@@ -82,7 +82,7 @@ describe("buildPageSnapshot htmlSnippet cap", () => {
     // 2,000 void <br> elements (8,000 chars) put the form near the end of the
     // prefix: an estimate that charged closing tags would stop before it.
     document.documentElement.innerHTML =
-      '<head></head><body>' + "<br>".repeat(2000) + '<form style="display: none" action="/c"><input type="password"></form></body>';
+      '<head></head><body>' + "<br>".repeat(2000) + '<form action="data:text/html,c"><input type="password"></form></body>';
     const tail = document.createElement("div");
     tail.innerHTML = "<i>x</i>".repeat(2 * HTML_FAST_PATH_MAX_ELEMENTS);
     document.body.append(tail);
@@ -100,8 +100,8 @@ describe("buildPageSnapshot htmlSnippet cap", () => {
       const snapshot = buildPageSnapshot(document);
       // Same prefix as a full serialization (no <template> here), built without one.
       expect(snapshot.htmlSnippet).toBe(expected);
-      // The htmlSnippet-only "display: none" pattern still fires on the bounded copy.
-      expect(analyzeSnapshot(snapshot, "bank.test").kitName).toBe("Exfil-Hidden-Form");
+      // The htmlSnippet-only form pattern still fires on the bounded copy.
+      expect(analyzeSnapshot(snapshot, "bank.test").kitName).toBe("Base64-Form-Action");
     } finally {
       for (const spy of spies) spy.mockRestore();
     }

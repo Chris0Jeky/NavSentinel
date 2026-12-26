@@ -13,6 +13,7 @@
  */
 
 import { getRegistrableDomain, hostForUrl, normalizeHost } from "../shared/domain";
+import { isSameCompany } from "../shared/company_sites";
 import { hasVisiblePasswordField, queryPasswordInputs } from "./password_field";
 
 // ---------------------------------------------------------------------------
@@ -376,48 +377,18 @@ export const KIT_FINGERPRINTS: ReadonlyArray<KitFingerprint> = [
     htmlPatterns: [/bp[-_]?panel/i],
   },
   {
-    name: "Phish-Hidden-Iframe",
-    selectors: ['iframe[style*="display:none"]', 'iframe[style*="visibility:hidden"]', 'iframe[width="0"]', 'iframe[height="0"]'],
-    // The substring selectors only match the no-space form `display:none`; a phishing page
-    // writing the standard `display: none` (space after the colon), or hiding via inline CSS
-    // dimensions `width: 0`/`height: 0` instead of the width/height attributes, evades them
-    // entirely (#289). Mirror Exfil-Hidden-Form's HTML_SNIPPET_MAX-bounded fallback so the
-    // space and CSS-dimension variants are still caught against the htmlSnippet.
-    htmlPatterns: [
-      new RegExp(
-        String.raw`<iframe[^>]{0,${HTML_SNIPPET_MAX}}style\s*=\s*["'][^"']{0,${HTML_SNIPPET_MAX}}(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:width|height)\s*:\s*0)`,
-        "i",
-      ),
-    ],
-  },
-  {
     name: "Base64-Form-Action",
-    htmlPatterns: [/action\s*=\s*["']data:/i, /action\s*=\s*["']javascript:/i],
+    htmlPatterns: [/action\s*=\s*["']data:/i, /action\s*=\s*["']javascript:(?!(?:void\(0\))?;?["'])/i],
   },
-  {
-    name: "Exfil-Hidden-Form",
-    selectors: ['form[style*="display:none"]', 'form[style*="visibility:hidden"]'],
-    // Built from HTML_SNIPPET_MAX (see above) so the ceiling can never drift from
-    // the htmlSnippet slice: the prior `[^>]*`/`[^"']*` were the unbounded-run
-    // shape #192 flagged, and a `{0,HTML_SNIPPET_MAX}` run matches exactly what `*`
-    // did for any ≤-cap input — zero detection change, defense-in-depth only.
-    htmlPatterns: [
-      new RegExp(
-        String.raw`<form[^>]{0,${HTML_SNIPPET_MAX}}style\s*=\s*["'][^"']{0,${HTML_SNIPPET_MAX}}(?:display\s*:\s*none|visibility\s*:\s*hidden)`,
-        "i",
-      ),
-    ],
-  },
+  // A hidden iframe or form is not a kit sign: tag managers, reCAPTCHA, silent sign-in
+  // and "forgot password" forms all use them. Where a form sends is checked below.
   {
     name: "Data-Exfil-Iframe",
-    // Same HTML_SNIPPET_MAX-derived ceiling as Exfil-Hidden-Form. This one has no
-    // selector fallback, so the bound is the full snippet cap to avoid any false
-    // negative from an attacker-padded src.
+    // Only words an ordinary address doesn't hold: "log", "collect", "capture" and "grab"
+    // are in login, catalog and analytics addresses. The bound is the full snippet cap,
+    // so padding inside src can't push the word out of reach.
     htmlPatterns: [
-      new RegExp(
-        String.raw`<iframe[^>]{0,${HTML_SNIPPET_MAX}}src\s*=\s*["']https?://[^"']{0,${HTML_SNIPPET_MAX}}(?:collect|exfil|log|grab|steal|capture)`,
-        "i",
-      ),
+      new RegExp(String.raw`<iframe[^>]{0,${HTML_SNIPPET_MAX}}src\s*=\s*["']https?://[^"']{0,${HTML_SNIPPET_MAX}}(?:exfil|grabber|steal)`, "i"),
     ],
   },
   {
@@ -503,7 +474,8 @@ export function domainMatchesBrand(currentDomain: string, brand: BrandEntry): bo
     // Allow subdomains of brand domains
     if (current.endsWith("." + brandDom)) return true;
   }
-  return false;
+  // The brand's other countries: amazon.es, google.pt.
+  return isSameCompany(current, brand.domains[0] ?? "");
 }
 
 // ---------------------------------------------------------------------------
@@ -1014,6 +986,8 @@ function checkFormActions(snapshot: PageSnapshot, currentDomain: string): Suspic
 
     // javascript: URI
     if (actionLower.startsWith("javascript:")) {
+      // "javascript:void(0)" sends nothing: the page signs in from its own script.
+      if (/^javascript:(void\(0\))?;?$/.test(actionLower)) continue;
       reasons.push("Form action uses a javascript: URI");
       continue;
     }

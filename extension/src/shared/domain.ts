@@ -594,6 +594,13 @@ export function computeCredentialRisk(params: {
   const maxDistance = Number.isFinite(cfg.similarity.maxDistance)
     ? cfg.similarity.maxDistance
     : 2;
+  // Short names sit close to each other by chance (ebay/etsy, ikea/nike, ups/usps): no
+  // edit counts up to 3 letters and one at 4. The same name with another ending keeps the limit.
+  const isNear = (hit: { target: string; distance: number } | null | undefined): boolean => {
+    if (!hit) return false;
+    const [a, b] = [lookReg, hit.target].map((host) => host.split(".")[0]!) as [string, string];
+    return hit.distance <= (a === b ? maxDistance : Math.min(maxDistance, Math.max(0, Math.min(a.length, b.length) - 3)));
+  };
   // Lookalike checks run on the decoded IDN skeleton, so xn--pypal-4ve.com is
   // compared as "paypal.com"; any other host is its own skeleton.
   const lookReg = pageHost ? getRegistrableDomain(idnSkeletonHost(pageHost)) : "";
@@ -602,7 +609,7 @@ export function computeCredentialRisk(params: {
     : null;
 
   if (cfg.similarity.enabled) {
-    if (lookalike && lookalike.distance <= maxDistance) {
+    if (lookalike && isNear(lookalike)) {
       score += 45;
       reasons.push({
         code: "LOOKALIKE_DOMAIN",
@@ -616,9 +623,7 @@ export function computeCredentialRisk(params: {
     const enhanced = detectLookalike(pageHost, trusted, lookalike);
 
     // Homoglyph-normalized Levenshtein (catches paypa1.com -> paypal.com)
-    if (enhanced.homoglyphLevenshtein &&
-        enhanced.homoglyphLevenshtein.distance <= maxDistance &&
-        !(lookalike && lookalike.distance <= maxDistance)) {
+    if (enhanced.homoglyphLevenshtein && isNear(enhanced.homoglyphLevenshtein) && !isNear(lookalike)) {
       // Only add if raw Levenshtein didn't already catch it
       score += 45;
       reasons.push({
