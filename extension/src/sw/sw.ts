@@ -955,8 +955,9 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (frame && last && (!last.by || (by > 0 && last.by === -by)) &&
         ts - last.ts < TOP_SUBMIT_MS) return;
       // A clicked frame that only moved on says nothing about a form another frame sent:
-      // that form may be what is taking the tab, and all its frames, away.
-      if (message.left && last && last.by > 0 && last.by !== frame) return;
+      // that form may be what is taking the tab, and all its frames, away. Nor does its
+      // click shorten what the person did later, such as Enter or an approval.
+      if (message.left && last && (last.by > 0 ? last.by !== frame : last.ts > ts)) return;
       lastSubmitByTab.set(tabId, { by, ts });
       swState.persistMap(lastSubmitByTab, "lastSubmit");
     }, false);

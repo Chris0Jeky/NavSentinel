@@ -454,6 +454,8 @@ describe("service worker rollback gating", () => {
         [{ frameId: 3, at: 18_000, own: 1_000, left: true }, { frameId: 3, at: 19_900 }], {}, false],
       ["a clicked frame moved on to a page that posted more than 5 s after the click",
         [{ frameId: 3, at: 18_000, own: 4_000, left: true }, { frameId: 3, at: 19_900 }], {}, true],
+      ["a clicked frame moved on after Enter in it, and its next page posted within 5 s of Enter",
+        [{ frameId: 3, at: 17_000, own: true }, { frameId: 3, at: 17_500, own: 4_000, left: true }, { frameId: 3, at: 19_900 }], {}, false],
       ["a clicked frame left the page together with the tab that another frame took",
         [child, { frameId: 4, at: 19_950, own: 1_000, left: true }], {}, true],
       ["a frame posted after a click in it", [{ ...child, own: 5_000 }], {}, false],
