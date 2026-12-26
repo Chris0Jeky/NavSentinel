@@ -34,7 +34,7 @@ const SCARE: ReadonlyArray<readonly [phrase: RegExp, weight: number, besideCompu
   // A company's own lock and error screens say these too, so they weigh less. Plain "windows" only
   // with "was": "pop-up windows have been blocked", "Windows is locked while it updates".
   [/\b(?:access to this (?:pc|computer)\s{1,3}(?:has been|is|was)|windows\s{1,3}(?:has been|was))\s{1,3}(?:locked|blocked|infected|compromised|disabled)(?!\s(?:by|from)\b)/i, 1],
-  [/\bthreats?\s{1,3}(?:was\s|were\s)?(?:detected|found)/i, 1],
+  [/\bthreats?\s{1,3}(?:was\s|were\s)?(?:detected|found)(?!:?\s*\d)/i, 1],
   [/\b(?:virus(?:es)?|malware|spyware|trojan)s?\s{1,3}(?:detected|found|alert|warning)/i, 2],
   [/\bcall\s{1,3}(?:(?:microsoft|windows|apple|google|chrome|security|tech|technical)\s{1,3}){1,2}(?:support|helpline|center|centre|team|department)/i, 2],
   [/\bdo\s{1,3}not\s{1,3}(?:close|restart|shut\s?down|turn\s{1,3}off|ignore)/i, 1],
