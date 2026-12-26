@@ -47,6 +47,7 @@ describe("ClickFix on real page text", () => {
     ["the same page once the toast says it was copied", docs + toaster("<div>Copied!</div>"), INSTALL],
     ["a coupon code in a pop-up", popup("<h2>20% off</h2><p>Copy and paste this code at checkout.</p><b>SAVE20NOW</b>"), "SAVE20NOW"],
     ["a share link in a pop-up", popup("<h2>Share album</h2><p>Copy and paste this link into an email.</p>"), "https://photos.example/a/8sd7f"],
+    ["a coupon code beside a comment box", "<p>Copy it with Ctrl+C and paste it with Ctrl+V. Leave a comment: I'm not a robot</p>", "SAVE20NOW"],
     ["an emoji page with a toast box", `<h1>Emoji Copy and Paste</h1><p>Then press Ctrl+V to paste it.</p>${toaster()}`, "😀"],
     ["a guide that types cmd in File Explorer's address bar", `<p>Open the folder in File Explorer, click the address bar, type cmd and press Enter.</p><pre>${INSTALL}</pre>`, INSTALL],
     ["Elixir code beside a pop-up", popup("<p>Cookies</p>"), "iex> Enum.map(list, fn)"],
@@ -106,6 +107,12 @@ describe("ClickFix on real page text", () => {
     ["Vérification de sécurité", "<li>Appuyez sur la touche Windows + R</li><li>Appuyez sur Ctrl + V</li>", POWERSHELL],
     ["Sicherheitsprüfung", "<li>Drücken Sie die Windows-Taste + R</li><li>Drücken Sie Strg + V</li>", POWERSHELL],
     ["Sicherheitsprüfung", "<li>Windowstaste und R gleichzeitig drücken</li>", POWERSHELL],
+    ["Sicherheitsprüfung", "<li>Drücken Sie die Windows-Taste und die Taste R</li>", POWERSHELL],
+    ["Vérification", "<li>Appuyez sur les touches Windows et R</li>", POWERSHELL],
+    ["Проверка", "<li>Нажмите клавиши Windows и R</li>", POWERSHELL],
+    ["確認手順", "<li>WindowsキーとRキーを同時に押します</li>", POWERSHELL],
+    ["確認手順", "<li>Ｗｉｎ＋Ｒ を押す</li>", POWERSHELL],
+    ["Fix it", "<li>Hold the Windows key and press R</li>", POWERSHELL],
     ["Comprobación", "<li>Pulse la tecla de Windows + R</li>", POWERSHELL],
     ["Beveiligingscontrole", "<li>Druk op de Windows-toets + R</li>", POWERSHELL],
     ["Weryfikacja", "<li>Naciśnij klawisz Windows + R</li>", POWERSHELL],
@@ -128,6 +135,11 @@ describe("ClickFix on real page text", () => {
     ["Подтвердите, что вы не робот", "<li>Откройте Терминал</li>", MAC],
     ["私はロボットではありません", "<li>ターミナルを開く</li>", MAC],
     ["确认您是真人", "<li>打开终端</li>", MAC],
+    ["请完成人机验证", "<li>打开终端</li>", MAC],
+    ["사람인지 확인하십시오", "<li>터미널 열기</li>", MAC],
+    ["Vérification humaine", "<li>Ouvrez le Terminal</li>", MAC],
+    ["Verificación humana", "<li>Abra Terminal</li>", MAC],
+    ["Soy humano", "<li>Abra Terminal</li>", MAC],
   ])("warns and replaces the command beside a lure in another language: %s (%#)", (title, steps, copied) => {
     expect(scan(`<main><h2>${title}</h2><ol>${steps}</ol></main>`, copied)).toEqual({ warns: true, replaces: true });
   });
@@ -141,6 +153,14 @@ describe("ClickFix on real page text", () => {
     "Windows, macOS and R users paste this in a terminal.",
     "On Windows, hold Ctrl + R to search your history. For Windows and R packages see below.",
     "Unter Windows: Strg + R durchsucht den Verlauf.",
+    "Search your shell history: macOS (⌃ + R), Windows (Ctrl + R).",
+    "On Windows press Control + R to search your history.",
+    "Windowsの場合はCtrl + Rで履歴を検索します。",
+    "Windows (Conda + R) install, Windows WSL + X server.",
+    "Скрипт запускает не человек, а CI. Вывод в не человекочитаемом формате.",
+    "Errar es humano: haz una copia. Errar é humano. Este mensaje es humano y legible.",
+    "Le mainteneur n'est pas un robot. De onderhouder is geen robot. Das ist kein Roboter-Kit.",
+    "审核者是真人。这不是机器人，而是命令行工具。これはロボットではありません。",
   ])("stays quiet on an install page in another language: %s", (text) => {
     expect(scan(`<main><p>${text}</p><pre>${INSTALL}</pre></main>`, INSTALL)).toEqual({ warns: false, replaces: false });
   });
