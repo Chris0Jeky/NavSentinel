@@ -1644,7 +1644,7 @@ chrome.tabs.onCreated.addListener(whenConsented((tab) => {
   const { id: tabId, openerTabId } = tab;
   if (!isTabId(tabId) || !isTabId(openerTabId)) return;
   // Not a new tab that the person opens beside this one.
-  const byPage = !/^(?:chrome|edge|brave|opera|vivaldi)/i.test(tab.pendingUrl ?? tab.url ?? "");
+  const byPage = !/^(?:chrome|edge|brave|opera|vivaldi):/i.test(tab.pendingUrl ?? tab.url ?? "");
   // Before hydration, persistMap() early-returns (SessionStateManager skips
   // writes while !hydrated), so a synchronous set here would NOT be persisted —
   // the entry would live only in memory and be lost on the next SW restart,
