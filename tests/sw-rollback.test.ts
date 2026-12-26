@@ -725,6 +725,35 @@ describe("service worker rollback gating", () => {
         expect(move(180, "https://elsewhere.test/", "link", SCRIPT)).toBe(true);
       });
 
+    it.each([
+      ["https://www.google.com/search?q=shop", "https://sites.google.com/view/prize", true],
+      ["https://www.google.com/search?q=shop", "https://www.google.com/search?q=shop", false],
+      ["https://corp.sharepoint.com/links", "https://stranger.sharepoint.com/form", true],
+      ["https://www.shop.test/basket", "https://checkout.shop.test/thanks", false],
+    ])("from %s, a late move to %s is undone: %s", async (from, back, undone) => {
+      const { move, click } = await boot();
+      move(0, from, "typed", ["from_address_bar"]);
+      click(60, from);
+      expect(move(60.3, BANK)).toBe(false);
+      expect(move(120, back, "link", SCRIPT)).toBe(undone);
+    });
+
+    it("does not take a late move for the way back while the page that opened the tab can move it", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/offer";
+      const ready = (opener: boolean) => mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 5 } });
+      const visit = (opener: boolean) => {
+        move(0, SCAM, "typed", ["from_address_bar"]);
+        ready(opener);
+        click(1, SCAM);
+        move(1.2, BANK);
+        ready(opener);
+        return move(61, "https://scam.test/fake-bank", "link", SCRIPT);
+      };
+      expect(visit(true)).toBe(true);
+      expect(visit(false)).toBe(false);
+    });
+
     it("remembers the shop when Chrome has stopped the worker in between", async () => {
       const first = await boot();
       first.move(0, SHOP, "typed", ["from_address_bar"]);

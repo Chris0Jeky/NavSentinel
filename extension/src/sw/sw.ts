@@ -467,6 +467,12 @@ function pruneStaleChildWindows(): void {
 // --- Reverse tabnabbing (#1172): warn when a child swapped a hidden opener tab ---
 const tabnabPendingByTab = swState.tabnabPendingByTab;
 
+/** Strangers get pages on other hosts of these: from google.com the way back is not sites.google.com. */
+const SHARED_SITE = /^(?:google|microsoft|office|live|sharepoint|yandex|yahoo|adobe|dropbox|zoho)\./;
+const hostOf = (url: string | undefined): string => {
+  try { return new URL(url!).hostname; } catch { return ""; }
+};
+
 function httpRegistrable(url: string | undefined): string {
   try {
     const u = new URL(url ?? "");
@@ -1054,6 +1060,8 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof tabId === "number") {
         readyTabs.add(tabId);
         swState.persistReadyTabs();
+        // The page that opened this tab can move it too, so here a late way back proves nothing.
+        if (message.opener && trailByTab.delete(tabId)) swState.persistMap(trailByTab, "trail");
         const pending = pendingRollbackByTab.get(tabId);
         // Skip if a send for this tab+URL is already in flight (e.g. an onUpdated-
         // triggered send, or a rapid duplicate ns-ready) so we don't double-send the
@@ -1419,15 +1427,17 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   if (isUserTyped) trailByTab.delete(details.tabId);
   const trail = trailByTab.get(details.tabId) ?? [];
   const site = httpRegistrable(details.url);
-  const goesBack = !!site && trail.includes(site);
+  const back = trail.findIndex((host) => host === hostOf(details.url) ||
+    (httpRegistrable(`http://${host}`) === site && !SHARED_SITE.test(site)));
+  const goesBack = back >= 0;
   const wentOn = (): void => {
     const left = httpRegistrable(prevUrl);
     // A page can't earn its place by bouncing the tab: going back drops what came after, and
     // a site whose own arrival is about to be undone never counts.
     const arrival = moveStartByTab.get(details.tabId);
-    if (goesBack) trailByTab.set(details.tabId, trail.slice(0, trail.indexOf(site)));
+    if (goesBack) trailByTab.set(details.tabId, trail.slice(0, back));
     if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
-    trailByTab.set(details.tabId, [...trail.filter((s) => s !== left), left].slice(-5));
+    trailByTab.set(details.tabId, [...trail.filter((h) => httpRegistrable(`http://${h}`) !== left), hostOf(prevUrl)].slice(-5));
   };
 
   const typedOriginEntry = typedOriginByTab.get(details.tabId);
