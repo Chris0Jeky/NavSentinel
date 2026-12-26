@@ -38,13 +38,26 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\berror\s{1,3}code/i, 1],
   [/\bfirewall/i, 1],
   [/\b(?:trojan|spyware|pornographic)/i, 1],
+  // Kits follow the browser's language: the same phrases in German, French, Spanish, Italian,
+  // Portuguese, Dutch and Japanese. "This PC is locked for the exam" stays out here too.
+  [/(?:\b(?:ihr|votre|su|tu|[ts]uo|seu|uw)|(?:auf diesen|accès à ce|ac+es+o a (?:est[ae]|questo)|tot deze)(?=\s\S+\s(?!ist|est|is)))\s(?:computer|pc|ordinateur|ordenador|equipo|computador)\s[^.]{1,60}\s(?:gesperrt|blockiert|infi[zc]|bloqu|verrouill|infe[ct]t|blocc|geblokk|vergrend)/i, 2],
+  [/\b(?:v[ií]rus|malware|spyware|trojan)\S*\s(?:wurden? |a été |è stato |foi )?(?:erkannt|gefunden|d[ée]tecté|detectad|rilevat|trovat|gevonden)|(?:detectado|détecté|rilevato)\s(?:une?\s|um\s)?v[ií]rus/i, 2],
+  [/(?:rufen sie|appelez|contacte[zr]?|kontaktieren sie|\bllame|chiam[ai]|contatta|\bligue|\bbel)\s[^.!?]{0,40}\b(?:microsoft|windows)/i, 2],
+  [/schließen sie[^.]{0,25} nicht|\bne (?:fermez|redémarrez)|\bno (?:cierre|apague)|\bnon (?:chiud|spegn)|\bnão (?:fech|deslig)|閉じないで/i, 1],
+  [/(?:PCへのアクセス|お使いの)[^。]{0,40}(?:ロック|ブロック|感染)/, 2],
+  [/(?:ウイルス|木馬|スパイウェア)[^。]{0,15}(?:検出|感染)/, 2],
+  [/(?:マイクロソフト|windows)の?サポート(?:センター|に)/i, 2],
 ];
 
-// US/CA toll-free, UK freephone, and generic +country-code numbers.
+// US/CA toll-free, UK freephone, generic +country-code numbers, then national ones.
 const PHONE: readonly RegExp[] = [
   /(?<!\d)(?:\+?1[\s.-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/,
   /(?<!\d)(?:0(?:80[08]|900)|\(?1[\s.-]?[38]00\)?)[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
   /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}(?!\d)/,
+  // National numbers of 9 to 12 digits: 050-5555-0199, 09 70 55 01 99 or 01.86.55.01.99, but no
+  // date (8 digits). Then the Spanish and Italian 900 and 800 numbers.
+  /(?<!\d)(?:0\d(?:\.\d\d){4}|\(?0(?=(?:[\s()-]{0,2}\d){8,11}(?![\s:-]?\d))\d{1,3}\)?(?:[\s-]?\d{2,4}){2,4})(?!\d)/,
+  /(?<!\d)[89]0\d[\s.-]\d{3}[\s.-]\d{3}(?!\d)/,
 ];
 
 export interface FullscreenVerdict {

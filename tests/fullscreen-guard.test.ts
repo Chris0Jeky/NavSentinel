@@ -83,6 +83,36 @@ describe("isScarewareFullscreen", () => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
   });
 
+  // The same scam follows the browser's language, with a number that looks local.
+  it.each([
+    ["German", "Windows-Defender-Sicherheitscenter. Der Zugriff auf diesen PC wurde aus Sicherheitsgründen gesperrt. Trojaner-Spyware. Rufen Sie den Windows-Support an: 0800 555 0199"],
+    ["German", "Ihr Computer wurde blockiert. Virus gefunden. Schließen Sie dieses Fenster nicht. Tel. 0322 1095 5501"],
+    ["French", "Votre ordinateur a été bloqué. Virus détecté. Ne fermez pas cette page. Appelez le support Microsoft au 09 70 55 01 99"],
+    ["French", "L'accès à ce PC a été bloqué pour des raisons de sécurité. Contactez le support Windows : 01.86.55.01.99"],
+    ["Spanish", "Su equipo ha sido bloqueado. Llame al soporte técnico de Microsoft: 900 555 019"],
+    ["Spanish", "Se ha detectado un virus en su ordenador. Su ordenador está bloqueado. No apague el equipo. +34 900 555 019"],
+    ["Italian", "Il tuo computer è stato bloccato. Virus rilevato. Chiama il supporto Microsoft: 800 555 019"],
+    ["Portuguese", "Seu computador foi bloqueado. Vírus detectado. Ligue para o suporte da Microsoft: 0800 555 0199"],
+    ["Dutch", "Uw computer is geblokkeerd. Virus gevonden. Bel Microsoft: 085-555 0199"],
+    ["Japanese", "Windowsセキュリティ。このPCへのアクセスはセキュリティ上の理由からブロックされています。トロイの木馬スパイウェアに感染。Windowsサポートに連絡してください：050-5555-0199"],
+    ["Japanese", "ウイルスが検出されました。このウィンドウを閉じないでください。マイクロソフトサポートセンター (050) 5555-0199"],
+  ])("flags the %s version: %s", (_language, text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
+  });
+
+  it.each([
+    "Prüfung läuft. Dieser PC ist für die Prüfung gesperrt. Schließen Sie dieses Fenster nicht. Aufsicht: 0800 555 0199",
+    "Schulung: \"Virus gefunden\" im Browser ist Betrug. Melden Sie es dem Helpdesk: 030 5555 0199",
+    "Examen en cours. Ne fermez pas cette page. Assistance : 09 70 55 01 99",
+    "Examen en curso. El acceso a este equipo está bloqueado para otras webs. No cierre la ventana. Soporte: 900 555 019",
+    "Windows の更新中です。電源を切らないでください。サポート: 03-5555-0199",
+    "Windowsサポート終了のお知らせ。お問い合わせ: 03-5555-0199",
+    "Your computer has been locked. Virus detected. Example shown 01.02.2026 10:30",
+    "Your computer has been locked. Virus detected. Example shown 01-02-2026 10:30",
+  ])("leaves an ordinary full-screen notice in another language alone: %s", (text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
+  });
+
   it("combines three weak scare words", () => {
     const el = div("<p>Error code 0x80070005, firewall breach, trojan on disk. Call 1-800-555-0100</p>");
     expect(isScarewareFullscreen(el).scare).toBe(true);
