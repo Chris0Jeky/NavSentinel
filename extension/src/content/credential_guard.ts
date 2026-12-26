@@ -469,10 +469,11 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
   evt.stopImmediatePropagation();
   // The page can't disable its button while its submit is held, so the second press of a
   // double click arrives too. Sending both would sign in or pay twice. Another button is a
-  // new choice and goes on.
+  // new choice and goes on. A submit without one is the page's own (`onclick="form.submit()"`
+  // on the button itself) and must not cost the form the button's value.
   const at = Date.now();
   const earlier = inCheck.get(form);
-  if (earlier && !recheck && earlier.by === submitter && at - earlier.at < CHECK_HOLDS_MS) return;
+  if (earlier && !recheck && (!submitter || earlier.by === submitter) && at - earlier.at < CHECK_HOLDS_MS) return;
   if (recheck) rechecking.add(form);
   else rechecking.delete(form);
   const held = { by: submitter, at };
@@ -569,7 +570,11 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
         crossSite,
         config: cfg
       });
-    if (!asks || (empty && risk.page.host)) {
+    // Strict still asks, and so does an address that imitates another: what goes out beside
+    // the empty box, such as a name or a code, may be what such a page is after.
+    const spares = empty && risk.page.host && cfg.mode !== "strict" &&
+      !risk.reasons.some(({ code }) => /LOOKALIKE|BRAND_KEYWORD|STUFFING|MIXED_SCRIPT/.test(code));
+    if (!asks || spares) {
       // P5-B1 (#236): record the silently-passed credential form so the journal
       // and tuning corpus capture safe-form ground truth, not just blocked
       // submits. Await the SW-backed append before resubmitting so the normal

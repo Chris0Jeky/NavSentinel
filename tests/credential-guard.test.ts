@@ -347,6 +347,20 @@ describe("credential_guard", () => {
         expect(resumed).toHaveBeenCalledTimes(1);
       });
 
+      it.each([
+        ["Strict", { mode: "strict" }, []],
+        ["a look-alike address", {}, ["HOMOGLYPH_LOOKALIKE"]],
+        ["a brand's name in another address", {}, ["BRAND_KEYWORD_DOMAIN"]],
+        ["a brand's name in front of another address", {}, ["SUBDOMAIN_STUFFING"]],
+      ])("raises it all the same for %s", async (_name, change, codes) => {
+        const { form, resumed } = emptyForm();
+        mockGetSettings.mockResolvedValueOnce({ ...await mockGetSettings(), ...change } as never);
+        mockComputeRisk.mockReturnValue({ ...defaultRisk(), reasons: codes.map((code) => ({ code, label: code })) } as never);
+        await dispatchSubmit(form);
+        expect(mockShowModal).toHaveBeenCalledTimes(1);
+        expect(resumed).not.toHaveBeenCalled();
+      });
+
       it("raises it once the person was in any password box of the page", async () => {
         const { form, resumed } = emptyForm();
         visit(createPasswordForm().querySelector("input")!);
@@ -591,6 +605,17 @@ describe("credential_guard", () => {
       form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: forgot }));
       await dispatchSubmit(form, signIn);
       expect(resumed.mock.calls.map(([button]) => button)).toEqual([signIn]);
+    });
+
+    it("keeps the pressed button when the page submits the form as well", async () => {
+      mockShouldPrompt.mockReturnValue(false);
+      const form = createPasswordForm();
+      const resumed = vi.fn();
+      stubRequestSubmit(form, resumed);
+      const pay = form.appendChild(document.createElement("button"));
+      form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: pay }));
+      await dispatchSubmit(form);
+      expect(resumed.mock.calls.map(([button]) => button)).toEqual([pay]);
     });
 
     it("lets go of a form whose check hangs", async () => {
