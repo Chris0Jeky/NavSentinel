@@ -475,11 +475,18 @@ function httpRegistrable(url: string | undefined): string {
 }
 
 /** Strangers get pages on other hosts of these: from google.com the way back is not sites.google.com. */
-const SHARED_SITE = /^(?:google|microsoft|cloud|office|live|sharepoint|yandex|yahoo|adobe|dropbox|zoho|zendesk|atlassian|force|wordpress|weebly|typeform|jotform|itch)\./;
+const SHARED_SITE = /^(?:google|canva|substack|tumblr|microsoft|cloud|office|live|sharepoint|yandex|yahoo|adobe|dropbox|zoho|zendesk|atlassian|force|wordpress|weebly|typeform|jotform|itch)\./;
 /** The site a tab can go back to: the whole host where strangers have others. */
 function trailSite(url: string | undefined): string {
   const site = httpRegistrable(url);
   return SHARED_SITE.test(site) ? new URL(url!).hostname : site;
+}
+
+/** Another window can move this tab at any time, so from now on a late way back proves nothing there. */
+function distrustWayBack(tabId: number | undefined): void {
+  if (tabId === undefined) return;
+  trailByTab.set(tabId, [""]);
+  swState.persistMap(trailByTab, "trail");
 }
 
 // Called when a known child wrote opener.location. Only an opener the user was not looking
@@ -1062,8 +1069,14 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof tabId === "number") {
         readyTabs.add(tabId);
         swState.persistReadyTabs();
-        // The page that opened this tab can move it too, so here a late way back proves nothing.
-        if (message.opener && trailByTab.delete(tabId)) swState.persistMap(trailByTab, "trail");
+        // This tab and the one that opened it can move each other. That one may also have sent
+        // this tab here, so it has no first page of its own.
+        if (message.opener) {
+          const child = childWindowByTab.get(tabId);
+          distrustWayBack(tabId);
+          distrustWayBack(child?.openerTabId ?? sender.tab!.openerTabId);
+          if (child && typedOriginByTab.delete(tabId)) swState.persistMap(typedOriginByTab, "typedOrigin");
+        }
         const pending = pendingRollbackByTab.get(tabId);
         // Skip if a send for this tab+URL is already in flight (e.g. an onUpdated-
         // triggered send, or a rapid duplicate ns-ready) so we don't double-send the
@@ -1233,8 +1246,7 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       if (typeof childTabId !== "number") return;
       const childEntry = childWindowByTab.get(childTabId);
       if (!childEntry) return;
-      // It can move that tab at any time, so a late way back proves nothing there either.
-      if (trailByTab.delete(childEntry.openerTabId)) swState.persistMap(trailByTab, "trail");
+      distrustWayBack(childEntry.openerTabId);
       // Mark that this child performed an opener.location write so the
       // child-close signal is only sent for confirmed attack scenarios.
       childEntry.openerNavObserved = true;
@@ -1438,7 +1450,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     // a site whose own arrival is about to be undone never counts.
     const arrival = moveStartByTab.get(details.tabId);
     if (goesBack) trailByTab.set(details.tabId, trail.slice(0, trail.indexOf(site)));
-    if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
+    if (goesBack || !left || left === site || trail[0] === "" || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
     trailByTab.set(details.tabId, [...trail.filter((s) => s !== left), left].slice(-5));
   };
 
@@ -1639,6 +1651,8 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(whenConsented((detail
   if (typeof sourceFrameId !== "number" || !Number.isInteger(sourceFrameId) || sourceFrameId < 0) return;
   const run = () => {
     onCreatedHandler(tabId, openerTabId);
+    // An empty window never reports whether it can move its opener.
+    if (!/^http/i.test(details.url)) distrustWayBack(openerTabId);
     spendClick(openerTabId, details.timeStamp);
   };
   // Subscribe at arrival, before a later opener-write queues its continuation.

@@ -5,7 +5,7 @@ import { EVENT_LOG_KEY, type EventLogEntry } from "../extension/src/shared/stora
 vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
 
 type RuntimeMessage = Record<string, unknown>;
-type RuntimeSender = { tab?: { id?: number; url?: string }; frameId?: number };
+type RuntimeSender = { tab?: { id?: number; url?: string; openerTabId?: number }; frameId?: number };
 type SendResponse = (response?: unknown) => void;
 
 type _ChromeMock = ReturnType<typeof createChromeMock>;
@@ -728,6 +728,7 @@ describe("service worker rollback gating", () => {
     it.each([
       ["https://www.google.com/search?q=shop", "https://sites.google.com/view/prize", true],
       ["https://www.google.com/search?q=shop", "https://www.google.com/search?q=shop", false],
+      ["https://one.substack.com/p/1", "https://two.substack.com/p/2", true],
       ["https://corp.sharepoint.com/links", "https://stranger.sharepoint.com/form", true],
       ["https://www.shop.test/basket", "https://checkout.shop.test/thanks", false],
     ])("from %s, a late move to %s is undone: %s", async (from, back, undone) => {
@@ -778,6 +779,54 @@ describe("service worker rollback gating", () => {
       expect(visit(true)).toBe(true);
       expect(visit(false)).toBe(false);
     });
+
+    it.each<[string, (mock: ReturnType<typeof createChromeMock>) => void, boolean]>([
+      ["can move the tab", (mock) => {
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 9 } });
+      }, true],
+      ["answered so slowly that its creation is forgotten", (mock) =>
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 9, openerTabId: 5 } }), true],
+      ["is empty", (mock) => mock.chrome.webNavigation.onCreatedNavigationTarget
+        .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "about:blank" }), true],
+      ["cannot move the tab", (mock) => {
+        mock.chrome.webNavigation.onCreatedNavigationTarget
+          .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "https://help.test/" });
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 9, openerTabId: 5 } });
+      }, false],
+    ])("after a tab opened a window that %s, a late way back is judged so", async (_name, open, undone) => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/offer";
+      move(0, SCAM, "typed", ["from_address_bar"]);
+      open(mock);
+      click(1, SCAM);
+      expect(move(1.2, BANK)).toBe(false);
+      // Any other new tab makes the worker forget windows opened more than 10 seconds ago.
+      vi.setSystemTime(T0 + 30_000);
+      mock.chrome.tabs.onCreated.emit({ id: 12, openerTabId: 11 });
+      mock.dispatchRuntimeMessage({ type: "ns-dblclick-opener-nav", url: "https://scam.test/fake-bank" }, { tab: { id: 9 } });
+      expect(move(61, "https://scam.test/fake-bank", "link", SCRIPT)).toBe(undone);
+    });
+
+    it("starts over once the person types an address in a tab that a window could move", async () => {
+      const { mock, move, click } = await boot();
+      move(0, "https://help.test/", "typed", ["from_address_bar"]);
+      mock.chrome.webNavigation.onCreatedNavigationTarget
+        .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "about:blank" });
+      move(40, SHOP, "typed", ["from_address_bar"]);
+      click(60, SHOP);
+      expect(move(60.3, BANK)).toBe(false);
+      expect(move(120, "https://shop.test/thanks", "link", SCRIPT)).toBe(false);
+    });
+
+    it.each([[true, true], [false, false]])(
+      "lets a tab's first page move on only when no other page can move it (opener: %s)", async (opener, undone) => {
+        const { mock, move } = await boot();
+        mock.chrome.tabs.onCreated.emit({ id: 5, openerTabId: 4 });
+        expect(move(0, BANK)).toBe(false);
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 5, openerTabId: 4 } });
+        expect(move(3, "https://scam.test/fake-bank", "link", SCRIPT)).toBe(undone);
+      });
 
     it("remembers the shop when Chrome has stopped the worker in between", async () => {
       const first = await boot();
