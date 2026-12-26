@@ -29,7 +29,7 @@ const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
 // total of 3, so one stray phrase beside a support number never triggers.
 // All gaps are bounded, so a hostile page cannot trigger catastrophic backtracking.
 const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
-  [/\byour (?:computer|pc|device|browser|system|windows)\s{1,3}(?:has been|is|was|have been)\s{1,3}(?:locked|blocked|infected|compromised|disabled)/i, 2],
+  [/\byour (?:windows )?(?:computer|pc|device|browser|system|windows)\s{1,3}(?:has been|is|was|have been)\s{1,3}(?:locked|blocked|infected|compromised|disabled)/i, 2],
   [/\b(?:virus(?:es)?|malware|spyware|trojan)s?\s{1,3}(?:detected|found|alert|warning)/i, 2],
   [/\bcall\s{1,3}(?:(?:microsoft|windows|apple|google|chrome|security|tech|technical)\s{1,3}){1,2}(?:support|helpline|center|centre|team|department)/i, 2],
   [/\bdo\s{1,3}not\s{1,3}(?:close|restart|shut\s?down|turn\s{1,3}off|ignore)/i, 1],
@@ -39,12 +39,33 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\b(?:trojan|spyware|pornographic)/i, 1],
 ];
 
-// US/CA toll-free, UK freephone, and generic +country-code numbers.
+/**
+ * The rules above are what kits said word for word. This one is what they come down to: a computer
+ * that is locked, a virus, and an order to call Microsoft. A company's own lock screen, an exam, an
+ * antivirus result and a repair shop each lack at least one of the three.
+ */
+const LOCKED = /\b(?:computer|pc|mac|laptop|device|system|windows)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked)\b/i;
+const MALWARE = /\b(?:virus|malware|spyware|trojan|threat)/i;
+const CALL_BRAND = /(?<!\bnot |\bnever |n['’]t )\b(?:call|contact|phone|ring|dial) (?!our )(?:\S{1,12} ){0,2}(?:microsoft|windows|apple)\b/i;
+/** A warning about the scam quotes it, or names it. */
+const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness|police|victims?)/i;
+const QUOTED = /[“„«「"][^”»」"]{15,600}[”“»」"]/g;
+
+function tellsTheStory(text: string): boolean {
+  const own = text.replace(QUOTED, " ");
+  return LOCKED.test(own) && MALWARE.test(own) && CALL_BRAND.test(own) && !EXPLAINS.test(own);
+}
+
+// US/CA toll-free, UK freephone, and generic +country-code numbers. A bare 1800123456 is an event
+// number or a time as often as an Australian or Irish phone number, so those must be set apart.
 const PHONE: readonly RegExp[] = [
   /(?<!\d)(?:\+?1[\s.-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/,
-  /(?<!\d)0(?:80[08]|900)[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
+  /(?<!\d)(?:0(?:80[08]|900)|\(1[\s.-]?[38]00\)|1[\s.-]?[38]00(?=[\s.-]))[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
   /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}(?!\d)/,
 ];
+
+/** An ordinary local number, (312) 555-0143 or 020 7946 0999: enough only beside the whole story. */
+const LOCAL_PHONE = /(?<![\d-])(?:\(\d{3}\)\s?|\d{3}[-.])\d{3}[-.]\d{4}(?!\d)|(?<![\d-])\(?0\d{2,4}\)?\s\d{3,4}\s?\d{3,4}(?!\d)/;
 
 export interface FullscreenVerdict {
   scare: boolean;
@@ -115,8 +136,9 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
     total += w;
     if (w === 2) strong++;
   }
-  if (strong >= 2 || total >= 3) reasons.push("fullscreen_scare_text");
-  if (PHONE.some((re) => re.test(text))) reasons.push("fullscreen_phone_number");
+  const story = tellsTheStory(text);
+  if (strong >= 2 || total >= 3 || story) reasons.push("fullscreen_scare_text");
+  if (PHONE.some((re) => re.test(text)) || (story && LOCAL_PHONE.test(text))) reasons.push("fullscreen_phone_number");
   return { scare: reasons.length === 2, reasons };
 }
 
