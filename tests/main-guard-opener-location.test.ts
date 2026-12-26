@@ -168,6 +168,7 @@ function installPatch(windowOpener: unknown, nativeLocation: unknown, setup = ""
     postToIsolated: (type: string, payload?: Record<string, unknown>) => {
       posted.push({ type, json: JSON.stringify(payload ?? null) });
     },
+    nativeLooking: (_owner: object, _prop: string, handler: unknown) => handler,
     debug: false,
     lastOpenerNavTs: 0,
     lastOpenerNavUrl: "",
@@ -338,19 +339,35 @@ describe("same-origin opener.location writes (#1016)", () => {
     expect(ev(ctx, "window.opener")).toBe(null);
   });
 
-  it("is the window that a message from the opener names, until the page disowns it", () => {
+  const MESSAGES = "globalThis.MessageEvent = class { constructor(source) { this.from = source; } get source() { return this.from; } };";
+  const messageFixture = (setup = "") => {
     const { loc } = makeRealLocation("https://opener.example/home");
     const realOpener: Record<string, unknown> = { location: loc };
     realOpener["window"] = realOpener;
-    const { ctx } = installPatch(realOpener, loc, `
-      globalThis.MessageEvent = class { constructor(source) { this.from = source; } get source() { return this.from; } };
-    `);
+    realOpener["postMessage"] = function (this: unknown, text: string) { return this === realOpener && text; };
+    const { ctx } = installPatch(realOpener, loc, `${MESSAGES}${setup}`);
     ctx["realOpener"] = realOpener;
+    return ctx;
+  };
+
+  it("is the window that a message from the opener names", () => {
+    const ctx = messageFixture();
     expect(ev(ctx, "new MessageEvent(realOpener).source === window.opener")).toBe(true);
     expect(ev(ctx, "window.opener.window === window.opener")).toBe(true);
     expect(ev(ctx, "const frame = {}; new MessageEvent(frame).source === frame && new MessageEvent(null).source === null")).toBe(true);
-    ev(ctx, "window.opener = null;");
-    expect(ev(ctx, "new MessageEvent(realOpener).source === realOpener")).toBe(true);
+  });
+
+  it("keeps working for a page that saved it before disowning it", () => {
+    const ctx = messageFixture();
+    ev(ctx, "const saved = window.opener; window.opener = null;");
+    expect(ev(ctx, "window.opener")).toBe(null);
+    expect(ev(ctx, `saved.postMessage("hi")`)).toBe("hi");
+    expect(ev(ctx, "saved.window === saved && new MessageEvent(realOpener).source === saved")).toBe(true);
+  });
+
+  it("leaves a frame's messages alone when its parent opened it by name", () => {
+    const ctx = messageFixture("window.parent = window.opener;");
+    expect(ev(ctx, "new MessageEvent(realOpener).source === window.parent")).toBe(true);
   });
 
   it("keeps what the opener's functions carry, and calls them on the opener", () => {
