@@ -57,77 +57,81 @@ import {
 } from "../shared/domain_profile";
 import { clearBehaviouralData } from "../shared/behavioural_reset";
 
+/** These ship smaller than the full call at every use. */
+const byId = (id: string): HTMLElement | null => document.getElementById(id);
+const make = <K extends keyof HTMLElementTagNameMap>(tag: K): HTMLElementTagNameMap[K] => document.createElement(tag);
+
 // Icons
-document.getElementById("logoSlot")!.innerHTML = logoSentinel(30, true);
-document.getElementById("downloadIcon")!.innerHTML = icon("download", 13);
-document.getElementById("navShieldIcon")!.innerHTML = icon("shield", 14);
-document.getElementById("navChartIcon")!.innerHTML = icon("chart", 14);
-document.getElementById("navListIcon")!.innerHTML = icon("list", 14);
-document.getElementById("navLockIcon")!.innerHTML = icon("lock", 14);
-document.getElementById("navGlobeIcon")!.innerHTML = icon("globe", 14);
-document.getElementById("sidebarLockIcon")!.innerHTML = icon("lock", 12, "var(--ns-green)");
+byId("logoSlot")!.innerHTML = logoSentinel(30, true);
+byId("downloadIcon")!.innerHTML = icon("download", 13);
+byId("navShieldIcon")!.innerHTML = icon("shield", 14);
+byId("navChartIcon")!.innerHTML = icon("chart", 14);
+byId("navListIcon")!.innerHTML = icon("list", 14);
+byId("navLockIcon")!.innerHTML = icon("lock", 14);
+byId("navGlobeIcon")!.innerHTML = icon("globe", 14);
+byId("sidebarLockIcon")!.innerHTML = icon("lock", 12, "var(--ns-green)");
 
 // Version
-const versionEl = document.getElementById("version") as HTMLSpanElement;
+const versionEl = byId("version") as HTMLSpanElement;
 versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
 
 // Advanced instrumentation capability (RI-07) — read-only disclosure, no control.
 {
   const capability = describeJsBehaviorCapability(jsBehaviorInstrumentationEnabled);
-  const stateEl = document.getElementById("jsBehaviorCapabilityState") as HTMLSpanElement;
-  const detailEl = document.getElementById("desc-jsBehaviorCapability") as HTMLDivElement;
+  const stateEl = byId("jsBehaviorCapabilityState") as HTMLSpanElement;
+  const detailEl = byId("desc-jsBehaviorCapability") as HTMLDivElement;
   stateEl.textContent = capability.state;
   detailEl.textContent = capability.detail;
 }
 
 // DOM references
-const navModeSeg = document.getElementById("navModeSeg") as HTMLDivElement;
-const navDebugEl = document.getElementById("navDebug") as HTMLButtonElement;
-const autoDismissOverlaysEl = document.getElementById("dismiss") as HTMLButtonElement;
-const credModeSeg = document.getElementById("credModeSeg") as HTMLDivElement;
-const blockHttpEl = document.getElementById("blockHttpPasswordSubmit") as HTMLButtonElement;
-const warnPasteEl = document.getElementById("warnOnPaste") as HTMLButtonElement;
-const promptUntrustedEl = document.getElementById("promptOnUntrustedDomain") as HTMLButtonElement;
-const promptMediumEl = document.getElementById("promptOnMediumRisk") as HTMLButtonElement;
-const mediumThresholdEl = document.getElementById("mediumRiskThreshold") as HTMLInputElement;
-const similarityEnabledEl = document.getElementById("similarityEnabled") as HTMLButtonElement;
-const similarityMaxDistEl = document.getElementById("similarityMaxDistance") as HTMLInputElement;
-const logLimitEl = document.getElementById("logLimit") as HTMLInputElement;
-const logUsageEl = document.getElementById("logUsage") as HTMLSpanElement;
-const allowlistEl = document.getElementById("allowlist") as HTMLDivElement;
-const clearAllowlistBtn = document.getElementById("clearAllowlist") as HTMLButtonElement;
-const trustedInputEl = document.getElementById("trustedInput") as HTMLInputElement;
-const addTrustedBtn = document.getElementById("addTrusted") as HTMLButtonElement;
-const clearTrustedBtn = document.getElementById("clearTrusted") as HTMLButtonElement;
-const trustedListEl = document.getElementById("trustedList") as HTMLDivElement;
-const eventLogEl = document.getElementById("eventLog") as HTMLDivElement;
-const refreshLogBtn = document.getElementById("refreshLog") as HTMLButtonElement;
-const clearLogBtn = document.getElementById("clearLog") as HTMLButtonElement;
-const exportBtn = document.getElementById("exportBtn") as HTMLButtonElement;
-const importFileEl = document.getElementById("importFile") as HTMLInputElement;
-const statusEl = document.getElementById("status") as HTMLSpanElement;
-const saveBtn = document.getElementById("save") as HTMLButtonElement;
-const autoSaveEl = document.getElementById("autoSave") as HTMLInputElement;
-const discardBtn = document.getElementById("discard") as HTMLButtonElement;
-const dirtyStatusEl = document.getElementById("dirtyStatus")!;
-const conflictEl = document.getElementById("settingsConflict")!;
-const conflictTextEl = document.getElementById("conflictText")!;
-const saveStatusEl = document.getElementById("saveStatus") as HTMLSpanElement;
-const statTotalEl = document.getElementById("statTotal") as HTMLDivElement;
-const statAllowRateEl = document.getElementById("statAllowRate") as HTMLDivElement;
-const statBlockRateEl = document.getElementById("statBlockRate") as HTMLDivElement;
-const statTrustRateEl = document.getElementById("statTrustRate") as HTMLDivElement;
-const statDismissRateEl = document.getElementById("statDismissRate") as HTMLDivElement;
-const statAvgScoreAllowEl = document.getElementById("statAvgScoreAllow") as HTMLDivElement;
-const statAvgScoreBlockEl = document.getElementById("statAvgScoreBlock") as HTMLDivElement;
-const refreshStatsBtn = document.getElementById("refreshStats") as HTMLButtonElement;
-const clearStatsBtn = document.getElementById("clearStats") as HTMLButtonElement;
-const topDomainsEl = document.getElementById("topDomains") as HTMLDivElement;
-const domainProfilesEl = document.getElementById("domainProfiles") as HTMLDivElement;
-const refreshProfilesBtn = document.getElementById("refreshProfiles") as HTMLButtonElement;
-const clearProfilesBtn = document.getElementById("clearProfiles") as HTMLButtonElement;
-const clearBehaviouralBtn = document.getElementById("clearBehavioural") as HTMLButtonElement;
-const sidebarNav = document.getElementById("sidebarNav") as HTMLElement;
+const navModeSeg = byId("navModeSeg") as HTMLDivElement;
+const navDebugEl = byId("navDebug") as HTMLButtonElement;
+const autoDismissOverlaysEl = byId("dismiss") as HTMLButtonElement;
+const credModeSeg = byId("credModeSeg") as HTMLDivElement;
+const blockHttpEl = byId("blockHttpPasswordSubmit") as HTMLButtonElement;
+const warnPasteEl = byId("warnOnPaste") as HTMLButtonElement;
+const promptUntrustedEl = byId("promptOnUntrustedDomain") as HTMLButtonElement;
+const promptMediumEl = byId("promptOnMediumRisk") as HTMLButtonElement;
+const mediumThresholdEl = byId("mediumRiskThreshold") as HTMLInputElement;
+const similarityEnabledEl = byId("similarityEnabled") as HTMLButtonElement;
+const similarityMaxDistEl = byId("similarityMaxDistance") as HTMLInputElement;
+const logLimitEl = byId("logLimit") as HTMLInputElement;
+const logUsageEl = byId("logUsage") as HTMLSpanElement;
+const allowlistEl = byId("allowlist") as HTMLDivElement;
+const clearAllowlistBtn = byId("clearAllowlist") as HTMLButtonElement;
+const trustedInputEl = byId("trustedInput") as HTMLInputElement;
+const addTrustedBtn = byId("addTrusted") as HTMLButtonElement;
+const clearTrustedBtn = byId("clearTrusted") as HTMLButtonElement;
+const trustedListEl = byId("trustedList") as HTMLDivElement;
+const eventLogEl = byId("eventLog") as HTMLDivElement;
+const refreshLogBtn = byId("refreshLog") as HTMLButtonElement;
+const clearLogBtn = byId("clearLog") as HTMLButtonElement;
+const exportBtn = byId("exportBtn") as HTMLButtonElement;
+const importFileEl = byId("importFile") as HTMLInputElement;
+const statusEl = byId("status") as HTMLSpanElement;
+const saveBtn = byId("save") as HTMLButtonElement;
+const autoSaveEl = byId("autoSave") as HTMLInputElement;
+const discardBtn = byId("discard") as HTMLButtonElement;
+const dirtyStatusEl = byId("dirtyStatus")!;
+const conflictEl = byId("settingsConflict")!;
+const conflictTextEl = byId("conflictText")!;
+const saveStatusEl = byId("saveStatus") as HTMLSpanElement;
+const statTotalEl = byId("statTotal") as HTMLDivElement;
+const statAllowRateEl = byId("statAllowRate") as HTMLDivElement;
+const statBlockRateEl = byId("statBlockRate") as HTMLDivElement;
+const statTrustRateEl = byId("statTrustRate") as HTMLDivElement;
+const statDismissRateEl = byId("statDismissRate") as HTMLDivElement;
+const statAvgScoreAllowEl = byId("statAvgScoreAllow") as HTMLDivElement;
+const statAvgScoreBlockEl = byId("statAvgScoreBlock") as HTMLDivElement;
+const refreshStatsBtn = byId("refreshStats") as HTMLButtonElement;
+const clearStatsBtn = byId("clearStats") as HTMLButtonElement;
+const topDomainsEl = byId("topDomains") as HTMLDivElement;
+const domainProfilesEl = byId("domainProfiles") as HTMLDivElement;
+const refreshProfilesBtn = byId("refreshProfiles") as HTMLButtonElement;
+const clearProfilesBtn = byId("clearProfiles") as HTMLButtonElement;
+const clearBehaviouralBtn = byId("clearBehavioural") as HTMLButtonElement;
+const sidebarNav = byId("sidebarNav") as HTMLElement;
 
 // The last canonical settings object rendered into the form. Save compares the
 // current controls to this baseline rather than reconstructing a complete
@@ -151,7 +155,7 @@ let importApplying = false;
 let importIncoming: SuiteSettings | null = null;
 let importIncomingRevision = 0;
 const shell = document.querySelector<HTMLElement>(".shell")!;
-const importProgress = document.createElement("p");
+const importProgress = make("p");
 importProgress.className = "settings-state";
 importProgress.setAttribute("role", "status");
 importProgress.hidden = true;
@@ -191,7 +195,7 @@ function updateDraftState(): void {
   conflictTextEl.textContent = `Changed in another window: ${conflicts.join(", ")}. Your edits have not been overwritten.`;
   // Report persisted behavior, even when the controls contain a manual draft.
   if (renderedSettings) {
-    renderCleanupStatus(document.getElementById("cleanupStatus")!, renderedSettings.nav);
+    renderCleanupStatus(byId("cleanupStatus")!, renderedSettings.nav);
   }
 }
 
@@ -295,7 +299,7 @@ async function appendEventSafely(entry: Parameters<typeof appendEvent>[0]): Prom
 
 // Rendering functions
 function appendEmpty(container: HTMLElement, message: string): void {
-  const empty = document.createElement("div");
+  const empty = make("div");
   empty.className = "list-empty";
   empty.textContent = message;
   container.appendChild(empty);
@@ -306,12 +310,12 @@ function createRemovableHostRow(
   removeLabel: string,
   onRemove: () => Promise<void>,
 ): HTMLDivElement {
-  const row = document.createElement("div");
+  const row = make("div");
   row.className = "list-host";
-  const label = document.createElement("span");
+  const label = make("span");
   label.className = "list-host-label";
   label.textContent = host;
-  const removeBtn = document.createElement("button");
+  const removeBtn = make("button");
   removeBtn.className = "btn btn--xs btn--danger";
   removeBtn.textContent = "Remove";
   removeBtn.setAttribute("aria-label", removeLabel);
@@ -321,14 +325,14 @@ function createRemovableHostRow(
 }
 
 function createProfileRow(domain: string, details: string): HTMLDivElement {
-  const row = document.createElement("div");
+  const row = make("div");
   row.className = "profile-row";
-  const head = document.createElement("div");
+  const head = make("div");
   head.className = "profile-head";
-  const name = document.createElement("span");
+  const name = make("span");
   name.className = "profile-domain";
   name.textContent = domain;
-  const stats = document.createElement("span");
+  const stats = make("span");
   stats.className = "profile-stats";
   stats.textContent = details;
   head.append(name, stats);
@@ -347,14 +351,14 @@ function renderAllowlist(list: Allowlist): void {
   }
 
   for (const site of sites) {
-    const siteRow = document.createElement("div");
+    const siteRow = make("div");
     siteRow.className = "list-site";
 
-    const title = document.createElement("div");
+    const title = make("div");
     title.className = "list-site-title";
     title.textContent = site;
 
-    const hostList = document.createElement("div");
+    const hostList = make("div");
     hostList.className = "list-hosts";
 
     for (const host of (list[site] ?? []).slice().sort()) {
@@ -386,7 +390,7 @@ function renderTrusted(domains: string[]): void {
     return;
   }
 
-  const wrap = document.createElement("div");
+  const wrap = make("div");
   wrap.className = "list-hosts";
   for (const domain of list) {
     wrap.appendChild(createRemovableHostRow(domain, `Remove ${domain} from trusted`, async () => {
@@ -416,14 +420,14 @@ function renderEventLog(log: EventLogEntry[]): void {
 
   for (const event of list) {
     const tone = classifyEventTone(event.kind);
-    const row = document.createElement("div");
+    const row = make("div");
     row.className = "event-row-opt";
 
-    const badge = document.createElement("span");
+    const badge = make("span");
     badge.className = `event-badge event-badge--${tone}`;
     badge.textContent = event.kind;
 
-    const meta = document.createElement("span");
+    const meta = make("span");
     meta.className = "event-meta";
     const parts: string[] = [];
     if (event.pageSite && event.pageSite !== event.site) parts.push(`page=${event.pageSite}`);
@@ -443,7 +447,7 @@ function renderEventLog(log: EventLogEntry[]): void {
     }
     meta.textContent = parts.join(" · ");
 
-    const time = document.createElement("span");
+    const time = make("span");
     time.className = "event-time-opt";
     time.textContent = fmtTime(event.ts);
 
@@ -465,7 +469,7 @@ async function refreshEventLog(): Promise<void> {
 function renderStats(outcomes: PromptOutcomeEntry[]): void {
   const stats = computePromptOutcomeStats(outcomes);
   statTotalEl.textContent = String(stats.total);
-  document.getElementById("choiceHistory")!.textContent = stats.historySummary;
+  byId("choiceHistory")!.textContent = stats.historySummary;
   statAllowRateEl.textContent = stats.allowRate;
   statBlockRateEl.textContent = stats.blockRate;
   statTrustRateEl.textContent = stats.trustRate;
@@ -527,7 +531,7 @@ function renderDomainProfiles(profiles: DomainProfile[]): void {
       .map(([k, v]) => `${k}(${v})`)
       .join(", ");
     if (topFactors) {
-      const factors = document.createElement("div");
+      const factors = make("div");
       factors.className = "profile-factors";
       factors.textContent = topFactors;
       row.appendChild(factors);
@@ -721,11 +725,11 @@ discardBtn.addEventListener("click", () => {
   if (renderedSettings) renderSettings(renderedSettings);
   updateDraftState();
 });
-document.getElementById("keepDraft")!.addEventListener("click", () => {
+byId("keepDraft")!.addEventListener("click", () => {
   conflicts = [];
   draftChanged();
 });
-document.getElementById("useExternal")!.addEventListener("click", () => {
+byId("useExternal")!.addEventListener("click", () => {
   const invalid = captureInvalidNumbers();
   if (renderedSettings) renderSettings(acceptExternalSettings(readSettingsDraft(), renderedSettings, conflicts));
   restoreInvalidNumbers(invalid);
@@ -775,7 +779,7 @@ exportBtn.addEventListener("click", async () => {
   const payload = await exportAll();
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
+  const a = make("a");
   a.href = url;
   a.download = `heedline-suite-export-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
   document.body.appendChild(a);

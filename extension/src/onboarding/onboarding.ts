@@ -1,10 +1,13 @@
 import { CONSENT_KEY, isConsentGranted, readConsent, writeConsent } from "../shared/consent";
 import { logoSentinel } from "../shared/icons";
 
-document.getElementById("logoSlot")!.innerHTML = logoSentinel(56, true);
+/** Ships smaller than the full call at every use. */
+const byId = (id: string): HTMLElement | null => document.getElementById(id);
 
-const getStartedBtn = document.getElementById("getStarted") as HTMLButtonElement | null;
-const openOptionsLink = document.getElementById("openOptions") as HTMLAnchorElement | null;
+byId("logoSlot")!.innerHTML = logoSentinel(56, true);
+
+const getStartedBtn = byId("getStarted") as HTMLButtonElement | null;
+const openOptionsLink = byId("openOptions") as HTMLAnchorElement | null;
 
 if (getStartedBtn) {
   getStartedBtn.addEventListener("click", () => {
@@ -29,10 +32,10 @@ if (openOptionsLink) {
 const inPopup = new URLSearchParams(location.search).has("popup");
 document.body.classList.toggle("in-popup", inPopup);
 
-const consentText = (id: string, text: string): void => { document.getElementById(id)!.textContent = text; };
-const acceptBtn = document.getElementById("consentAccept") as HTMLButtonElement;
-const withdrawBtn = document.getElementById("consentWithdraw") as HTMLButtonElement;
-const reloadBtn = document.getElementById("consentReload") as HTMLButtonElement;
+const consentText = (id: string, text: string): void => { byId(id)!.textContent = text; };
+const acceptBtn = byId("consentAccept") as HTMLButtonElement;
+const withdrawBtn = byId("consentWithdraw") as HTMLButtonElement;
+const reloadBtn = byId("consentReload") as HTMLButtonElement;
 
 function renderConsent(on: boolean): void {
   consentText("consentKicker", on ? "Protection is on" : "Protection is off");
