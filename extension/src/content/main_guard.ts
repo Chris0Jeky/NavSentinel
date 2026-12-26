@@ -6,12 +6,12 @@ import {
   initJsBehaviorMonitor,
   jsBehaviorInstrumentationEnabled,
 } from "@navsentinel/js-behavior-monitor";
+import { OutboundQueue } from "./bridge_outbound";
 import {
-  OutboundQueue,
   coalesceKeyForMainGuardMessage,
   isMainGuardAlertType,
   isFloodableAlertType,
-} from "./bridge_outbound";
+} from "./main_guard_alerts";
 import { looksLikeCommand } from "./command_keywords";
 import {
   anchorOpenIntentFor,
