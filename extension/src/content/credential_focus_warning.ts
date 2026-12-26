@@ -98,22 +98,32 @@ export function isRelayedMicrosoftLogin(field: HTMLInputElement, host: string): 
   return field.id === "i0118" && field.name === "passwd" && !MS_LOGIN_HOST.test(host);
 }
 
+/**
+ * The same for Google's: its field is named "Passwd" and carries `jsname`, an attribute of
+ * Google's own page framework. Google serves it from accounts.google.com only.
+ */
+export function relayedLogin(field: HTMLInputElement, host: string): "Microsoft" | "Google" | null {
+  if (isRelayedMicrosoftLogin(field, host)) return "Microsoft";
+  return field.name === "Passwd" && field.hasAttribute("jsname") && !/(?:^|\.)google\.com$/i.test(host) ? "Google" : null;
+}
+
 export async function warnOnPasswordFocus(pageUrl: string, field?: HTMLInputElement): Promise<void> {
   const cfg = await getCredentialSettings();
   const reason = focusWarningReason(pageUrl, await getTrustedDomains(), cfg);
   if (reason === undefined) return;
   const host = normalizeHost(new URL(pageUrl).hostname);
   if (!reason) {
-    if (!field || !isRelayedMicrosoftLogin(field, host)) return;
+    const brand = field && relayedLogin(field, host);
+    if (!brand) return;
     showToast({
-      message: `Heedline: this is Microsoft's sign-in form, but it is served by ${host}, not by Microsoft. Pages that relay Microsoft's sign-in can take over your account even with MFA. Do not sign in here.`,
+      message: `Heedline: this is ${brand}'s sign-in form, but it is served by ${host}, not by ${brand}. Pages that relay ${brand}'s sign-in can take over your account even with MFA. Do not sign in here.`,
       timeoutMs: 0,
     });
     await appendEvent({
       kind: "cred_paste_warn",
       site: host,
       url: pageUrl,
-      reasons: ["RELAYED_MICROSOFT_LOGIN", "PASSWORD_FOCUS_WARNING"],
+      reasons: [brand === "Google" ? "RELAYED_GOOGLE_LOGIN" : "RELAYED_MICROSOFT_LOGIN", "PASSWORD_FOCUS_WARNING"],
       extra: { trigger: "password_focus" }
     });
     return;

@@ -33,6 +33,7 @@ const JOURNAL_ONLY_EXPLANATIONS: Readonly<Record<string, string>> = {
   CONSENTFIX_PASTE_BLOCKED: "Stopped pasting a sign-in address with an access code from this computer",
   // content/credential_focus_warning.ts: Microsoft's sign-in form (i0118/passwd) on another host.
   RELAYED_MICROSOFT_LOGIN: "Microsoft's sign-in form was served by a site that is not Microsoft",
+  RELAYED_GOOGLE_LOGIN: "Google's sign-in form was served by a site that is not Google",
   // content/credential_focus_warning.ts (#1170): marks the focus trigger (#1198).
   PASSWORD_FOCUS_WARNING: "Warned when you clicked into a password field on this page; nothing was pasted",
   CONTENT_FP: "The page content resembles a phishing page (brand, template or form clues)",
