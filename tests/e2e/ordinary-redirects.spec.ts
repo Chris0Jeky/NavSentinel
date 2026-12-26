@@ -3,7 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { getServiceWorker, waitForNavSentinelBridge } from "./extension_test_utils";
+import { getServiceWorker, waitForNavSentinelBridge, waitForToastText } from "./extension_test_utils";
 
 /** Company sign-in and payment pages move the tab by themselves. None of that may be undone. */
 const extensionPath = path.resolve(process.env.EXTENSION_PATH ?? "extension/dist");
@@ -27,6 +27,11 @@ async function withPages(run: (context: BrowserContext) => Promise<void>): Promi
     [BANK]: `Approve this payment on your phone<script>setTimeout(() => { location.href = "${SHOP}thanks"; }, ${LATE_MS})</script>`,
     [`${SHOP}thanks`]: "Thank you",
     "http://scam.test/": "You won",
+    // Moves the tab once it was asked to, and at once on every load after that.
+    "http://news.test/": `News<script>
+      const leave = () => { sessionStorage.setItem("left", "1"); location.href = "http://scam.test/"; };
+      if (sessionStorage.getItem("left")) setTimeout(leave, 100);
+    </script>`,
     // Opens a real sign-in page, then swaps it while the person reads it.
     "http://trap.test/": `<button onclick="const w = window.open('${LOGIN}'); setTimeout(() => { w.location = 'http://scam.test/'; }, 3000)">Sign in</button>`,
   };
@@ -99,6 +104,22 @@ test("a bank may return the tab to the shop long after the last click, and a str
     await page.evaluate(() => { setTimeout(() => { location.href = "http://scam.test/"; }, 0); });
     await page.waitForURL("http://scam.test/", { waitUntil: "commit" });
     await page.waitForURL(`${SHOP}thanks`, { timeout: 15_000 });
+  });
+});
+
+test("a page that moves the tab again right after an undo is left there, with a warning @regression", async () => {
+  test.setTimeout(90_000);
+  await withPages(async (context) => {
+    const page = await context.newPage();
+    await page.goto("http://news.test/");
+    await waitForNavSentinelBridge(page);
+    await page.waitForTimeout(LATE_MS);
+    const visits: string[] = [];
+    page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) visits.push(new URL(frame.url()).hostname); });
+    await page.evaluate("setTimeout(leave, 0)");
+    await expect.poll(() => visits, { timeout: 15_000 }).toEqual(["scam.test", "news.test", "scam.test"]);
+    await waitForToastText(page, "news.test moved this tab here again right after Heedline took you back", 10_000);
+    await expectStays(page, "http://scam.test/");
   });
 });
 
