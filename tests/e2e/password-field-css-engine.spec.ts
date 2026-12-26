@@ -55,6 +55,8 @@ test.describe("password-field CSS engine parsing", () => {
           );
           await waitForNavSentinelBridge(page);
 
+          // The field can be hidden, so it can't be typed in.
+          await page.evaluate(() => { document.querySelector<HTMLInputElement>("#password")!.value = "typed"; });
           await page.click('button[type="submit"]');
 
           const serviceWorker = await getServiceWorker(context);

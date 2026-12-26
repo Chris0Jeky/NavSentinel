@@ -1033,3 +1033,13 @@ describe("buildPageSnapshot password detection (#820)", () => {
     expect(snap.formActions).toEqual([{ action: "/login", hasPassword: false }]);
   });
 });
+
+describe("the words the credential guard reads for an empty password box", () => {
+  it.each([
+    ["a brand in the title", { title: "Log in to PayPal" }, /^Page references "PayPal" \(title/],
+    ["a brand in a picture and the text only", { title: "Shop", bodyText: "pay with paypal", imgSignals: "paypal.png" }, /^Page references "PayPal" \(img/],
+    ["a phishing kit", { matchedSelectors: [".login-16shop", "#panel-16shop"] }, /^Phishing kit/],
+  ])("names %s", (_name, page, words) => {
+    expect(analyzeSnapshot(loginSnapshot(page), "evil.com").reasons).toContainEqual(expect.stringMatching(words));
+  });
+});
