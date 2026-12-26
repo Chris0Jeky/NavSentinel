@@ -96,6 +96,13 @@ describe("isScarewareFullscreen", () => {
     ["Dutch", "Uw computer is geblokkeerd. Virus gevonden. Bel Microsoft: 085-555 0199"],
     ["Japanese", "Windowsセキュリティ。このPCへのアクセスはセキュリティ上の理由からブロックされています。トロイの木馬スパイウェアに感染。Windowsサポートに連絡してください：050-5555-0199"],
     ["Japanese", "ウイルスが検出されました。このウィンドウを閉じないでください。マイクロソフトサポートセンター (050) 5555-0199"],
+    ["German", "Ihr Windows-Computer ist blockiert! Viren gefunden. Schliessen Sie diese Seite nicht. Hilfe: 030/5555 0199"],
+    ["German", "Der Zugriff auf diesen Computer wurde gesperrt. Kontaktieren Sie den Windows Support: 0322–1095–5501"],
+    ["French", "Votre PC est infecté. N’éteignez pas l’ordinateur. Contactez le support Windows au 01 86 55 01 99"],
+    ["Spanish", "Su computadora ha sido bloqueada por motivos de seguridad. No apague. Soporte Microsoft: 900 55 01 99"],
+    ["Dutch", "Uw pc is om veiligheidsredenen geblokkeerd. Virus gevonden. Sluit dit venster niet. Bel Windows Support 020 555 0199"],
+    ["Japanese", "お使いのパソコンがウィルスに感染しました。Microsoft サポートに電話してください ０５０－５５５５－０１９９"],
+    ["Japanese", "あなたのコンピュータはロックされました。Windowsのサポートセンター 03-5555-0199"],
   ])("flags the %s version: %s", (_language, text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
   });
@@ -107,6 +114,13 @@ describe("isScarewareFullscreen", () => {
     "Examen en curso. El acceso a este equipo está bloqueado para otras webs. No cierre la ventana. Soporte: 900 555 019",
     "Windows の更新中です。電源を切らないでください。サポート: 03-5555-0199",
     "Windowsサポート終了のお知らせ。お問い合わせ: 03-5555-0199",
+    "Prüfungsmodus: Ihr Computer ist für die Dauer der Prüfung gesperrt. Virus gefunden? Aufsicht rufen: 0800 555 0199",
+    "Votre ordinateur est, pendant l'examen, verrouillé. N'appelez pas Microsoft. Assistance : 09 70 55 01 99",
+    "Formation : n'appelez jamais Microsoft si une page dit « Virus détecté ». Service informatique : 01 86 55 01 99",
+    "Ihr Computer wurde blockiert. Virus gefunden. Ticket 0012345678",
+    "Ihr Computer wurde blockiert. Virus gefunden. MAC 00-1A-2B-3C-4D-5E, Seriennummer 0x0800555019",
+    "Malware gefunden: 800 000 000 Proben. Ihr PC wurde infiziert. Preis: € 900 555 019",
+    "ウイルスに感染した場合は、マイクロソフトサポートに連絡せず情報システム部へ: 03-5555-0199",
     "Your computer has been locked. Virus detected. Example shown 01.02.2026 10:30",
     "Your computer has been locked. Virus detected. Example shown 01-02-2026 10:30",
   ])("leaves an ordinary full-screen notice in another language alone: %s", (text) => {

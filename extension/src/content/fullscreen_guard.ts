@@ -39,25 +39,28 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\bfirewall/i, 1],
   [/\b(?:trojan|spyware|pornographic)/i, 1],
   // Kits follow the browser's language: the same phrases in German, French, Spanish, Italian,
-  // Portuguese, Dutch and Japanese. "This PC is locked for the exam" stays out here too.
-  [/(?:\b(?:ihr|votre|su|tu|[ts]uo|seu|uw)|(?:auf diesen|accès à ce|ac+es+o a (?:est[ae]|questo)|tot deze)(?=\s\S+\s(?!ist|est|is)))\s(?:computer|pc|ordinateur|ordenador|equipo|computador)\s[^.]{1,60}\s(?:gesperrt|blockiert|infi[zc]|bloqu|verrouill|infe[ct]t|blocc|geblokk|vergrend)/i, 2],
-  [/\b(?:v[ií]rus|malware|spyware|trojan)\S*\s(?:wurden? |a été |è stato |foi )?(?:erkannt|gefunden|d[ée]tecté|detectad|rilevat|trovat|gevonden)|(?:detectado|détecté|rilevato)\s(?:une?\s|um\s)?v[ií]rus/i, 2],
-  [/(?:rufen sie|appelez|contacte[zr]?|kontaktieren sie|\bllame|chiam[ai]|contatta|\bligue|\bbel)\s[^.!?]{0,40}\b(?:microsoft|windows)/i, 2],
-  [/schließen sie[^.]{0,25} nicht|\bne (?:fermez|redémarrez)|\bno (?:cierre|apague)|\bnon (?:chiud|spegn)|\bnão (?:fech|deslig)|閉じないで/i, 1],
-  [/(?:PCへのアクセス|お使いの)[^。]{0,40}(?:ロック|ブロック|感染)/, 2],
-  [/(?:ウイルス|木馬|スパイウェア)[^。]{0,15}(?:検出|感染)/, 2],
-  [/(?:マイクロソフト|windows)の?サポート(?:センター|に)/i, 2],
+  // Portuguese, Dutch and Japanese. "This PC is locked for the exam" stays out here too: with
+  // words in between, or after "access to this PC", only the past tense counts.
+  [/(?:\b(?:ihr(?:en)?|votre|su|tu|[ts]uo|seu|uw)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|computadora?|equipo|computador)\s(?:(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?|(?:ist|est|está|è|is)\s)|(?:auf diesen|accès à ce|ac+es+o a (?:est[ae]|questo)|tot deze)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|equipo|computador)\s(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?)(?:gesperrt|blockiert|infi[zc]|bloqu|verrouill|infe[ct]t|blocc|geblokk|vergrend)/i, 2],
+  [/\b(?:v[ií]r(?:us|en)|malware|spyware|trojan)\S*\s(?:wurden? |a été |è stato |foi )?(?:erkannt|gefunden|détecté|detectad|rilevat|trovat|gevonden)|(?:detectado|détecté|rilevato)\s(?:une?\s|um\s)?v[ií]rus/i, 2],
+  [/(?:rufen sie|(?<!n['’])appelez|contacte[zr]?|kontaktieren sie|\bllame|chiam[ai]|contatta|\bligue|\bbel)\s(?!nie|jamais|nunca|mai)[^.!?]{0,40}\b(?:microsoft|windows)/i, 2],
+  [/aus sicherheitsgründen|pour (?:des raisons|votre) (?:de )?sécurité|por (?:motivos|razones|razões) de seg|per motivi di sicur|om veiligheids|セキュリティ上の理由/i, 1],
+  [/schlie(?:ß|ss)en sie[^.]{0,25} nicht|\bne (?:fermez|redémarrez)|n['’]éteignez|\bno (?:cierre|apague)|\bnon (?:chiud|spegn)|\bnão (?:fech|deslig)|\bsluit\s[^.]{0,25} niet|閉じないで/i, 1],
+  [/(?:PCへのアクセス|(?:お使い|あなた)の(?:PC|パソコン|コンピュ))[^。]{0,40}(?:ロック|ブロック|感染)(?!した場合)/, 2],
+  [/(?:ウ[イィ]ルス|木馬|スパイウェア)[^。]{0,15}(?:検出|感染)(?!した場合)/, 2],
+  [/(?:マイクロソフト|microsoft|windows)\s?の?\s?サポート(?:センター|に連絡|に電話)/i, 2],
 ];
 
 // US/CA toll-free, UK freephone, generic +country-code numbers, then national ones.
 const PHONE: readonly RegExp[] = [
   /(?<!\d)(?:\+?1[\s.-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/,
-  /(?<!\d)(?:0(?:80[08]|900)|\(?1[\s.-]?[38]00\)?)[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
+  /(?<![\dx])(?:0(?:80[08]|900)|\(?1[\s.-]?[38]00\)?)[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
   /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}(?!\d)/,
-  // National numbers of 9 to 12 digits: 050-5555-0199, 09 70 55 01 99 or 01.86.55.01.99, but no
-  // date (8 digits). Then the Spanish and Italian 900 and 800 numbers.
-  /(?<!\d)(?:0\d(?:\.\d\d){4}|\(?0(?=(?:[\s()-]{0,2}\d){8,11}(?![\s:-]?\d))\d{1,3}\)?(?:[\s-]?\d{2,4}){2,4})(?!\d)/,
-  /(?<!\d)[89]0\d[\s.-]\d{3}[\s.-]\d{3}(?!\d)/,
+  // National numbers of 9 to 12 digits, written in groups: 050-5555-0199, 09 70 55 01 99,
+  // 030/5555 0199 or 01.86.55.01.99, but no date (8 digits, or 01-02-2026 10:30), no time or
+  // network address. Then the Spanish and Italian 900 and 800 numbers.
+  /(?<!\d:|[\dx/-])(?:0\d(?:\.\d\d){4}|\(?0(?=[1-9])(?!\d[-\s]\d\d[-\s]\d{4}\s)(?=(?:[\s()/-]{0,2}\d){8,11}(?![\s:-]?\d))\d{1,3}(?:\)|[\s)/-])[\s-]?\d{2,4}(?:[\s-]?\d{2,4}){1,3})(?!\d)/,
+  /(?<!\d[\s.-]?|[$€£¥]\s?)(?:80[03]|90[0125])[\s.-](?!000)(?:\d{3}[\s.-]?(?!000)\d{3}|\d\d[\s.-]\d\d[\s.-]\d\d)(?!\d)/,
 ];
 
 export interface FullscreenVerdict {
@@ -111,7 +114,7 @@ function boundedText(root: Element): string {
     }
     for (let c = n.lastChild; c; c = c.previousSibling) stack.push(c);
   }
-  return out.slice(0, MAX_TEXT).replace(/\s+/g, " ");
+  return out.slice(0, MAX_TEXT).normalize("NFKC").replace(/\s+/g, " ");
 }
 
 /**
@@ -130,7 +133,8 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
     if (w === 2) strong++;
   }
   if (strong >= 2 || total >= 3) reasons.push("fullscreen_scare_text");
-  if (PHONE.some((re) => re.test(text))) reasons.push("fullscreen_phone_number");
+  const digits = text.replace(/[‐-―−]/g, "-");
+  if (PHONE.some((re) => re.test(digits))) reasons.push("fullscreen_phone_number");
   return { scare: reasons.length === 2, reasons };
 }
 
