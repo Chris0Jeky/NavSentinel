@@ -39,8 +39,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Of 104, most of them not in English. */
-const SCAMS_KNOWN = 6;
+/** Of 104. Many scams share every word with honest screens, and those stay open. */
+const SCAMS_KNOWN = 14;
 
 describe("isScarewareFullscreen", () => {
   it("flags the locker: scare wording plus a toll-free number", () => {
@@ -105,6 +105,87 @@ describe("isScarewareFullscreen", () => {
     "Malware detected at 1800123456. Error code 7. Firewall on.",
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
   ])("leaves a help desk's own notice alone: %s", (text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
+  });
+
+  // The same scam follows the browser's language, with a number that looks local.
+  it.each([
+    ["German", "Windows-Defender-Sicherheitscenter. Der Zugriff auf diesen PC wurde aus Sicherheitsgründen gesperrt. Trojaner-Spyware. Rufen Sie den Windows-Support an: 0800 555 0199"],
+    ["French", "Votre ordinateur a été bloqué. Virus détecté. Ne fermez pas cette page. Appelez le support Microsoft au 09 70 55 01 99"],
+    ["Italian", "Il tuo computer è stato bloccato. Virus rilevato. Chiama il supporto Microsoft: 800 555 019"],
+    ["Portuguese", "Seu computador foi bloqueado. Vírus detectado. Ligue para o suporte da Microsoft: 0800 555 0199"],
+    ["Dutch", "Uw computer is geblokkeerd. Virus gevonden. Bel Microsoft: 085-555 0199"],
+    ["Japanese", "Windowsセキュリティ。このPCへのアクセスはセキュリティ上の理由からブロックされています。トロイの木馬スパイウェアに感染。Windowsサポートに連絡してください：050-5555-0199"],
+    ["Dutch", "Uw pc is om veiligheidsredenen geblokkeerd. Virus gevonden. Sluit dit venster niet. Bel Windows Support 020 555 0199"],
+    ["Japanese", "お使いのパソコンがウィルスに感染しました。Microsoft サポートに電話してください ０５０－５５５５－０１９９"],
+  ])("flags the %s version: %s", (_language, text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
+  });
+
+  it.each([
+    "Prüfung läuft. Dieser PC ist für die Prüfung gesperrt. Schließen Sie dieses Fenster nicht. Aufsicht: 0800 555 0199",
+    "Schulung: \"Virus gefunden\" im Browser ist Betrug. Melden Sie es dem Helpdesk: 030 5555 0199",
+    "Examen en cours. Ne fermez pas cette page. Assistance : 09 70 55 01 99",
+    "Examen en curso. El acceso a este equipo está bloqueado para otras webs. No cierre la ventana. Soporte: 900 555 019",
+    "Windows の更新中です。電源を切らないでください。サポート: 03-5555-0199",
+    "Windowsサポート終了のお知らせ。お問い合わせ: 03-5555-0199",
+    "Prüfungsmodus: Ihr Computer ist für die Dauer der Prüfung gesperrt. Virus gefunden? Aufsicht rufen: 0800 555 0199",
+    "Votre ordinateur est, pendant l'examen, verrouillé. N'appelez pas Microsoft. Assistance : 09 70 55 01 99",
+    "Formation : n'appelez jamais Microsoft si une page dit « Virus détecté ». Service informatique : 01 86 55 01 99",
+    "Ihr Computer wurde blockiert. Virus gefunden. Ticket 0012345678",
+    "Ihr Computer wurde blockiert. Virus gefunden. MAC 00-1A-2B-3C-4D-5E, Seriennummer 0x0800555019",
+    "Malware gefunden: 800 000 000 Proben. Ihr PC wurde infiziert. Preis: € 900 555 019",
+    "ウイルスに感染した場合は、マイクロソフトサポートに連絡せず情報システム部へ: 03-5555-0199",
+    "Your computer has been locked. Virus detected. Example shown 01.02.2026 10:30",
+    "Your computer has been locked. Virus detected. Example shown 01-02-2026 10:30",
+    // "ligue" also means "switch on", and Italian "bel" means "nice".
+    "Seu computador está bloqueado para a aula. Ligue o Windows às 9h. Suporte: 0800 555 0199",
+    "Benvenuti! Il tuo computer è bloccato durante la lezione. Un bel Windows nuovo vi aspetta. Info: 02 5555 0199",
+    // Locked, a virus and "don't close" are what a company's own lock says too.
+    "Ihr Computer wurde blockiert. Virus gefunden. Schließen Sie dieses Fenster nicht. Tel. 0322 1095 5501",
+    "Se ha detectado un virus en su ordenador. Su ordenador está bloqueado. No apague el equipo. +34 900 555 019",
+    "Ihr Windows-Computer ist blockiert! Viren gefunden. Schliessen Sie diese Seite nicht. Hilfe: 030/5555 0199",
+    "Ihr Computer wurde von der IT-Abteilung gesperrt. Verdacht auf Virus. Aus Sicherheitsgründen nicht ausschalten. Rufen Sie sofort an: 030 5555 0199",
+    "Votre ordinateur a été bloqué par le service informatique. Virus détecté. N'éteignez pas le poste. Appelez le 01 86 55 01 99",
+    "Su equipo ha sido bloqueado por el departamento de informática. Virus detectado. Llame a soporte: 900 555 019",
+    "Contactez l'accueil si Windows est bloqué. Un virus a été détecté hier. 01 86 55 01 99",
+    "Ligue o computador para usar o Windows. O seu PC está bloqueado até às 9h. 0800 555 0199",
+    "Überprüfung beendet. Kein Virus gefunden. Trojaner-Definitionen aktuell. Windows ist geschützt. Hotline: 030 5555 0199",
+    // An IT notice, and a screen that locked itself.
+    "Rufen Sie die IT an, falls Windows nicht startet. Aus Sicherheitsgründen den PC nicht ausschalten. 030 5555 0199",
+    "Appelez le service informatique si Windows ne démarre pas. Pour des raisons de sécurité, n'éteignez pas le PC. 01 86 55 01 99",
+    "Llame a informática si Windows no arranca. Por motivos de seguridad no apague el PC. 900 555 019",
+    "Votre ordinateur a été verrouillé après 15 minutes d'inactivité. Pour des raisons de sécurité, reconnectez-vous. Assistance : 01 86 55 01 99",
+    "Ihr Computer wurde wegen Inaktivität gesperrt. Aus Sicherheitsgründen melden Sie sich neu an. Hilfe: 030 5555 0199",
+    "Ihr PC wurde gesperrt, weil er 10 Minuten nicht benutzt wurde. Aus Sicherheitsgründen neu anmelden. 030 5555 0199",
+    "Il tuo computer è stato bloccato per inattività. Per motivi di sicurezza accedi di nuovo. Assistenza: 02 5555 0199",
+    "Uw computer is vergrendeld wegens inactiviteit. Om veiligheidsredenen opnieuw aanmelden. Helpdesk: 020 555 0199",
+    "離席のため、このPCへのアクセスはロックされました（無操作）。セキュリティ上の理由です。03-5555-0199",
+    // Ward notices: a virus, a safety reason and a number, but no computer.
+    "Station 3: Virus gefunden. Aus Sicherheitsgründen kein Besuch. Schließen Sie diese Tür nicht. Auskunft: 030 5555 0199",
+    "Service 3 : virus détecté. Pour des raisons de sécurité, visites suspendues. Ne fermez pas cette porte. Accueil : 01 86 55 01 99",
+    "Planta 3: virus detectado. Por motivos de seguridad no hay visitas. No cierre esta puerta. Información: 900 555 019",
+    "Reparto 3: virus rilevato. Per motivi di sicurezza niente visite. Non chiudere la porta. Informazioni: 02 5555 0199",
+    "Ala 3: vírus detectado. Por motivos de segurança não há visitas. Não feche esta porta. Informações: 0800 555 0199",
+    "Afdeling 3: virus gevonden. Om veiligheidsredenen geen bezoek. Sluit deze deur niet. Inlichtingen: 020 555 0199",
+    "３階病棟でウイルス感染が検出されました。セキュリティ上の理由により面会できません。扉を閉じないでください。03-5555-0199",
+  ])("leaves an ordinary full-screen notice in another language alone: %s", (text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
+  });
+
+  // The price of leaving honest screens open: these name no virus, or don't ask for a call to Microsoft.
+  it.each([
+    ["French", "L'accès à ce PC a été bloqué pour des raisons de sécurité. Contactez le support Windows : 01.86.55.01.99"],
+    ["Spanish", "Su equipo ha sido bloqueado. Llame al soporte técnico de Microsoft: 900 555 019"],
+    ["Dutch", "Uw computer is geïnfecteerd. Bel nu met Windows Support: 020 555 0199"],
+    ["Dutch", "Uw pc is geblokkeerd. Bel direct Microsoft op 020 555 0199"],
+    ["Portuguese", "Seu PC está bloqueado. Ligue agora para o suporte do Windows: 0800 555 0199"],
+    ["Japanese", "ウイルスが検出されました。このウィンドウを閉じないでください。マイクロソフトサポートセンター (050) 5555-0199"],
+    ["German", "Der Zugriff auf diesen Computer wurde gesperrt. Kontaktieren Sie den Windows Support: 0322–1095–5501"],
+    ["French", "Votre PC est infecté. N’éteignez pas l’ordinateur. Contactez le support Windows au 01 86 55 01 99"],
+    ["Spanish", "Su computadora ha sido bloqueada por motivos de seguridad. No apague. Soporte Microsoft: 900 55 01 99"],
+    ["Japanese", "あなたのコンピュータはロックされました。Windowsのサポートセンター 03-5555-0199"],
+  ])("leaves the %s version open when it says fewer than three of the things: %s", (_language, text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
   });
 

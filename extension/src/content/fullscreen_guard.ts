@@ -43,12 +43,15 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
  * The rules above are what kits said word for word. This one is what they come down to: a computer
  * that is locked, a virus, and an order to call Microsoft. A company's own lock screen, an exam, an
  * antivirus result and a repair shop each lack at least one of the three.
+ * Kits follow the browser's language, so it is known in seven more.
  */
-const LOCKED = /\b(?:computer|pc|mac|laptop|device|system|windows)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked)\b/i;
-const MALWARE = /\b(?:virus|malware|spyware|trojan|threat)/i;
-const CALL_BRAND = /(?<!\bnot |\bnever |n['’]t )\b(?:call|contact|phone|ring|dial) (?!our )(?:\S{1,12} ){0,2}(?:microsoft|windows|apple)\b/i;
+const COMPUTER = "(?<![a-z])(?:computer|pc|mac|laptop|device|rechner|gerät|ordinateur|appareil|ordenador|equipo|computadora?|dispositivo|apparaat|syst[eè]me?|sistema|windows)(?![a-z])";
+const LOCK = "locked|blocked|compromised|disabled|hacked|infec|infi[zc]|infett|gesperrt|blockiert|bloqu|bloccat|verrouill|geblokk|vergrendel|besmet|geïnfect";
+const LOCKED = new RegExp(`${COMPUTER}[^.!?]{0,60}(?:${LOCK})|(?:${LOCK})[^.!?]{0,40}${COMPUTER}|(?:PC|パソコン|コンピュータ)[^。]{0,40}(?:ロック|ブロック|感染)(?!した場合)`, "i");
+const MALWARE = /\bvir(?:us|en)|vírus|malware|(?:spy|schad)(?:ware|soft)|troj|troya|cavalo de|cheval de|espion|esp[ií]a|threat|bedroh|menace|amena[zç]|ameaça|minacc|bedreig|ウ[イィ]ルス|スパイウェア|トロイ/i;
+const CALL_BRAND = /(?<!\bnot |\bnever |n['’]t )\b(?:call|contact|phone|ring|dial) (?!our )(?:\S{1,12} ){0,2}(?:microsoft|windows|apple)\b|(?<!n['’])\b(?:rufen sie|kontaktieren sie|wenden sie sich an|appelez|contacte[zr]?|joignez|llame|póngase en contacto|ligue (?:agora |já )?para|entre em contato|chiam[ai]|contatt[ai]|(?<!un )bel|neem contact op) (?!nie|nicht|unser|notre|nuestr|noss|nostr|onze|pas|jamais|nunca|mai)(?:(?!(?:si|se|als|falls|wenn|quando|cuando|quand) )\S{1,12} ){0,5}(?:microsoft|windows|apple)\b|abteilung von microsoft anrufen|(?:マイクロソフト|microsoft|windows)[^。]{0,14}(?:サポート|センター|部門)[^。]{0,3}[にへ]?お?(?:電話|連絡)/i;
 /** A warning about the scam quotes it, or names it. */
-const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness|police|victims?)/i;
+const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness|police|victims?|politie|polizei|gendarmerie|polic[ií]a|pol[ií]zia)|betr[uü]g|gefälscht|falsche|schulung|arnaque|escroqu|\bformation\b|estafa|engaño|burla\b|golpe|truffa|formazione|oplicht|fraude\b|\bneppe?\b|詐欺|偽|研修|警察/i;
 const QUOTED = /[“„«「"][^”»」"]{15,600}[”“»」"]/g;
 
 function tellsTheStory(text: string): boolean {
@@ -64,8 +67,8 @@ const PHONE: readonly RegExp[] = [
   /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}(?!\d)/,
 ];
 
-/** An ordinary local number, (312) 555-0143 or 020 7946 0999: enough only beside the whole story. */
-const LOCAL_PHONE = /(?<![\d-])(?:\(\d{3}\)\s?|\d{3}[-.])\d{3}[-.]\d{4}(?!\d)|(?<![\d-])\(?0\d{2,4}\)?\s\d{3,4}\s?\d{3,4}(?!\d)/;
+/** Any 9 to 14 digits in groups, 91 555 01 88 or (11) 5555-0199: enough only beside the whole story. */
+const LOCAL_PHONE = /(?<!\d[:./-]?|x)(?=(?:[^\da-z]{0,2}\d){9})\+?\(?\d{2,5}\)?(?:[\s./-]{1,2}\(?\d{2,5}\)?){2,4}(?![\d:-])/i;
 
 export interface FullscreenVerdict {
   scare: boolean;
@@ -118,7 +121,7 @@ function boundedText(root: Element): string {
     }
     for (let c = n.lastChild; c; c = c.previousSibling) stack.push(c);
   }
-  return out.slice(0, MAX_TEXT).replace(/\s+/g, " ");
+  return out.slice(0, MAX_TEXT).normalize("NFKC").replace(/\s+/g, " ");
 }
 
 /**
@@ -138,7 +141,8 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
   }
   const story = tellsTheStory(text);
   if (strong >= 2 || total >= 3 || story) reasons.push("fullscreen_scare_text");
-  if (PHONE.some((re) => re.test(text)) || (story && LOCAL_PHONE.test(text))) reasons.push("fullscreen_phone_number");
+  const digits = text.replace(/[‐-―−]/g, "-").replace(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\d)/g, " "); // no network address
+  if ((story ? [...PHONE, LOCAL_PHONE] : PHONE).some((re) => re.test(digits))) reasons.push("fullscreen_phone_number");
   return { scare: reasons.length === 2, reasons };
 }
 
