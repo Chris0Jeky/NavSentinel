@@ -30,10 +30,6 @@ const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
 // All gaps are bounded, so a hostile page cannot trigger catastrophic backtracking.
 const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\byour (?:windows )?(?:computer|pc|device|browser|system|windows)\s{1,3}(?:has been|is|was|have been)\s{1,3}(?:locked|blocked|infected|compromised|disabled)/i, 2],
-  // A company's own lock and error screens say these too, so they weigh less. Plain "windows" only
-  // with "was": "pop-up windows have been blocked", "Windows is locked while it updates".
-  [/\b(?:access to this (?:pc|computer)\s{1,3}(?:has been|is|was)|windows\s{1,3}(?:has been|was))\s{1,3}(?:locked|blocked|infected|compromised|disabled)(?!\s(?:by|from)\b)/i, 1],
-  [/\bthreats?\s{1,3}(?:was\s|were\s)?(?:detected|found)(?!:?\s*\d)/i, 1],
   [/\b(?:virus(?:es)?|malware|spyware|trojan)s?\s{1,3}(?:detected|found|alert|warning)/i, 2],
   [/\bcall\s{1,3}(?:(?:microsoft|windows|apple|google|chrome|security|tech|technical)\s{1,3}){1,2}(?:support|helpline|center|centre|team|department)/i, 2],
   [/\bdo\s{1,3}not\s{1,3}(?:close|restart|shut\s?down|turn\s{1,3}off|ignore)/i, 1],
@@ -43,6 +39,32 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\b(?:trojan|spyware|pornographic)/i, 1],
 ];
 
+// The phrases above are what kits said word for word, and they change. What stays is the story: your
+// computer is locked or infected, and either "Microsoft" wants to be called, or your passwords are
+// being stolen, or closing the page makes it worse. A company's own lock screen, an antivirus result
+// and an exam tell only the first half.
+const TROUBLE: readonly RegExp[] = [
+  /\b(?:computer|pc|mac|laptop|device|system|windows)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked|at\srisk)\b|\b(?:blocked|locked)\s(?:this|your)\s(?:computer|pc|mac|laptop|device)\b|\bfirewall\sbreach|\bvirus(?:es)?\son\s(?:this|your)\b|\bsuspicious\s(?:network\s)?(?:activity|connections?)/i,
+  /\b(?:virus(?:es)?|malware|spyware|trojans?|riskware|threats?)\b[^.!?]{0,40}\b(?:detected|found|active|infect\w*)\b/i,
+];
+const RISK = String.raw`\b(?:risk|stolen|steal(?:ing)?|exposed|danger|loss|hackers?|hacked|will\sbe\s(?:deleted|lost))\b`;
+const VALUABLES = String.raw`\b(?:passwords?|credit\scard|bank(?:ing)?|photos|webcam|identity|your\s(?:files|data)|personal\s(?:data|files|information|details))\b`;
+const PRESSURE: readonly RegExp[] = [
+  /\b(?:microsoft|windows|apple|google|norton|mcafee)\s(?:certified\s|technical\s|security\s|tech\s){0,2}(?:support|help\s?line|department|technicians?|engineers?|warning|alert)\b|\bwindows\s(?:defender\s)?security\scent(?:er|re)\b/i,
+  new RegExp(`${RISK}[^.!?]{0,90}${VALUABLES}|${VALUABLES}[^.!?]{0,60}${RISK}`, "i"),
+  /\bignore\sth(?:is|ese)\b|\b(?:if\syou|closing|attempts?\sto)\s(?:close\s)?th(?:is|e)\s(?:page|window|message|alert)|\bip\saddress\b[^.!?]{0,40}\bwithout\syour/i,
+];
+/** A training slide quotes the scam, or names it. */
+const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness)/i;
+const QUOTED = /[“„«「"][^”»」"]{20,600}[”“»」"]/g;
+
+function tellsTheStory(text: string): boolean {
+  const own = text.replace(QUOTED, " ");
+  if (EXPLAINS.test(own)) return false;
+  const pressure = PRESSURE.filter((re) => re.test(own)).length;
+  return pressure > 1 || (pressure > 0 && TROUBLE.some((re) => re.test(own)));
+}
+
 // US/CA toll-free, UK freephone, and generic +country-code numbers. A bare 1800123456 is an event
 // number or a time as often as an Australian or Irish phone number, so those must be set apart.
 const PHONE: readonly RegExp[] = [
@@ -50,6 +72,9 @@ const PHONE: readonly RegExp[] = [
   /(?<!\d)(?:0(?:80[08]|900)|\(1[\s.-]?[38]00\)|1[\s.-]?[38]00(?=[\s.-]))[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
   /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}(?!\d)/,
 ];
+
+/** An ordinary local number, (312) 555-0143 or 020 7946 0999: enough only beside the whole story. */
+const LOCAL_PHONE = /(?<![\d-])(?:\(\d{3}\)\s?|\d{3}[-.])\d{3}[-.]\d{4}(?!\d)|(?<![\d-])\(?0\d{2,4}\)?\s\d{3,4}\s?\d{3,4}(?!\d)/;
 
 export interface FullscreenVerdict {
   scare: boolean;
@@ -120,8 +145,9 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
     total += w;
     if (w === 2) strong++;
   }
-  if (strong >= 2 || total >= 3) reasons.push("fullscreen_scare_text");
-  if (PHONE.some((re) => re.test(text))) reasons.push("fullscreen_phone_number");
+  const story = tellsTheStory(text);
+  if (strong >= 2 || total >= 3 || story) reasons.push("fullscreen_scare_text");
+  if (PHONE.some((re) => re.test(text)) || (story && LOCAL_PHONE.test(text))) reasons.push("fullscreen_phone_number");
   return { scare: reasons.length === 2, reasons };
 }
 

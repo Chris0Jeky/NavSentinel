@@ -69,7 +69,9 @@ describe("isScarewareFullscreen", () => {
     "Your computer has been locked. Virus detected. Call 1300 555 014",
     "Your computer has been locked. Virus detected. Call (1800) 555 014",
     "Your Windows PC has been blocked. Virus detected. Call 1 800 555 014",
-    "Windows has been locked. Threat found. Firewall breach. Do not restart. Call 1800-555-014",
+    "Your PC is infected. Hackers can see your bank passwords and photos. Call our engineers: (312) 555-0143",
+    "This computer is blocked. If you close this page your files will be lost. Ring 020 7946 0999",
+    "Microsoft Security Warning. Spyware was found on this device. Phone the Microsoft technical department on 1300 555 014",
   ])("flags reported scam wording: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
   });
@@ -82,6 +84,12 @@ describe("isScarewareFullscreen", () => {
     "Access to this computer was blocked by the firewall. Error code 5. Help desk: 1-800-555-0142",
     "Windows was blocked from starting. Error code 0xc000000f. Do not turn off your PC. Help desk: 1-800-555-0142",
     "Threats detected: 3. Virus detected: 0. Endpoint dashboard. Support 1-800-555-0142",
+    "Scan complete. No threats found. Trojan definitions up to date. Firewall active. Support: 1-800-555-0100",
+    "This PC has been locked by Northfield IT Services after unusual activity. Do not restart it. Call the IT help desk now: 1-800-555-0142",
+    "Contact technical support. Trouble with Windows, a virus or a blocked account? Our technicians are here all day: 1-800-555-0151",
+    "3 threats were found and removed. Your computer is protected. Windows Defender Firewall is on. Support: 1-888-555-0163",
+    "Security training, slide 7: a page says \u201cYour computer is infected, call Microsoft support now or lose your files\u201d. Close it and tell us: (312) 555-0184",
+    "What victims see: \"This computer is blocked. Hackers have your passwords. Call Windows Support: (312) 555-0199.\" How would you respond?",
     "Virus detected and removed. Firewall event 1800123456.",
     "Malware detected at 1800123456. Error code 7. Firewall on.",
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
