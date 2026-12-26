@@ -585,9 +585,10 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // No pattern runs across the mark in between.
   const bothTexts = `${overlayText}${". ".repeat(120)}${bodyText}`;
 
-  // Read only once one of the shared wordings is there.
+  // The shared wordings say little beside a copy that is no known command either. The page is read
+  // only once one of them is there.
   let shown: boolean | undefined;
-  const lacksCommand = (): boolean => !(shown ??= showsCommand(body));
+  const lacksCommand = (): boolean => hadCommandWrite && !(shown ??= showsCommand(body));
 
   // Without an overlay a copied command needs lure wording beside it, so a longer page is
   // also searched for wording drawn where the person is looking.
