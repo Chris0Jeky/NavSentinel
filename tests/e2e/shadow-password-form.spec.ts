@@ -1,11 +1,13 @@
 /**
  * #1228: a sign-in form inside a web component. Its submit event never leaves the
- * shadow root, so the guard's listener on the window does not hear it.
+ * shadow root, so the guard's listener on the window does not hear it. A form that
+ * loads in the same tab was still caught when it navigated; the others were not.
  * Every request is answered in-process; nothing leaves this fixture.
  */
 import { chromium, expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
+import { SUITE_SETTINGS_KEY } from "../../extension/src/shared/storage";
 import {
   clickModalButton, getServiceWorker, readCredentialModal, waitForCredentialModal, waitForNavSentinelBridge,
 } from "./extension_test_utils";
@@ -37,7 +39,13 @@ async function withForm(shape: Shape, run: (page: Page, posts: string[]) => Prom
     args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
   });
   try {
-    await getServiceWorker(context);
+    const worker = await getServiceWorker(context);
+    // Only a password that goes to another site is asked about, so that the cases below differ.
+    await worker.evaluate(async (key) => {
+      await chrome.storage.local.set({ [key]: { nav: { defaultMode: "smart" }, credential: {
+        mode: "smart", promptOnUntrustedDomain: false, promptOnMediumRisk: false, blockHttpPasswordSubmit: false,
+      } } });
+    }, SUITE_SETTINGS_KEY);
     const posts: string[] = [];
     await context.route(/^https?:\/\//, async (route) => {
       const request = route.request();
@@ -77,6 +85,9 @@ const warned: Record<string, Shape & { act?: (tab: Page) => Promise<void> }> = {
   "whose box turns into text as it is sent": {
     script: `inner.getElementById("go").addEventListener("click", () => { inner.getElementById("pw").type = "text"; });`,
   },
+  "that the page points at a new tab as it is sent": {
+    script: `inner.querySelector("form").addEventListener("submit", (e) => { e.target.target = "_blank"; });`,
+  },
   "that the browser filled in": { password: "dummy-canary", act: (tab) => press(tab, "#go") },
   "sent with Enter": {
     act: async (tab) => {
@@ -110,6 +121,31 @@ test("a password form in a closed root that stays on its site is sent once, with
     await tab.waitForTimeout(500);
     expect(posts).toEqual([OWN]);
     expect(await tab.evaluate(() => (window as unknown as { submits: number }).submits), "the page hears one submit").toBe(1);
+    expect(await readCredentialModal(tab)).toBeNull();
+  });
+});
+
+test("a page's own password form shown inside a component is sent once (#1228) @regression", async () => {
+  // Its submit passes through the component's root as well as the window.
+  await withForm({
+    script: `document.body.innerHTML = '<my-card><form method="post" action="${OWN}" target="_blank">' +
+        '<input id="pw" name="pw" type="password"><button id="go">Sign in</button></form></my-card>';
+      document.querySelector("my-card").attachShadow({ mode: "closed" }).innerHTML =
+        '<div id="edge" style="padding: 40px"><slot></slot></div>';
+      window.inner = document;
+      document.querySelector("form").addEventListener("submit", () => { window.submits++; });`,
+  }, async (tab, posts) => {
+    // A click on the component's own edge is what lets the guard into its root.
+    const edge = await tab.evaluate(() => {
+      const rect = document.querySelector("form")!.getBoundingClientRect();
+      return { x: rect.x + 10, y: rect.y - 20 };
+    });
+    await tab.mouse.click(edge.x, edge.y);
+    await signIn(tab);
+    await expect.poll(() => posts.length, { timeout: 10_000 }).toBe(1);
+    await tab.waitForTimeout(500);
+    expect(posts).toEqual([OWN]);
+    expect(await tab.evaluate(() => (window as unknown as { submits: number }).submits)).toBe(1);
     expect(await readCredentialModal(tab)).toBeNull();
   });
 });
