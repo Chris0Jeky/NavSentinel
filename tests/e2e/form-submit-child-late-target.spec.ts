@@ -175,6 +175,15 @@ const keptWhileLoading: Record<string, Case> = {
     child: `<button id="p" type="button" onclick="location = '${LOADING}'">Pay</button>`,
     act: (frame) => frame.click("#p", { noWaitAfter: true }),
   },
+  "a payment frame that moves on to a page that posts, after another frame has sent its own form": {
+    child: `<button id="p" type="button" onclick="location = '${LOADING}'">Pay</button>`,
+    act: async (frame, page) => {
+      // As a bank's hidden device check does, long before the person clicks.
+      await page.evaluate(`setTimeout(() => ${addFrame(`${PARENT}device`)}, 0)`);
+      await expect.poll(() => page.frames()[2]?.url(), { timeout: 15_000 }).toBe(LANDING);
+      await frame.click("#p", { noWaitAfter: true });
+    },
+  },
 };
 
 async function withTabs(cases: Record<string, Case>, check: (name: string, page: Page, frame: Frame) => Promise<void>) {
@@ -200,6 +209,7 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
       const { pathname } = new URL(route.request().url());
       if (pathname === "/back") return route.fulfill(html("Back"));
       if (pathname === "/loading") return route.fulfill(loading(false));
+      if (pathname === "/device") return route.fulfill(html(form('method="post"', "f.submit();")));
       const name = decodeURIComponent(new URL(route.request().url()).search.slice(1));
       return route.fulfill(html(`${cases[name]!.top ?? ""}
         <iframe src="http://child.test/?${encodeURIComponent(name)}" style="width:900px;height:600px"></iframe>`));

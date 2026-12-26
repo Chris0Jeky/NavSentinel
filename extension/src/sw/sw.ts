@@ -104,6 +104,8 @@ const MOVE_JOURNEY_MS = 10_000;
 // 5 s old (`own` is then a number) and covers nothing after it.
 const FRAME_SUBMIT_MS = 60_000;
 const TOP_SUBMIT_MS = 5_000;
+/** When the person clicked in a frame that then moved on. Chrome gives every frame its own id. */
+const leftClickByFrame = new Map<number, number>();
 const lastSubmitByTab = swState.lastSubmitByTab;
 const DBLCLICK_CHILD_MAX_AGE_MS = 5_000;
 const DBLCLICK_CHILD_PRUNE_LIMIT = 50;
@@ -947,17 +949,23 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       const tabId = sender.tab?.id;
       if (typeof tabId !== "number") return;
       const frame = sender.frameId ?? 0;
-      const by = message.own ? -frame : frame;
+      let ts = Date.now() - (message.own | 0);
+      // A clicked frame that moved on has sent no form, so it takes no other form's place. If its
+      // next page posts within the click's time, that is still what the person did (#1134).
+      if (message.left) {
+        if (leftClickByFrame.size > 50) leftClickByFrame.clear();
+        leftClickByFrame.set(frame, ts);
+        return;
+      }
+      const leftAt = leftClickByFrame.get(frame) ?? 0;
+      const own = message.own || ts - leftAt < TOP_SUBMIT_MS;
+      if (!message.own && own) ts = leftAt;
+      const by = own ? -frame : frame;
       const last = lastSubmitByTab.get(tabId);
-      const ts = Date.now() - (message.own | 0);
       // The page's own submit may still be waiting for its server when a frame submits too.
       // What the person did in one frame speaks for no other frame.
       if (frame && last && (!last.by || (by > 0 && last.by === -by)) &&
         ts - last.ts < TOP_SUBMIT_MS) return;
-      // A clicked frame that only moved on says nothing about a form another frame sent:
-      // that form may be what is taking the tab, and all its frames, away. Nor does its
-      // click shorten what the person did later, such as Enter or an approval.
-      if (message.left && last && (last.by > 0 ? last.by !== frame : last.ts > ts)) return;
       lastSubmitByTab.set(tabId, { by, ts });
       swState.persistMap(lastSubmitByTab, "lastSubmit");
     }, false);
