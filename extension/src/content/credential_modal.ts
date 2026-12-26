@@ -378,7 +378,8 @@ export function showCredentialModal(spec: ModalSpec): Promise<string> {
     window.addEventListener("keydown", onKeyDown, true);
     overlay.addEventListener("mousedown", (e) => {
       // Trusted input only (see the button listener below). (#826)
-      if (!e.isTrusted) return;
+      // The second press of a double click on the page's own button is no answer.
+      if (!e.isTrusted || e.detail > 1) return;
       if (e.target === overlay) done(outside);
     });
 

@@ -453,6 +453,8 @@ export function safeUrlParse(url: string, base?: string): URL | null {
 export interface RiskReason {
   code: string;
   label: string;
+  /** The whole site name is a brand's, spelled with look-alike characters. */
+  spoof?: true;
 }
 
 export interface RiskResult {
@@ -636,7 +638,8 @@ export function computeCredentialRisk(params: {
         code: "BRAND_KEYWORD_DOMAIN",
         label: bk.exact
           ? `Look-alike domain spoofing brand "${bk.brand}" (impersonating ${bk.canonicalDomain}).`
-          : `Domain contains brand keyword "${bk.brand}" with extra characters (impersonating ${bk.canonicalDomain}).`
+          : `Domain contains brand keyword "${bk.brand}" with extra characters (impersonating ${bk.canonicalDomain}).`,
+        ...(bk.exact && { spoof: true })
       });
     }
 

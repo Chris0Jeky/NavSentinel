@@ -419,11 +419,21 @@ async function blockIfActionMutated(
   return true;
 }
 
+/** Forms whose held submit is being checked. */
+const inCheck = new WeakSet<HTMLFormElement>();
+
 async function handleSubmit(evt: SubmitEvent): Promise<void> {
   const form = evt.target;
   if (!(form instanceof HTMLFormElement) || !isPasswordForm(form)) return;
   if (consumeAllowNext(form)) {
     if (resumeBinding?.form === form) resumeBinding.event = evt;
+    return;
+  }
+  // The page can't disable its button while its submit is held, so the second press of a
+  // double click arrives too. Sending both would sign in or pay twice.
+  if (inCheck.has(form) && !recheckRequested.has(form)) {
+    evt.preventDefault();
+    evt.stopImmediatePropagation();
     return;
   }
   if (recheckRequested.delete(form)) rechecking.add(form);
@@ -438,6 +448,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
 
   evt.preventDefault();
   evt.stopImmediatePropagation();
+  inCheck.add(form);
 
   // #227.4: once the native submit is cancelled, an unexpected error before a
   // decision must fail OPEN (resume) rather than silently brick a legitimate
@@ -572,6 +583,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       console.warn("[NavSentinel] event log append failed (cred_submit_prompt):", err);
     });
 
+    // From here a new submit replaces the prompt.
+    inCheck.delete(form);
     const choice = await askInReviewWindow({
       title: "Credential submit blocked",
       subtitle: "You are about to submit a form containing a password field. Verify the domain before proceeding.",
@@ -743,6 +756,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     } catch (logErr) {
       console.warn("[NavSentinel] event log append failed (cred_submit_prompt/error):", logErr, "original:", e);
     }
+  } finally {
+    inCheck.delete(form);
   }
 }
 
@@ -865,9 +880,10 @@ addPersistentListener(window, "drop", (e) => {
 addPersistentListener(window, "formdata", handleFormData);
 
 // #1170: fetch-based kits never submit a form. Once per page, the first focus of a
-// visible password field lazily checks the page address (warn-only toast).
+// visible password field lazily checks the page address (warn-only toast). A page can
+// focus the field before this script has loaded, so typing in it counts too.
 let focusChecked = false;
-addPersistentListener(window, "focusin", (e) => {
+const checkAddress = (e: Event): void => {
   const t = e.composedPath()[0];
   if (!e.isTrusted || focusChecked || cachedCredMode === "off" || !(t instanceof HTMLInputElement) ||
     !isPasswordTypeInput(t) || !isVisiblePasswordField(t)) return;
@@ -875,7 +891,8 @@ addPersistentListener(window, "focusin", (e) => {
   void import("./credential_focus_warning")
     .then((m) => m.warnOnPasswordFocus(pageIdentity().href, t))
     .catch((err) => { console.warn("[NavSentinel] password focus check failed:", err); });
-});
+};
+for (const type of ["focusin", "input"]) addPersistentListener(window, type, checkAddress);
 
 // #1113: a script written by document.write() in the same task as document.open()
 // adds its window capture listener before the helper above re-adds the guard, so it

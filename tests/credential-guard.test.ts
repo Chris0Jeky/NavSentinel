@@ -463,6 +463,34 @@ describe("credential_guard", () => {
       expect(requestSubmitSpy).toHaveBeenCalled();
     });
 
+    it("sends a double-clicked sign-in once", async () => {
+      mockShouldPrompt.mockReturnValue(false);
+      const form = createPasswordForm();
+      const resumed = vi.fn();
+      stubRequestSubmit(form, resumed);
+      let settingsRead!: () => void;
+      const settings = await mockGetSettings();
+      mockGetSettings.mockReturnValueOnce(new Promise((resolve) => { settingsRead = () => resolve(settings); }));
+
+      const presses = [await dispatchSubmit(form), await dispatchSubmit(form)];
+      settingsRead();
+      await flushMicrotasks();
+
+      expect(presses.map((press) => press.defaultPrevented)).toEqual([true, true]);
+      expect(resumed).toHaveBeenCalledTimes(1);
+      // A later press is a new sign-in.
+      await dispatchSubmit(form);
+      expect(resumed).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks again when the form is sent while its prompt is open", async () => {
+      mockShowModal.mockReturnValue(new Promise(() => {}));
+      const form = createPasswordForm("https://evil.com/collect");
+      await dispatchSubmit(form);
+      await dispatchSubmit(form);
+      expect(mockShowModal).toHaveBeenCalledTimes(2);
+    });
+
     it("shows modal when prompt is required", async () => {
       const form = createPasswordForm("https://evil.com/collect");
       await dispatchSubmit(form);

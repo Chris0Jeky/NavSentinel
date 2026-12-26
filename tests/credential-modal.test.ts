@@ -336,6 +336,15 @@ describe("credential modal", () => {
       expect(await promise).toBe("outside_dismiss");
     });
 
+    it("stays open when the second press of a double click on the page lands on it", async () => {
+      const promise = showCredentialModal(minimalSpec());
+      vi.advanceTimersByTime(100);
+      getOverlay()!.dispatchEvent(trusted(new MouseEvent("mousedown", { bubbles: true, detail: 2 })));
+      expect(getOverlay()).not.toBeNull();
+      getOverlay()!.dispatchEvent(trusted(new MouseEvent("mousedown", { bubbles: true, detail: 1 })));
+      expect(await promise).toBe("cancel");
+    });
+
     it("resolves with default 'cancel' when clicking overlay without outsideAction", async () => {
       const promise = showCredentialModal(minimalSpec());
       vi.advanceTimersByTime(1000);
