@@ -16,6 +16,7 @@ describe("document_start focus/PiP fence", () => {
   let deliver: (message: unknown, sender: unknown, respond: (open: unknown) => void) => void = () => {};
   let record: FenceRecord;
   const imports: string[] = [];
+  const reports: unknown[] = [];
   const documentPip: { window: object | null } = { window: null };
   const ask = (message: unknown = { type: "ns-pip" }) => {
     const answers: unknown[] = [];
@@ -27,6 +28,7 @@ describe("document_start focus/PiP fence", () => {
     vi.stubGlobal("chrome", {
       runtime: {
         getURL: (path: string) => path,
+        sendMessage: (message: unknown) => { reports.push(message); },
         onMessage: { addListener: (listener: typeof deliver) => { deliver = listener; } },
       },
     });
@@ -42,6 +44,26 @@ describe("document_start focus/PiP fence", () => {
   it("publishes a record and still imports the module", () => {
     expect(record).toMatchObject({ u: -Infinity, a: false });
     expect(imports).toEqual(["assets/capture.js"]);
+  });
+
+  it("tells the worker at once that a frame submits, over the first port only (#1134)", () => {
+    const hand = (port: EventTarget) => {
+      const event = new Event("ns-main-port");
+      Object.defineProperty(event, "ports", { value: [port] });
+      window.dispatchEvent(event);
+    };
+    const [guard, forged] = [new EventTarget(), new EventTarget()];
+    hand(guard);
+    hand(forged);
+    try {
+      expect(globalThis.nsMainPort).toBe(guard);
+      forged.dispatchEvent(new Event("submit"));
+      expect(reports).toEqual([]);
+      guard.dispatchEvent(new Event("submit"));
+      expect(reports).toEqual([{ type: "ns-submit" }]);
+    } finally {
+      globalThis.nsMainPort = undefined;
+    }
   });
 
   it("records a short blur that a later page capture listener stops", () => {

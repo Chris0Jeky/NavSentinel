@@ -66,6 +66,14 @@ export const UI_FOCUS_FENCE =
   "chrome.runtime.onMessage.addListener((m,_,r)=>{if(m?.type==='ns-pip'){const o=pf(self);if(S.w)m.any||r(0);else if(o||!m.any)r(o)}});";
 
 /**
+ * Takes the MAIN guard's private port (#186), first one only, and passes on at once that this
+ * frame submits a form while the module still loads (#1134, main_guard.ts reportEarlySubmit).
+ * The page never holds this port, so it cannot send or stop that event.
+ */
+export const EARLY_FRAME_SUBMIT =
+  "addEventListener('ns-main-port',e=>{if(!globalThis.nsMainPort)(globalThis.nsMainPort=e.ports[0])?.addEventListener('submit',()=>{try{chrome.runtime.sendMessage({type:'ns-submit'})}catch(_){}})},true);";
+
+/**
  * The synchronous document_start loader for capture_isolated. CRXJS loads the
  * bundled isolated entry through an async import, and the page can register
  * capture listeners during that gap. This loader runs in the extension's
@@ -87,7 +95,7 @@ export const UI_FOCUS_FENCE =
  * listener written in the same task as the rewrite still precedes them (#1113).
  */
 export function uiGuardLoaderTemplate(chunkPath) {
-  return `(function(){'use strict';addEventListener('ns-main-port',e=>{globalThis.nsMainPort??=e.ports[0]},true);document.documentElement?.setAttribute('data-navsentinel-ui-guard','${UI_GUARD_REVISION_PLACEHOLDER}');let sink=null;const guard=e=>{if(!e.isTrusted)return;const path=e.composedPath();let host=null;for(let i=0;i<path.length;i++){const n=path[i];if(n instanceof Element&&n.id==='__navsentinel_toast_host'){host=n;break}}if(!host)return;const type=e.type,key=(type==='keydown'||type==='keyup')&&(e.key==='Enter'||e.key===' ');if(type==='click'||type==='auxclick'||type==='contextmenu'||key)e.preventDefault();e.stopImmediatePropagation();if(sink&&(type==='click'||type==='pointerdown'||type==='keyup'&&key))sink(host,path,e)};const arm=()=>{for(const type of ['pointerdown','pointerup','pointercancel','mousedown','mouseup','touchstart','touchend','touchcancel','click','dblclick','auxclick','contextmenu','keydown','keyup'])window.addEventListener(type,guard,{capture:true,passive:false})};arm();${UI_FOCUS_FENCE}new MutationObserver(()=>{arm();for(const t of ['blur','focus','visibilitychange'])addEventListener(t,fc,true)}).observe(document,{childList:true});const injectTime=performance.now();(async()=>{const m=await import(chrome.runtime.getURL(${JSON.stringify(chunkPath)}));sink=m.activateUiControl??null;m.onExecute?.({perf:{injectTime,loadTime:performance.now()-injectTime}})})().catch(console.error)})();\n`;
+  return `(function(){'use strict';${EARLY_FRAME_SUBMIT}document.documentElement?.setAttribute('data-navsentinel-ui-guard','${UI_GUARD_REVISION_PLACEHOLDER}');let sink=null;const guard=e=>{if(!e.isTrusted)return;const path=e.composedPath();let host=null;for(let i=0;i<path.length;i++){const n=path[i];if(n instanceof Element&&n.id==='__navsentinel_toast_host'){host=n;break}}if(!host)return;const type=e.type,key=(type==='keydown'||type==='keyup')&&(e.key==='Enter'||e.key===' ');if(type==='click'||type==='auxclick'||type==='contextmenu'||key)e.preventDefault();e.stopImmediatePropagation();if(sink&&(type==='click'||type==='pointerdown'||type==='keyup'&&key))sink(host,path,e)};const arm=()=>{for(const type of ['pointerdown','pointerup','pointercancel','mousedown','mouseup','touchstart','touchend','touchcancel','click','dblclick','auxclick','contextmenu','keydown','keyup'])window.addEventListener(type,guard,{capture:true,passive:false})};arm();${UI_FOCUS_FENCE}new MutationObserver(()=>{arm();for(const t of ['blur','focus','visibilitychange'])addEventListener(t,fc,true)}).observe(document,{childList:true});const injectTime=performance.now();(async()=>{const m=await import(chrome.runtime.getURL(${JSON.stringify(chunkPath)}));sink=m.activateUiControl??null;m.onExecute?.({perf:{injectTime,loadTime:performance.now()-injectTime}})})().catch(console.error)})();\n`;
 }
 
 /**

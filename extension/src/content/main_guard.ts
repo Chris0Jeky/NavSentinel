@@ -95,6 +95,8 @@ const OPENER_NAV_STALE_MS = 3000;
 const PUSHSTATE_RAPID_CAP = PUSHSTATE_RAPID_THRESHOLD * 2;
 
 let bridgePort: MessagePort | null = null;
+/** The isolated loader listens on this same object, so an event here reaches it at once. */
+let loaderPort: MessagePort;
 let bridgeSession: string | null = null;
 let bridgeOpen = false;
 // Buffers messages produced before the isolated world opens the bridge. On overflow it keeps
@@ -141,7 +143,8 @@ let mode: "off" | "smart" | "strict" = "off";
 // mode, with no time limit: a page used to open its ad in that gap. If the mode
 // turns out to be Off, the isolated world approves the held popups. Same-tab
 // form posts are not held here, because sign-in pages submit one while loading,
-// unless a frame is used to send the form of the page above (#1134).
+// unless a frame is used to send the form of the page above (#1134). A frame's own
+// form is reported to the worker instead, which can undo it (reportEarlySubmit).
 let modeKnown = false;
 let debug = false;
 
@@ -297,9 +300,9 @@ function hasVisibleBox(el: Element): boolean {
   return true;
 }
 
+/** Only for an element that hasVisibleBox. */
 function looksLikeLargeOverlay(el: Element): boolean {
-  const rect = (el as HTMLElement).getBoundingClientRect?.();
-  if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+  const rect = el.getBoundingClientRect();
   const viewportArea = natives.max(window.innerWidth, 1) * natives.max(window.innerHeight, 1);
   const elementArea = rect.width * rect.height;
   return elementArea / viewportArea >= MAX_POPUP_INTENT_VIEWPORT_SHARE;
@@ -811,7 +814,7 @@ function softPatchProto(
   value: Function
 ): void {
   try {
-    const existing = Object.getOwnPropertyDescriptor(proto, prop);
+    const existing = nativeGetOwnPropertyDescriptor(proto, prop);
     Object.defineProperty(proto, prop, {
       value: nativeLooking(proto, prop, value as AnyFunction),
       writable: true,
@@ -1321,6 +1324,19 @@ function isFormOfTab(form: HTMLFormElement): boolean {
   return tab !== window && (!tab || nativeApply(nativeNodeOwnerDocumentGetter!, form, [])!.location === tab.location);
 }
 
+/**
+ * A frame that does not know its mode yet may send its own forms, as payment frames do
+ * while they load. Such a form authorizes nothing for the tab, and the worker hears of it
+ * now, through the isolated loader: if it takes the tab to another site, that is undone as
+ * for a loaded frame (#898, #1134). The answer, or the page removing the frame, would beat
+ * the queued report. A click in the frame leaves it as it was.
+ */
+function reportEarlySubmit(): boolean {
+  if (modeKnown || !isSubframe() || lastGestureTs) return false;
+  nativeApply(nativeDispatchEvent, loaderPort, [new NativeEvent("submit")]);
+  return true;
+}
+
 /** Shared dispatch; only legacy submit has the closed-shadow child exception. */
 function dispatchFormSubmit(
   form: HTMLFormElement,
@@ -1347,7 +1363,7 @@ function dispatchFormSubmit(
   };
   const allow = (notifyTab = true): void => {
     postAllowed(kind, actionUrl);
-    if (notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
+    if (!reportEarlySubmit() && notifyTab) notifyAllowedTarget(actionUrl, { matchQueryPrefix: isGetForm(form, submitter) });
     (proceed ?? invokeNative)();
   };
   const opensPopup = !popupGuardOff() && formOpensWindow(form, target);
@@ -1489,7 +1505,10 @@ function judgeScriptedSubmit(event: Event): void {
   if (!inScriptedClick || !event.isTrusted || popupGuardOff() || nativeApply(nativeDefaultPrevented, event, [])) return;
   const form = nativeApply(nativeEventTarget, event, []) as HTMLFormElement;
   const submitter = nativeApply(nativeSubmitter, event, []);
-  if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) return;
+  if (!formOpensWindow(form, effectiveFormTarget(form, submitter))) {
+    reportEarlySubmit();
+    return;
+  }
   // Such a form only closes its dialog, whatever its target.
   if (natives.lower(submitAttribute(form, submitter, "method") ?? "") === "dialog") return;
   let allowed = false;
@@ -1631,7 +1650,6 @@ onPage(
   window,
   "pointerdown",
   (event) => {
-    if (!(event instanceof PointerEvent)) return;
     if (event.isTrusted) lastGestureTs = nowMs();
   }
 );
@@ -1764,6 +1782,7 @@ onPage(
 function openBridge(): void {
   const channel = new MessageChannel();
   bridgePort = channel.port1;
+  loaderPort = channel.port2;
   natives.listen(bridgePort, (event) => {
     const message = natives.data(event) as { source?: string; type?: string; session?: string } | null;
     if (bridgeOpen) {
