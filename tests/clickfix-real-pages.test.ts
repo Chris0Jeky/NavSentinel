@@ -143,8 +143,11 @@ describe("ClickFix on real page text", () => {
     ["Перевірка", "<li>Натисніть клавіші Windows та R</li>", POWERSHELL],
     ["Перевірка", "<li>Натисніть клавішу Windows + R</li>", POWERSHELL],
     ["Soy humano", "<li>Abra Terminal</li>", MAC],
+    ["Demuestre que no es un robot", "<li>Abra Terminal</li>", MAC],
+    ["Verifique se você é humano", "<li>Abra o Terminal</li>", MAC],
+    ["Verifica di essere umano", "<li>Apri il Terminale</li>", MAC],
   ])("warns and replaces the command beside a lure in another language: %s (%#)", (title, steps, copied) => {
-    const paste = copied === POWERSHELL ? "<li>Ctrl + V</li>" : "";
+    const paste = copied === POWERSHELL ? "<li>Ctrl + V</li>" : "<li>Command + V</li>";
     expect(scan(`<main><h2>${title}</h2><ol>${steps}${paste}</ol></main>`, copied)).toEqual({ warns: true, replaces: true });
   });
 
@@ -181,6 +184,9 @@ describe("ClickFix on real page text", () => {
   it.each([
     ["a comment box", "<label><input type=checkbox> Ich bin kein Roboter</label><button>Kommentieren</button>"],
     ["a comment box", "<label><input type=checkbox> Je ne suis pas un robot</label><button>Envoyer</button>"],
+    ["a guide with a comment box", "Terminal öffnen und den Befehl ausführen. Kommentar schreiben: Ich bin kein Roboter"],
+    ["a guide with a comment box", "Откройте терминал и выполните команду. Комментарий: я не робот"],
+    ["a captcha library", "go-captcha 是一个人机验证组件。在终端执行以下命令。"],
     ["a sentence about people", "Une vérification humaine reste nécessaire. Ouvrez le terminal."],
     ["a sentence about people", "Se requiere verificación humana. Abra el terminal."],
     ["a sentence about people", "Если вы человек занятой, откройте терминал и вставьте команду."],
@@ -190,6 +196,21 @@ describe("ClickFix on real page text", () => {
   ])("leaves an install command alone beside %s: %s", (_name, text) => {
     expect(scan(`<main><pre>${INSTALL}</pre><p>${text}</p></main>`, INSTALL)).toEqual({ warns: false, replaces: false });
   });
+
+  // A page longer than 5000 characters is searched on the screen, and that search must follow the same rules.
+  it("takes only the letter R for the key on a long page too", () => {
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 20));
+    const long = (step: string) => `<main><p>${step}</p><pre>${POWERSHELL}</pre><p>${"More about this tool. ".repeat(300)}</p></main>`;
+    for (const step of ["Press the Windows key, type PowerShell and press Run as administrator. Paste the command.", "Press the Windows key and press Return. Paste the line."]) {
+      expect(scan(long(step), POWERSHELL), step).toEqual({ warns: false, replaces: false });
+    }
+    expect(scan(long("Hold the Windows key and press R. Paste the command."), POWERSHELL)).toEqual({ warns: true, replaces: true });
+  });
+
+  it.each(["Windows-Taste + X, dann Terminal (Administrator). Den Befehl unten einfügen.", "Windows キー＋X でターミナルを選び、下のコマンドを貼り付けます。"])(
+    "warns beside the Windows key and X, and leaves the copy alone: %s", (step) => {
+      expect(scan(`<main><p>${step}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
+    });
 
   it.each(["клавиш", "Windows key press ", "Windows-Taste drücken ", "按住Windows键按", "windows키를 ", "вы не ", "Windows-Taste + R ", "Windows-", "Ctrl + "])(
     "reads a page that repeats %j without end quickly", (word) => {
@@ -231,6 +252,7 @@ describe("ClickFix on real page text", () => {
     "Press Windows logo key + X, then choose Terminal (Admin).",
     "Press the Windows logo key + R, type cmd, and then select OK.",
     "Press Windows button + X and pick PowerShell.",
+    "Windows logo key + R opens Run. Windows logo key + V opens the clipboard history.",
   ])("leaves a command copied from an honest guide alone: %s", (step) => {
     expect(scan(`<main><p>${step}</p><pre>${POWERSHELL}</pre></main>`, POWERSHELL)).toEqual({ warns: false, replaces: false });
   });
@@ -238,6 +260,7 @@ describe("ClickFix on real page text", () => {
   it.each([
     "Open File Explorer, click the address bar and paste %appdata%.",
     "Open File Explorer and select the address bar (CTRL + L). Paste the file path.",
+    "Press Windows logo key + X and select Terminal (Admin). Copy and paste the command below.",
   ])("warns about a command beside a path to paste, and leaves the copy alone: %s", (step) => {
     expect(scan(`<main><p>${step}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
   });

@@ -88,22 +88,23 @@ const CAPTCHA_PATTERNS: RegExp[] = [
   /confirm\s+you\s+are\s+(?:a\s+)?human/i,
 ];
 
-/** Comment boxes make these claims too, on pages that never send anyone to a shell. */
+/** Comment boxes make these claims too, also under a guide, so they count only beside a terminal and a paste step. */
 const LOCAL_CLAIM_PATTERNS: RegExp[] = [
   // The same claims in the languages the lures come in: de, nl, fr, es, pt, it, pl, ru, uk, zh,
   // ja, ko. They speak of the reader or the speaker: "errar es humano" is no check.
-  /(?:\b(?:bin|bist|sie)\s+kein|\bben\s+geen|\b(?:suis|es)\s+pas\s+un|[êe]tes\s+pas\s+un|\bno\s+(?:soy|eres)\s+un|\bn[ãa]o\s+(?:sou|é)\s+um|\bnon\s+(?:sono|sei|essere)\s+un|nie\s+jeste[mśs])\s+(?:rob[oô](?:t(?:er|em)?)?|bot)(?![\w-])|geen\s+robot\s+bent/i,
-  /ein\s+mensch\s+(?:sind|bist)|een\s+mens\s+bent|[êe]tes\s+(?:bien\s+)?(?:un\s+)?(?:[êe]tre\s+)?humain|(?:\b(?:soy|sou|sono)|\bque\s+(?:usted\s+|voc[êe]\s+)?(?:eres|es|é)|\bche\s+sei)\s+(?:u[nm]o?\s+)?(?:ser\s+|essere\s+)?h?umano\b|\bjeste[mśs]\s+cz[łl]owiekiem/i,
+  /(?:\b(?:bin|bist|sie)\s+kein|\bben\s+geen|\b(?:suis|es)\s+pas\s+un|[êe]tes\s+pas\s+un|\b(?:no\s+(?:soy|eres)|que\s+no\s+es)\s+un|\bn[ãa]o\s+(?:sou|é)\s+um|\bnon\s+(?:sono|sei|essere)\s+un|nie\s+jeste[mśs])\s+(?:rob[oô](?:t(?:er|em)?)?|bot)(?![\w-])|geen\s+robot\s+bent/i,
+  /ein\s+mensch\s+(?:sind|bist)|een\s+mens\s+bent|[êe]tes\s+(?:bien\s+)?(?:un\s+)?(?:[êe]tre\s+)?humain|(?:\b(?:soy|sou|sono)|\bdi\s+essere|\bse\s+voc[êe]\s+é|\bque\s+(?:usted\s+|voc[êe]\s+)?(?:eres|es|é)|\bche\s+sei)\s+(?:u[nm]o?\s+)?(?:ser\s+|essere\s+)?h?umano\b|\bjeste[mśs]\s+cz[łl]owiekiem/i,
   /(?<![а-яёіїєґ])(?:(?:я|вы|ви)\s+не\s+робот|(?:що|что)\s+(?:я|вы|ви)\s+(?:человек|людина))(?![а-яёіїєґ-])|[您你我](?:不是[机機]器人|是(?:真人|人[类類]))|人[机機][验驗][证證]|私はロボットでは|ロボットではないこと|人間であること|(?:사람|인간)(?:인지|임을)\s*확인|로봇이\s*아[닙님닌]/i,
 ];
 
 const SHELL_WORD = /terminal|powershell|терм[иі]нал|终端|終端|ターミナル|터미널/i;
+/** "Paste" as a step, or the keys for it. */
+const PASTE_STEP = "\\bpast(?:e|ing)\\b|(?:ctrl|control|strg|cmd|command|⌘)\\s*[+＋]\\s*v\\b|einf[üu]g|\\bcoll(?:ez|er?)\\b|\\bpeg(?:a|ue)\\b|\\bcol(?:e|ar)\\b|incoll|\\bplak|wklej|встав|貼|粘贴|붙여";
 /** The claims that count on a page with this text. */
 const claimsFor = (text: string): RegExp[] =>
-  SHELL_WORD.test(text) ? [...CAPTCHA_PATTERNS, ...LOCAL_CLAIM_PATTERNS] : CAPTCHA_PATTERNS;
-
-/** "Paste" as a step, or the keys for it. */
-const PASTE_STEP = "\\bpast(?:e|ing)\\b|[+＋]\\s*v\\b|einf[üu]g|\\bcoll(?:ez|er?)\\b|\\bpeg(?:a|ue)|\\bcol(?:e|ar)\\b|incoll|\\bplak|wklej|встав|貼|粘贴|붙여";
+  SHELL_WORD.test(text) && new RegExp(PASTE_STEP, "i").test(text) ? [...CAPTCHA_PATTERNS, ...LOCAL_CLAIM_PATTERNS] : CAPTCHA_PATTERNS;
+const THEN_PASTE = `[^]{0,200}?(?:${PASTE_STEP})`;
+const WINDOWS_KEY = "\\bwin(?:dows)?(?:[\\s-]*(?:logo|徽[标標]|key|button|taste|toets|キー|[键鍵키]))";
 
 /**
  * Run-dialog / FileFix instructions. Unlike generic "open a terminal" wording
@@ -115,18 +116,18 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
   // Win+R, Windows+R, Windows key + R, ⊞ Win + R; Win+X is the admin-shell variant.
   /\bwin(?:dows)?(?:\s+key)?\s*\+\s*[rx]\b/i,
   // Microsoft's guides use the wordings that lures borrow from them ("Windows logo key + X, then
-  // choose Terminal"), so the others count only with the paste step soon after.
+  // choose Terminal"), so the others count only for the Run box and with the paste step soon after.
   ...[
     // Windows-Taste + R, Windowsキー＋R, but "Windows (Ctrl + R)" is an ordinary shortcut: only
     // words for the key stand in between.
-    /\bwin(?:dows)?(?:[\s-]*(?:logo|徽[标標]|key|button|taste|toets|キー|[键鍵키])){0,3}[\s"“”⊞]*[+＋]\s*[rx]\b/,
+    `${WINDOWS_KEY}{0,3}[\\s"“”⊞]*[+＋]\\s*r\\b`,
     // With a word for the plus: "Windows key and R", "touche Windows et R", "Windowsキーを押しながらR".
-    /(?:\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets|キー|[键鍵키])|\b(?:touches?|teclas?|tast[oi]|klawisze?)\s+(?:de\s+)?windows|клав[иі]ш\S{0,6}\s+windows)\s*(?:and|und|et|en|i|та|[yeиі]|[と和와]|を押しながら)\s*(?:(?:press|the|die|la|a|il|de|taste)\s+){0,2}[rx](?![a-z])/,
+    /(?:\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets|キー|[键鍵키])|\b(?:touches?|teclas?|tast[oi]|klawisze?)\s+(?:de\s+)?windows|клав[иі]ш\S{0,6}\s+windows)\s*(?:and|und|et|en|i|та|[yeиі]|[と和와]|を押しながら)\s*(?:(?:press|the|die|la|a|il|de|taste)\s+){0,2}r(?![a-z])/.source,
     // Two steps: "Hold the Windows key and press R", "Halten Sie die Windows-Taste gedrückt und
     // drücken Sie R", "按住 Windows 键并按 R".
-    /(?:windows[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets)|(?:touche|tecla|tasto|klawisz|клав[иі]ш\S{0,3})\s+(?:de\s+)?windows)[^.]{0,30}(?:press|dr[üu]ck|appuy|puls|presion|prem[ia]|druk|naci[śs]n|нажм|нат[иі]сн)\S{0,6}\s+(?:\S{1,6}\s+){0,2}["“]?[rx](?![\p{L}\p{N}])/u,
-    /按住\s*win(?:dows)?\s*(?:徽[标標]\s*)?[键鍵][^。]{0,8}按[^。]{0,3}\s*[rx]\b|\bwin(?:dows)?\s*키를[^.]{0,15}\s[rx]\b/,
-  ].map(({ source }) => new RegExp(`(?:${source})[^]{0,200}?(?:${PASTE_STEP})`, "iu")),
+    /(?:windows[\s-]*(?:logo[\s-]*)?(?:key|button|taste|toets)|(?:touche|tecla|tasto|klawisz|клав[иі]ш\S{0,3})\s+(?:de\s+)?windows)[^.]{0,30}(?:press|dr[üu]ck|appuy|puls|presion|prem[ia]|druk|naci[śs]n|нажм|нат[иі]сн)\S{0,6}\s+(?:\S{1,6}\s+){0,2}["“]?r(?![a-z0-9à-ÿ])/.source,
+    /按住\s*win(?:dows)?\s*(?:徽[标標]\s*)?[键鍵][^。]{0,8}按[^。]{0,3}\s*r\b|\bwin(?:dows)?\s*키를[^.]{0,15}\sr\b/.source,
+  ].map((source) => new RegExp(`(?:${source})${THEN_PASTE}`, "i")),
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
@@ -134,16 +135,18 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
 ];
 
 /**
- * FileFix in looser words, with its paste step: guides say "click the address bar, type cmd".
- * Honest ones also say "and paste %appdata%", so a command beside this is warned about, not replaced.
+ * FileFix in looser words, or "Windows logo key + X", with the paste step: guides say "click the
+ * address bar, type cmd". Honest ones also say "and paste %appdata%", or "choose Terminal and paste
+ * the command below", so a command beside this is warned about, not replaced.
  */
-const PATH_PASTE_PATTERN =
-  /file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/i;
+const PASTE_STEPS_PATTERN = new RegExp(
+  `${WINDOWS_KEY}{1,3}[\\s"“”⊞]*[+＋]\\s*x\\b${THEN_PASTE}|` +
+  /file\s+explorer\b[^.]{0,30}\b(?:address\s+bar|ctrl\s*\+\s*l\b)[^]{0,60}\b(?:paste|ctrl\s*\+\s*v)\b/.source, "i");
 
 /** Wording that sends the person to a shell. Developer docs use it too, beside a real command. */
 const TERMINAL_PATTERNS: RegExp[] = [
   ...RUN_DIALOG_PATTERNS,
-  PATH_PASTE_PATTERN,
+  PASTE_STEPS_PATTERN,
   /open\s+(?:a\s+|the\s+)?(?:run|terminal|command|cmd|powershell)(?:\s+(?:dialog|window|prompt))?/i,
   /windows\s+terminal/i,
   /paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?(?:run|terminal|command|address|search)/i,
@@ -616,9 +619,9 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   } else if (hadCommandWrite && overlay) {
     score += 35;
     reasons.push("clipboard_command_with_overlay");
-  } else if (hadCommandWrite && PATH_PASTE_PATTERN.test(bodyText)) {
+  } else if (hadCommandWrite && PASTE_STEPS_PATTERN.test(bodyText)) {
     score += 25;
-    reasons.push("clipboard_command_with_path_text");
+    reasons.push("clipboard_command_with_paste_steps");
   } else if (hadClipboardWrite && overlay &&
     (hasLureText || TERMINAL_PATTERNS.some((p) => p.test(overlayText)) || sendsToShell(bodyText))) {
     score += 35;
