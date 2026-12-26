@@ -315,6 +315,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-102 | #1246 and #1255 built pages without indentation, recompressed icons, compact manifest | merge commits `cc1700bc` and `2053f883` (merged 2026-10-30) | OPEN — not run |
 | AI-103 | #1260 loader re-arms its toast input fence and focus recorder after `document.open()` (#1244 item 2) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1260) (candidate until merged) | OPEN — not run |
 | AI-104 | #591 local journal assessments and minimized review export | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1264) (candidate until merged) | OPEN — not run |
+| AI-128 | hidden frames and forms, analytics addresses and short names raise no phishing reason on ordinary sign-in pages | branch `claude/fix/quieter-page-analysis` | WAIVED on agent evidence (D-2026-12-22-A): `tests/content-analyzer.test.ts`, "a phishing kit"; `tests/credential-domain.test.ts`, "short name" |
 | AI-105 | #1293 popup header shows the real protection state; reasons in plain words | merge commit `e9a07aa4` (merged 2026-12-22) | OPEN — not run |
 | AI-127 | a double-clicked sign-in is sent once and leaves the warning open; `paypa1.com` warns at the password box | branch `claude/fix/credential-double-submit` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "double" |
 | AI-106 | #1294 child-frame forms are judged on the target the browser really uses (#688) | merge commit `08902fdc` (merged 2026-12-22) | OPEN — not run |
