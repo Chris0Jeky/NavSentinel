@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **You can say what you think of a recorded warning.** Each event in the Protection Center can be marked "Should block", "Should allow" or "Unsure". The mark stays on your device and changes nothing about protection. "Review assessments" saves only the events you marked, without site names, addresses or scores, and shows you the exact file first (#591).
 
+- **A page that wants you to press Allow for a false reason is named.** "Click Allow to prove you are not a robot" pages use the browser's own notification question to send scam ads and false virus alarms to your desktop later. Heedline now says so while the question is open. A page that simply offers notifications is left alone.
+
 ### Fixed
 
 - **A click that opens a tab no longer also sends the old tab to an ad.** Many sites open what you wanted in a new tab and move the page you came from to an advert. Heedline let that pass, because it was the same click. Now one click pays for one move: the old tab comes back with the usual message, also when the page sends a form. The new tab stays open. Your next click, and moves within the same site, work as before.
