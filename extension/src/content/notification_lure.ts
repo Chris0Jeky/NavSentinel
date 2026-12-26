@@ -9,8 +9,8 @@ import { showToast } from "./ui_toast";
 // Chrome's own button, written as on the button: en, de, fr, es/pt, it, nl, pl, ru, ja, zh.
 const ALLOW_BUTTON = /(?:Allow|ALLOW|Zulassen|Autoriser|Permitir|PERMITIR|Consenti|Toestaan|Zezwól|Zezwalaj|Разрешить|許可|允[许許])(?![a-zà-ÿа-я])/g;
 /** The reasons the lures give beside the wording of fake checks, before and after the button. */
-const BEFORE = /\b(?:not a (?:ro)?bot|(?:over|are) 18|18(?:\+| years)|file is ready|(?:can['’]?t|cannot|can not) (?:be )?play(?:ed)?).{0,60}$/i;
-const AFTER = /^.{0,60}?\b(?:not a (?:ro)?bot|(?:over|are) 18|18(?:\+| years)|continue watching)|^\W{0,3}(?:button\W+)?(?:to|and)\s(?:(?:start|begin|access|continue)\s)?(?:the |your )?(?:watch|video|download|file)/i;
+const BEFORE = /\b(?:(?:not a|no es un) (?:ro)?bot|(?:over|are) 18|18(?:\+| years)|file is ready|(?:can['’]?t|cannot|can not) (?:be )?play(?:ed)?).{0,60}$/i;
+const AFTER = /^.{0,60}?\b(?:(?:not a|no es un) (?:ro)?bot|(?:over|are) 18|18(?:\+| years)|continue watching)|^\W{0,3}(?:button\W+)?(?:to|and)\s(?:(?:start|begin|access|continue)\s)?(?:the |your )?(?:watch|video|download|file)/i;
 /** Prompts that a page may well explain: "Click Allow to join with your camera". */
 const OTHER_PROMPT = /camera|microphone|\bmic\b|location|cookie|pop-?up|screen|clipboard|bluetooth|usb/i;
 

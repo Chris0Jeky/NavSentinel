@@ -25,6 +25,7 @@ describe("checkNotificationLure", () => {
   it.each([
     "<p>Click <b>Allow</b> to confirm that you are not a robot!</p>",
     "<p>Press \"Allow\" to verify, that you are not a robot</p>",
+    "<p>Haga clic en Permitir para confirmar que no es un robot</p>",
     "<h1>Verify you are human</h1><p>Tap ALLOW</p>",
     "<p>If you are 18+, tap Allow</p>",
     "<p>Click the 'Allow' button to subscribe to notifications and continue watching</p>",
