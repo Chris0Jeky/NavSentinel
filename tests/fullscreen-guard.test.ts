@@ -9,6 +9,8 @@ import {
 } from "../extension/src/content/fullscreen_guard";
 import { appendEvent } from "../extension/src/shared/storage";
 import { showToast } from "../extension/src/content/ui_toast";
+import honest from "./fixtures/honest-screens.json";
+import scams from "./fixtures/scam-screens.json";
 
 vi.mock("../extension/src/shared/storage", () => ({ appendEvent: vi.fn(() => Promise.resolve()) }));
 vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
@@ -36,6 +38,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+/** Of 104, the most of them not in English. */
+const SCAMS_KNOWN = 14;
 
 describe("isScarewareFullscreen", () => {
   it("flags the locker: scare wording plus a toll-free number", () => {
@@ -95,6 +100,17 @@ describe("isScarewareFullscreen", () => {
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
   ])("leaves a help desk's own notice alone: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
+  });
+
+  // 236 honest full-screen texts and 104 scams in 8 languages, written by a helper who had not seen the rules.
+  it("leaves honest full-screen pages open, whatever their language", () => {
+    const closed = honest.filter(([, , text]) => isScarewareFullscreen(div(`<p>${text}</p>`)).scare).map(([language, kind]) => `${language} ${kind}`);
+    // Two English slides that quote a whole scam screen. They closed before, too.
+    expect(closed).toEqual(["en training", "en training"]);
+  });
+
+  it("still closes the scams it knew", () => {
+    expect(scams.filter(([, , text]) => isScarewareFullscreen(div(`<p>${text}</p>`)).scare).length).toBeGreaterThanOrEqual(SCAMS_KNOWN);
   });
 
   it("combines three weak scare words", () => {
