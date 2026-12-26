@@ -353,7 +353,7 @@ describe("analyzeSnapshot property tests", () => {
 
   it("a javascript: URI form action that does something always flags suspiciousFormAction", () => {
     fc.assert(
-      fc.property(arbDomain, fc.string({ maxLength: 100 }).filter((code) => !/^(void\(0\))?;?$/i.test(code)), (domain, suffix) => {
+      fc.property(arbDomain, fc.string({ maxLength: 100 }).filter((code) => !/^[\s;]*$|^\s*(void|return|false|\/\/)/i.test(code)), (domain, suffix) => {
         const snap: PageSnapshot = {
           ...emptySnapshot(),
           formActions: [{ action: `javascript:${suffix}`, hasPassword: false }],

@@ -313,6 +313,9 @@ export interface KitFingerprint {
   scriptVarPatterns?: RegExp[];
 }
 
+/** What follows "javascript:" in a form that its page's own script sends: the address does nothing. */
+const NO_ACTION = String.raw`\s*(?:void\s*\(?\s*0\s*\)?|(?:return\s)?\s*false|//)?[\s;]*`;
+
 export const KIT_FINGERPRINTS: ReadonlyArray<KitFingerprint> = [
   {
     name: "16Shop",
@@ -378,7 +381,7 @@ export const KIT_FINGERPRINTS: ReadonlyArray<KitFingerprint> = [
   },
   {
     name: "Base64-Form-Action",
-    htmlPatterns: [/action\s*=\s*["']data:/i, /action\s*=\s*["']javascript:(?!(?:void\(0\))?;?["'])/i],
+    htmlPatterns: [/action\s*=\s*["']data:/i, new RegExp(String.raw`action\s*=\s*["']javascript:(?!${NO_ACTION}["'])`, "i")],
   },
   // A hidden iframe or form is not a kit sign: tag managers, reCAPTCHA, silent sign-in
   // and "forgot password" forms all use them. Where a form sends is checked below.
@@ -986,8 +989,7 @@ function checkFormActions(snapshot: PageSnapshot, currentDomain: string): Suspic
 
     // javascript: URI
     if (actionLower.startsWith("javascript:")) {
-      // "javascript:void(0)" sends nothing: the page signs in from its own script.
-      if (/^javascript:(void\(0\))?;?$/.test(actionLower)) continue;
+      if (new RegExp(`^javascript:${NO_ACTION}$`).test(actionLower)) continue;
       reasons.push("Form action uses a javascript: URI");
       continue;
     }

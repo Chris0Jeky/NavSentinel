@@ -239,6 +239,7 @@ describe("content_analyzer - phishing kit detection", () => {
     ["a hidden forgot-password form", '<form id="forgot" style="display: none" action="/forgot"><input name="email"></form>'],
     ["a frame whose address holds login, catalog or collect", '<iframe src="https://www.northwind.example/catalog/login?capture=1&collect=1"></iframe>'],
     ["a form that is sent by script", '<form action="javascript:void(0)"><input type="password"></form>'],
+    ["the same with other spelling", '<form action="javascript: void 0; "></form><form action="javascript:return false;"></form><form action="javascript://"></form>'],
   ])("does not call %s a phishing kit", (_name, htmlSnippet) => {
     const result = analyzeSnapshot(loginSnapshot({
       htmlSnippet, matchedSelectors: ['iframe[style*="display:none"]', 'iframe[width="0"]', 'form[style*="display:none"]'],
@@ -340,6 +341,11 @@ describe("content_analyzer - suspicious form actions", () => {
     expect(result.suspiciousFormAction).toBe(true);
     expect(result.reasons).toContain("Form action uses a data: URI");
   });
+
+  it.each([["javascript:void(0)", false], ["javascript: void 0; ", false], ["javascript:;", false], ["javascript:void(0);fetch('//x.example')", true]])(
+    "form action %j is flagged: %s", (formAction, flagged) => {
+      expect(analyzeSnapshot(loginSnapshot({ formAction }), "shop.northwind.example").suspiciousFormAction).toBe(flagged);
+    });
 
   it("flags form with javascript: URI action", () => {
     const snap = loginSnapshot({

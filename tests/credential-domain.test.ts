@@ -606,8 +606,21 @@ describe("computeCredentialRisk enhanced detection", () => {
   it.each([
     ["ebayy.com", "ebay.com"], ["eb4y.com", "ebay.com"], ["ebay.co", "ebay.com"], ["dh1.com", "dhl.com"], ["dhl.co", "dhl.com"],
     ["ups.cm", "ups.com"], ["cahse.com", "chase.com"], ["gogle.com", "google.com"],
+    ["upss.com", "ups.com"], ["u-ps.com", "ups.com"], ["dhll.com", "dhl.com"], ["hbsc.com", "hsbc.com"], ["v1sa.co", "visa.com"],
   ])("still flags %s as a look-alike of %s", (host, trusted) => {
     expect(lookalikeCodes(host, trusted)).toHaveLength(1);
+  });
+
+  it("compares a misspelling with each trusted name, not only the closest one", () => {
+    const risk = computeCredentialRisk({
+      pageUrl: "https://upps.com/login", actionUrl: "https://upps.com/post", trustedDomains: ["usps.com", "ups.com"], config: baseConfig,
+    });
+    expect(risk.reasons.map((r) => r.code)).toContain("LOOKALIKE_DOMAIN");
+  });
+
+  it("does not take a company's own country site for a look-alike", () => {
+    expect(lookalikeCodes("www.amazon.es", "amazon.de")).toEqual([]);
+    expect(lookalikeCodes("amazom.de", "amazon.de")).toHaveLength(1);
   });
 
   it("does not double-count raw and homoglyph Levenshtein", () => {
