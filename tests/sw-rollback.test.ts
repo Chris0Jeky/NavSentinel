@@ -582,6 +582,8 @@ describe("service worker rollback gating", () => {
       return mock;
     };
     const move = (mock: _ChromeMock, from: string, to: string, tabId = 5) => {
+      // Twice: a tab's first page may move on by itself at first.
+      mock.emitCommitted({ tabId, frameId: 0, url: from, transitionType: "link" });
       mock.emitCommitted({ tabId, frameId: 0, url: from, transitionType: "link" });
       mock.emitCommitted({
         tabId, frameId: 0, url: to, transitionType: "link", transitionQualifiers: ["client_redirect"]
@@ -653,6 +655,106 @@ describe("service worker rollback gating", () => {
       await import("../extension/src/sw/sw");
       await flushMicrotasks();
       expect(undone(mock, SHOP, PAY)).toBe(true);
+    });
+  });
+
+  describe("ordinary sign-in and payment redirects", () => {
+    const SCRIPT = ["client_redirect"];
+    const T0 = Date.parse("2026-03-17T12:00:00.000Z");
+    const boot = async (session: Record<string, unknown> = {}) => {
+      const mock = createChromeMock();
+      Object.assign(mock.chrome.storage.session._store, session);
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushMicrotasks();
+      const move = (s: number, url: string, transitionType = "link", transitionQualifiers: string[] = []) => {
+        vi.setSystemTime(T0 + s * 1000);
+        mock.emitBeforeNavigate({ tabId: 5, frameId: 0, url });
+        mock.emitCommitted({ tabId: 5, frameId: 0, url, transitionType, transitionQualifiers });
+        return (mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 5 } }) as {
+          shouldRollback: boolean;
+        }).shouldRollback;
+      };
+      const click = (s: number, url: string) => {
+        vi.setSystemTime(T0 + s * 1000);
+        mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 5000 }, { tab: { id: 5, url } });
+      };
+      return { mock, move, click };
+    };
+    const APP = "https://app.corp.test/doc";
+    const LOGIN = "https://login.idp.test/authorize";
+    const SHOP = "https://shop.test/basket";
+    const BANK = "https://bank.test/approve";
+
+    it.each([
+      ["a typed address that the server redirects", "typed", ["from_address_bar", "server_redirect"]],
+      ["a bookmark that the server redirects", "auto_bookmark", ["server_redirect"]],
+      ["a link that opened a new tab", "link", []],
+      ["a link that opened a new tab, and that the server redirects", "link", ["server_redirect"]],
+    ])("lets the first page after %s go on to its sign-in page", async (_name, type, qualifiers) => {
+      const { move } = await boot();
+      expect(move(0, APP, type, qualifiers)).toBe(false);
+      expect(move(1, LOGIN, "link", SCRIPT)).toBe(false);
+      // Much later the page has no such freedom.
+      expect(move(30, "https://elsewhere.test/", "link", SCRIPT)).toBe(true);
+    });
+
+    it("still undoes a first page's move once it has been open for a while", async () => {
+      const { move } = await boot();
+      move(0, APP);
+      expect(move(6, LOGIN, "link", SCRIPT)).toBe(true);
+    });
+
+    it.each(["chrome://new-tab-page/", "chrome://newtab/", "file:///C:/links.html"])(
+      "does not claim to undo a link from %s, where it cannot return", async (page) => {
+        const { move, mock } = await boot();
+        move(0, page, "start_page");
+        expect(move(30, "https://mail.example/")).toBe(false);
+        mock.dispatchRuntimeMessage({ type: "ns-ready" }, { tab: { id: 5 } });
+        expect(mock.sentMessages.filter(({ message }) => (message as { type: string }).type === "ns-rollback")).toEqual([]);
+      });
+
+    it.each<[string, string, string[]]>([["a script", "link", SCRIPT], ["a form", "form_submit", []]])(
+      "lets the bank return to the shop long after the last click, by %s", async (_name, type, qualifiers) => {
+        const { move, click } = await boot();
+        move(0, SHOP, "typed", ["from_address_bar"]);
+        click(60, SHOP);
+        expect(move(60.3, "https://pay.test/3ds", "form_submit")).toBe(false);
+        expect(move(61, BANK, "link", SCRIPT)).toBe(false);
+        expect(move(120, "https://shop.test/thanks", type, qualifiers)).toBe(false);
+        expect(move(180, "https://elsewhere.test/", "link", SCRIPT)).toBe(true);
+      });
+
+    it("remembers the shop when Chrome has stopped the worker in between", async () => {
+      const first = await boot();
+      first.move(0, SHOP, "typed", ["from_address_bar"]);
+      first.click(60, SHOP);
+      first.move(60.3, BANK);
+      await flushMicrotasks();
+      vi.resetModules();
+      const { move } = await boot(first.mock.chrome.storage.session._store);
+      expect(move(120, "https://shop.test/thanks", "link", SCRIPT)).toBe(false);
+    });
+
+    it("does not take a site it undid for one the person came from", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/win";
+      move(0, SHOP, "typed", ["from_address_bar"]);
+      expect(move(20, SCAM, "link", SCRIPT)).toBe(true);
+      mock.dispatchRuntimeMessage(
+        { type: "ns-begin-rollback", returnUrl: SHOP }, { tab: { id: 5, url: SCAM } });
+      click(20.4, SCAM); // Heedline allows its own way back.
+      move(20.5, SHOP, "link", SCRIPT);
+      expect(move(50, SCAM, "link", SCRIPT)).toBe(true);
+    });
+
+    it("forgets where the tab came from once the person types an address", async () => {
+      const { move, click } = await boot();
+      move(0, "https://ads.test/", "typed", ["from_address_bar"]);
+      click(10, "https://ads.test/");
+      move(10.3, SHOP);
+      move(30, "https://news.test/", "typed", ["from_address_bar"]);
+      expect(move(60, "https://ads.test/", "link", SCRIPT)).toBe(true);
     });
   });
 
@@ -2661,7 +2763,7 @@ describe("service worker rollback gating", () => {
         { tab: { id: 83 } }
       );
 
-      vi.setSystemTime(new Date("2026-03-17T12:00:02.000Z"));
+      vi.setSystemTime(new Date("2026-03-17T12:00:06.000Z"));
       mock.emitCommitted({
         tabId: 83, frameId: 0,
         url: "https://evil.test/redirected",
@@ -2697,7 +2799,7 @@ describe("service worker rollback gating", () => {
         { tab: { id: 84 } }
       );
 
-      vi.setSystemTime(new Date("2026-03-17T12:00:02.000Z"));
+      vi.setSystemTime(new Date("2026-03-17T12:00:06.000Z"));
       mock.emitCommitted({
         tabId: 84, frameId: 0,
         url: "https://evil.test/redirected",

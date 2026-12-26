@@ -175,26 +175,12 @@ const isValidOAuthFlow = (v: unknown): boolean =>
 // Session storage key constants
 // ---------------------------------------------------------------------------
 
-const KEYS = {
-  allowUntil: `${PREFIX}allowUntil`,
-  gestureUntil: `${PREFIX}gestureUntil`,
-  allowStarted: `${PREFIX}allowStarted`,
-  allowTarget: `${PREFIX}allowTarget`,
-  suppressUntil: `${PREFIX}suppressUntil`,
-  typedOrigin: `${PREFIX}typedOrigin`,
-  moveStart: `${PREFIX}moveStart`,
-  lastSubmit: `${PREFIX}lastSubmit`,
-  readyTabs: `${PREFIX}readyTabs`,
-  pendingRollback: `${PREFIX}pendingRollback`,
-  pendingForward: `${PREFIX}pendingForward`,
-  rollbackReturn: `${PREFIX}rollbackReturn`,
-  lastUrl: `${PREFIX}lastUrl`,
-  lastCommitted: `${PREFIX}lastCommitted`,
-  childWindow: `${PREFIX}childWindow`,
-  tabnabPending: `${PREFIX}tabnabPending`,
-  oauthFlow: `${PREFIX}oauthFlow`,
-  redirectChains: `${PREFIX}redirectChains`,
-} as const;
+type StoreKey =
+  | "allowUntil" | "gestureUntil" | "allowStarted" | "allowTarget" | "suppressUntil" | "typedOrigin"
+  | "moveStart" | "trail" | "lastSubmit" | "pendingRollback" | "pendingForward" | "rollbackReturn"
+  | "lastUrl" | "lastCommitted" | "childWindow" | "tabnabPending" | "oauthFlow";
+const READY_TABS = `${PREFIX}readyTabs`;
+const REDIRECT_CHAINS = `${PREFIX}redirectChains`;
 
 // ---------------------------------------------------------------------------
 // Helper: convert Map to/from plain objects for JSON serialisation.
@@ -264,6 +250,8 @@ export class SessionStateManager {
    * `at` is where the tab is now, while every move so far stayed with that site or company.
    */
   readonly moveStartByTab = new Map<number, { url: string; ts: number; at?: string }>();
+  /** The last few sites this tab went on from, typed address first. An undone move adds none. */
+  readonly trailByTab = new Map<number, string[]>();
   /**
    * Who submitted a form last (#898): 0 for the page itself, a frame's id for that frame's
    * scripts, and minus that id for the person acting in that frame.
@@ -281,6 +269,28 @@ export class SessionStateManager {
 
   // Redirect chain data (separate because RedirectChainTracker has its own class)
   readonly redirectChainData = new Map<number, RedirectChain>();
+
+  /** Each map that is saved under its own key, with the check its saved values must pass. */
+  private readonly saved: [StoreKey, Map<number, unknown>, (value: unknown) => boolean][] = [
+    ["allowUntil", this.allowUntilByTab, isFiniteNumber],
+    ["gestureUntil", this.gestureUntilByTab, isFiniteNumber],
+    ["allowStarted", this.allowStartedByTab, isString],
+    ["allowTarget", this.allowTargetByTab, isValidAllowTarget],
+    ["suppressUntil", this.suppressUntilByTab, isFiniteNumber],
+    ["typedOrigin", this.typedOriginByTab, isValidTypedOrigin],
+    // Same shape as a forward offer without its optional returnUrl; a bad `at` matches no site.
+    ["moveStart", this.moveStartByTab, isValidPendingForward],
+    ["trail", this.trailByTab, isStringArray],
+    ["lastSubmit", this.lastSubmitByTab, (v) => isRecord(v) && isFiniteNumber(v.ts)],
+    ["pendingRollback", this.pendingRollbackByTab, isValidPendingRollback],
+    ["pendingForward", this.pendingForwardByTab, isValidPendingForward],
+    ["rollbackReturn", this.rollbackReturnByTab, isValidRollbackReturn],
+    ["lastUrl", this.lastUrlByTab, isString],
+    ["lastCommitted", this.lastCommittedByTab, isValidLastCommitted],
+    ["childWindow", this.childWindowByTab, isValidChildWindow],
+    ["tabnabPending", this.tabnabPendingByTab, isValidTabnabPending],
+    ["oauthFlow", this.oauthFlowByTab, isValidOAuthFlow],
+  ];
 
   /** Text read back at start-up: its addresses have lost their sign-in secrets. */
   private readonly restoredText = new Set<string>();
@@ -331,7 +341,8 @@ export class SessionStateManager {
     // persistence-suppressed degraded mode if an immediate retry succeeds.
     for (let attempt = 0; attempt < 2 && data === null; attempt++) {
       try {
-        data = await chrome.storage.session.get(Object.values(KEYS));
+        data = await chrome.storage.session.get(
+          [READY_TABS, REDIRECT_CHAINS, ...this.saved.map(([key]) => PREFIX + key)]);
       } catch (err) {
         console.warn(`[NavSentinel] session storage hydration failed (attempt ${attempt + 1}):`, err);
       }
@@ -354,25 +365,9 @@ export class SessionStateManager {
       if (typeof value === "string") this.restoredText.add(value);
       return value;
     });
-    this._restoreMap(this.allowUntilByTab, data[KEYS.allowUntil], isFiniteNumber);
-    this._restoreMap(this.gestureUntilByTab, data[KEYS.gestureUntil], isFiniteNumber);
-    this._restoreMap(this.allowStartedByTab, data[KEYS.allowStarted], isString);
-    this._restoreMap(this.allowTargetByTab, data[KEYS.allowTarget], isValidAllowTarget);
-    this._restoreMap(this.suppressUntilByTab, data[KEYS.suppressUntil], isFiniteNumber);
-    this._restoreMap(this.typedOriginByTab, data[KEYS.typedOrigin], isValidTypedOrigin);
-    // Same shape as a forward offer without its optional returnUrl; a bad `at` matches no site.
-    this._restoreMap(this.moveStartByTab, data[KEYS.moveStart], isValidPendingForward);
-    this._restoreMap(this.lastSubmitByTab, data[KEYS.lastSubmit], (v) => isRecord(v) && isFiniteNumber(v.ts));
-    this._restoreSet(this.readyTabs, data[KEYS.readyTabs]);
-    this._restoreMap(this.pendingRollbackByTab, data[KEYS.pendingRollback], isValidPendingRollback);
-    this._restoreMap(this.pendingForwardByTab, data[KEYS.pendingForward], isValidPendingForward);
-    this._restoreMap(this.rollbackReturnByTab, data[KEYS.rollbackReturn], isValidRollbackReturn);
-    this._restoreMap(this.lastUrlByTab, data[KEYS.lastUrl], isString);
-    this._restoreMap(this.lastCommittedByTab, data[KEYS.lastCommitted], isValidLastCommitted);
-    this._restoreMap(this.childWindowByTab, data[KEYS.childWindow], isValidChildWindow);
-    this._restoreMap(this.tabnabPendingByTab, data[KEYS.tabnabPending], isValidTabnabPending);
-    this._restoreMap(this.oauthFlowByTab, data[KEYS.oauthFlow], isValidOAuthFlow);
-    this._restoreRedirectChains(data[KEYS.redirectChains]);
+    for (const [key, map, isValid] of this.saved) this._restoreMap(map, data[PREFIX + key], isValid);
+    this._restoreSet(this.readyTabs, data[READY_TABS]);
+    this._restoreRedirectChains(data[REDIRECT_CHAINS]);
     this._hydrated = true;
     this._canPersist = true;
   }
@@ -382,13 +377,13 @@ export class SessionStateManager {
   // -----------------------------------------------------------------------
 
   /** Persist a single Map to session storage. Suppressed until a successful hydrate (#228.2). */
-  persistMap<V>(map: Map<number, V>, key: keyof typeof KEYS): void {
-    this.write(() => ({ [KEYS[key]]: mapToObj(map) }));
+  persistMap<V>(map: Map<number, V>, key: StoreKey): void {
+    this.write(() => ({ [PREFIX + key]: mapToObj(map) }));
   }
 
   /** Persist the readyTabs Set to session storage. Suppressed until a successful hydrate (#228.2). */
   persistReadyTabs(): void {
-    this.write(() => ({ [KEYS.readyTabs]: setToArray(this.readyTabs) }));
+    this.write(() => ({ [READY_TABS]: setToArray(this.readyTabs) }));
   }
 
   private write(data: () => Record<string, unknown>): void {
@@ -401,24 +396,9 @@ export class SessionStateManager {
   /** Persist all state in a single batch write. Suppressed until a successful hydrate (#228.2). */
   persistAll(): void {
     this.write(() => ({
-      [KEYS.allowUntil]: mapToObj(this.allowUntilByTab),
-      [KEYS.gestureUntil]: mapToObj(this.gestureUntilByTab),
-      [KEYS.allowStarted]: mapToObj(this.allowStartedByTab),
-      [KEYS.allowTarget]: mapToObj(this.allowTargetByTab),
-      [KEYS.suppressUntil]: mapToObj(this.suppressUntilByTab),
-      [KEYS.typedOrigin]: mapToObj(this.typedOriginByTab),
-      [KEYS.moveStart]: mapToObj(this.moveStartByTab),
-      [KEYS.lastSubmit]: mapToObj(this.lastSubmitByTab),
-      [KEYS.readyTabs]: setToArray(this.readyTabs),
-      [KEYS.pendingRollback]: mapToObj(this.pendingRollbackByTab),
-      [KEYS.pendingForward]: mapToObj(this.pendingForwardByTab),
-      [KEYS.rollbackReturn]: mapToObj(this.rollbackReturnByTab),
-      [KEYS.lastUrl]: mapToObj(this.lastUrlByTab),
-      [KEYS.lastCommitted]: mapToObj(this.lastCommittedByTab),
-      [KEYS.childWindow]: mapToObj(this.childWindowByTab),
-      [KEYS.tabnabPending]: mapToObj(this.tabnabPendingByTab),
-      [KEYS.oauthFlow]: mapToObj(this.oauthFlowByTab),
-      [KEYS.redirectChains]: mapToObj(this.redirectChainData),
+      ...Object.fromEntries(this.saved.map(([key, map]) => [PREFIX + key, mapToObj(map)])),
+      [READY_TABS]: setToArray(this.readyTabs),
+      [REDIRECT_CHAINS]: mapToObj(this.redirectChainData),
     }));
   }
 
@@ -439,14 +419,13 @@ export class SessionStateManager {
   private _restoreMap<V>(
     map: Map<number, V>,
     raw: unknown,
-    isValidValue?: (value: unknown) => boolean,
+    isValidValue: (value: unknown) => boolean,
   ): void {
     const restored = objToMap<V>(raw);
     let skipped = 0;
     for (const [k, v] of restored) {
-      // Optional per-value shape gate for maps whose value type would break callers if
-      // corrupt. Mirrors the inline validation _restoreRedirectChains already does. (#339)
-      if (isValidValue && !isValidValue(v)) {
+      // Shape gate: a corrupt value would break callers. Mirrors the inline validation _restoreRedirectChains already does. (#339)
+      if (!isValidValue(v)) {
         skipped++;
         continue;
       }

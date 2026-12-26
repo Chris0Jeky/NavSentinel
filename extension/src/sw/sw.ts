@@ -170,6 +170,7 @@ const pendingForwardByTab = swState.pendingForwardByTab;
 const rollbackReturnByTab = swState.rollbackReturnByTab;
 const lastUrlByTab = swState.lastUrlByTab;
 const lastCommittedByTab = swState.lastCommittedByTab;
+const trailByTab = swState.trailByTab;
 
 // --- Redirect chain correlation ---
 // Pass the session-backed Map so the tracker persists via swState.
@@ -1337,7 +1338,7 @@ chrome.webNavigation.onCommitted.addListener(whenConsented((details) => {
   onCommittedHandler(details);
 }));
 function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitionCallbackDetails): void {
-  rollbackReturnByTab.delete(details.tabId);
+  const wasUndone = rollbackReturnByTab.delete(details.tabId);
   const now = Date.now();
   const targetAllowance = allowTargetByTab.get(details.tabId);
   const targetAllowed =
@@ -1350,7 +1351,9 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   if (targetAllowed && targetAllowance?.silentEvent) {
     void appendEvent(targetAllowance.silentEvent);
   }
-  const prevUrl = lastUrlByTab.get(details.tabId);
+  // Heedline can take the tab back only to a web page, not to Chrome's new tab page or a file.
+  const last = lastUrlByTab.get(details.tabId);
+  const prevUrl = /^(?:https?|blob):/i.test(last ?? "") ? last : undefined;
   lastUrlByTab.set(details.tabId, details.url);
 
   // Reset tab icon for fresh top-frame navigation; the content script will escalate to
@@ -1427,9 +1430,23 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     return;
   }
 
+  // A bank or sign-in page can send the tab back long after the last click, for example once
+  // the person approves on a phone. That is no more than Back, so it is never undone.
+  if (isUserTyped) trailByTab.delete(details.tabId);
+  const trail = trailByTab.get(details.tabId) ?? [];
+  const site = httpRegistrable(details.url);
+  const goesBack = !!site && trail.includes(site);
+  const wentOn = (): void => {
+    const left = httpRegistrable(prevUrl);
+    if (!left || left === site || wasUndone || isUserTyped) return;
+    trailByTab.set(details.tabId, [...trail.filter((s) => s !== left), left].slice(-5));
+  };
+
   const typedOriginEntry = typedOriginByTab.get(details.tabId);
 
-  if (isUserTyped && !isRedirect) {
+  // The first page of a tab is the person's own as much as a typed address is, also when its
+  // server answers with a redirect. Company apps then send the tab on to their sign-in page.
+  if (isUserTyped || !prevUrl) {
     typedOriginByTab.set(details.tabId, { ts: now, deadline: now + TYPED_ORIGIN_MAX_MS });
   } else if (!isRedirect) {
     typedOriginByTab.delete(details.tabId);
@@ -1442,6 +1459,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   const reloaded = details.transitionType === "reload" && journey !== undefined;
 
   if (isUserTyped || (!isRedirect && !isLinkish && !reloaded)) {
+    wentOn();
     moveStartByTab.delete(details.tabId);
     swState.persistAll();
     return;
@@ -1451,6 +1469,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     && now - typedOriginEntry.ts < TYPED_ORIGIN_TTL_MS
     && now < typedOriginEntry.deadline;
   if (inTypedOriginWindow) {
+    wentOn();
     if (isRedirect) {
       typedOriginByTab.set(details.tabId, { ts: now, deadline: typedOriginEntry.deadline });
     }
@@ -1464,7 +1483,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   const startedAllowed = swState.isRemembered(startedUrl, details.url) ||
     (startedUrl !== undefined && qualifiers.includes("server_redirect"));
   const from = journey ?? prevUrl;
-  const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed ||
+  const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed || goesBack ||
     (from !== undefined && isApprovedPair(from, details.url));
   allowStartedByTab.delete(details.tabId);
   pruneExpiredGesture(details.tabId, now);
@@ -1478,6 +1497,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   };
 
   if (allowedAtCommit) {
+    wentOn();
     moveStartByTab.delete(details.tabId);
     lastCommittedByTab.set(details.tabId, entry);
     swState.persistAll();
