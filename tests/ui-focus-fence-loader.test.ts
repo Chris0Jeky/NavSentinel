@@ -62,13 +62,15 @@ describe("document_start focus/PiP fence", () => {
       return [reports.length, cancelled];
     };
     type FrameElement = { src: string; nsSeen?: number };
-    interface Win { top: Win; parent: Win; location: { protocol: string; href: string }; frameElement: FrameElement | null }
+    interface Win {
+      top: Win; parent: Win; document: object; location: { protocol: string; href: string }; frameElement: FrameElement | null;
+    }
     const page = { location: { protocol: "https:", href: "https://shop.example/pay" }, frameElement: null } as unknown as Win;
     page.top = page.parent = page;
     // What a frame of another site sees of the windows above it.
     const closed = new Proxy({}, { get() { throw new DOMException("cross-origin", "SecurityError"); } }) as Win;
     const frame = (href: string, src: string | FrameElement | null, parent = page): Win => ({
-      top: page, parent, location: { protocol: href.slice(0, href.indexOf(":") + 1), href },
+      top: page, parent, document: {}, location: { protocol: href.slice(0, href.indexOf(":") + 1), href },
       frameElement: typeof src === "string" ? { src } : src,
     });
     try {
@@ -84,7 +86,7 @@ describe("document_start focus/PiP fence", () => {
     }
 
     /** Whether the loader, run in that window, passes a submit on. */
-    const inWindow = (w: Win) => {
+    const inWindow = (w: Win, meanwhile?: () => void) => {
       const port = new EventTarget();
       const own = new EventTarget();
       const at = { self: w, ...w, globalThis: {}, addEventListener: own.addEventListener.bind(own), chrome };
@@ -92,6 +94,7 @@ describe("document_start focus/PiP fence", () => {
       const event = new Event("ns-main-port");
       Object.defineProperty(event, "ports", { value: [port] });
       own.dispatchEvent(event);
+      meanwhile?.();
       reports.length = 0;
       const cancelled = !port.dispatchEvent(new Event("submit", { cancelable: true }));
       expect(reports).toEqual(cancelled ? [{ type: "ns-submit" }] : []);
@@ -102,6 +105,9 @@ describe("document_start focus/PiP fence", () => {
     expect(inWindow(frame("about:blank", "")), "made by the page").toBe(true);
     expect(inWindow(frame("about:blank", "", ad)), "made by such a frame").toBe(true);
 
+    const written = frame("about:blank", "");
+    expect(inWindow(written, () => { written.location = page.location; }), "written by the page").toBe(true);
+
     const bank = { ...frame("https://bank.example/3ds", null), top: closed, parent: closed };
     expect(inWindow(bank), "a bank's page").toBe(false);
     expect(inWindow({ ...frame("about:blank", "", bank), top: closed }), "a frame that the bank made").toBe(false);
@@ -109,7 +115,9 @@ describe("document_start focus/PiP fence", () => {
     // The answer to a form in the frame may have the address the page put there.
     const element = { src: "https://shop.example/card" };
     expect(inWindow(frame(element.src, element))).toBe(true);
-    expect(inWindow(frame(element.src, element)), "the frame's second page").toBe(false);
+    const answer = frame(element.src, element);
+    expect(inWindow(answer), "the frame's second page").toBe(false);
+    expect(inWindow(frame("about:blank", "", answer)), "a frame that the second page made").toBe(false);
   });
 
   it("records a short blur that a later page capture listener stops", () => {

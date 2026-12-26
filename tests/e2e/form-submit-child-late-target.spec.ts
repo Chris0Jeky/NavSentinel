@@ -143,6 +143,14 @@ const undoneWhileLoading: Record<string, Case> = {
   "a frame of the page's own site that posts as it loads": {
     child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => ${addFrame(`${PARENT}loading`)}, 0)`),
   },
+  "a new frame that the page writes": {
+    child: "", act: (_frame, page) => page.evaluate(`setTimeout(() => {
+      const d = document.body.appendChild(document.createElement("iframe")).contentDocument;
+      d.open();
+      d.write(${JSON.stringify(form('method="post" target="_top"', "f.submit();")).replaceAll("</script>", "<\\/script>")});
+      d.close();
+    }, 0)`),
+  },
   "submit() in a new frame, answered late": fromNewFrame(`f.action += "?slow"; d.body.append(f); f.submit();`),
   "submit() in a frame removed at once": fromNewFrame("d.body.append(f); f.submit();", "frame.remove();"),
   "requestSubmit() in a new frame": fromNewFrame("d.body.append(f); f.requestSubmit(b);"),
@@ -187,7 +195,7 @@ const keptWhileLoading: Record<string, Case> = {
     act: async (_frame, page) => {
       await page.evaluate(inNewFrame(`f.target = ""; d.body.append(f); f.submit();`));
       await page.waitForTimeout(6_500);
-      await page.evaluate(`setTimeout(() => ${addFrame(LOADING, ALLOWED)}, 0)`);
+      await page.evaluate(`setTimeout(() => ${addFrame(`${LOADING}?slow`, ALLOWED)}, 0)`);
     },
   },
   "a page of the shop in a frame that sends a code after its last digit": {
@@ -241,16 +249,18 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
       });
     });
     const html = (body: string) => ({ contentType: "text/html", body: `<!doctype html><body>${body}` });
-    const loading = (click: boolean) => html(form('method="post" target="_top"', click ? "b.click();" : "f.submit();"));
+    // A slow answer leaves time for every report to arrive.
+    const loading = (query: string) => html(form('method="post" target="_top"', `
+      ${query.includes("slow") ? 'f.action += "?slow";' : ""} ${query.includes("click") ? "b.click();" : "f.submit();"}`));
     await context.route("http://parent.test/**", async (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname === "/back") return route.fulfill(html("Back"));
-      if (pathname === "/loading") return route.fulfill(loading(false));
+      if (pathname === "/loading") return route.fulfill(loading(""));
       if (pathname === "/pay") return route.fulfill(html(`<button id="p" type="button" onclick="location = '/slow'">Pay</button>`));
       if (pathname === "/code") return route.fulfill(html(`<input id="c" oninput="setTimeout(() => location = '/loading', 1000)">`));
       if (pathname === "/slow") {
         await new Promise((done) => setTimeout(done, 6_500));
-        return route.fulfill(loading(false)).catch(() => {});
+        return route.fulfill(loading("")).catch(() => {});
       }
       if (pathname === "/borrow") {
         return route.fulfill(html(form('method="post" target="_top"', `setTimeout(() => {
@@ -260,7 +270,7 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
       }
       // Answers its own address: a page with a form first, then one that takes the tab.
       if (pathname === "/postback") {
-        return route.fulfill(route.request().method() === "POST" ? loading(false) : html('<form method="post"></form>'));
+        return route.fulfill(route.request().method() === "POST" ? loading("slow") : html('<form method="post"></form>'));
       }
       if (pathname === "/device") return route.fulfill(html(form('method="post"', "f.submit();")));
       const name = decodeURIComponent(new URL(route.request().url()).search.slice(1));
@@ -270,7 +280,7 @@ async function withTabs(cases: Record<string, Case>, check: (name: string, page:
     await context.route("http://child.test/**", (route) =>
       route.fulfill(html(cases[decodeURIComponent(new URL(route.request().url()).search.slice(1))]!.child)));
     await context.route("http://child.test/bank", (route) => route.fulfill(html(`<script>location = "${PARENT}loading";</script>`)));
-    await context.route(`${LOADING}*`, (route) => route.fulfill(loading(route.request().url().endsWith("click"))));
+    await context.route(`${LOADING}*`, (route) => route.fulfill(loading(new URL(route.request().url()).search)));
     await context.route("http://elsewhere.test/**", async (route) => {
       if (route.request().url().includes("slow")) await new Promise((done) => setTimeout(done, 2_500));
       await route.fulfill(html("Landed")).catch(() => {});
