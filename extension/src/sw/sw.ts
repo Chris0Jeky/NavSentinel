@@ -759,6 +759,13 @@ function runWhenHydrated(run: () => void, keepPortOpen = true): boolean {
   return keepPortOpen;
 }
 
+/** Sends what a handler came to, or why it failed. */
+function replyWith(work: Promise<unknown>, sendResponse?: (response?: unknown) => void): void {
+  work.then((response) => sendResponse?.(response)).catch((err) => {
+    sendResponse?.({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  });
+}
+
 chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") return;
 
@@ -837,20 +844,12 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
   }
 
   if (isPromptOutcomeStorageMessage(message)) {
-    void handlePromptOutcomeStorageMessage(message, sender)
-      .then((response) => sendResponse?.(response))
-      .catch((err) => {
-        sendResponse?.({ ok: false, error: err instanceof Error ? err.message : String(err) });
-      });
+    replyWith(handlePromptOutcomeStorageMessage(message, sender), sendResponse);
     return true;
   }
 
   if (isSuiteImportMessage(message)) {
-    void handleSuiteImportMessage(message, sender)
-      .then((response) => sendResponse?.(response))
-      .catch((err) => {
-        sendResponse?.({ ok: false, error: err instanceof Error ? err.message : String(err) });
-      });
+    replyWith(handleSuiteImportMessage(message, sender), sendResponse);
     return true;
   }
 
@@ -879,38 +878,22 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
   }
 
   if (isBehaviouralResetMessage(message)) {
-    void handleBehaviouralResetMessage(sender)
-      .then((response) => sendResponse?.(response))
-      .catch((err) => {
-        sendResponse?.({ ok: false, error: err instanceof Error ? err.message : String(err) });
-      });
+    replyWith(handleBehaviouralResetMessage(sender), sendResponse);
     return true;
   }
 
   if (isEventLogAppendMessage(message)) {
-    void handleEventLogAppendMessage(message, sender)
-      .then((response) => sendResponse?.(response))
-      .catch((err) => {
-        sendResponse?.({ ok: false, error: err instanceof Error ? err.message : String(err) });
-      });
+    replyWith(handleEventLogAppendMessage(message, sender), sendResponse);
     return true;
   }
 
   if (isEventLogControlMessage(message)) {
-    void handleEventLogControlMessage(message, sender)
-      .then((response) => sendResponse?.(response))
-      .catch((err) => {
-        sendResponse?.({ ok: false, error: err instanceof Error ? err.message : String(err) });
-      });
+    replyWith(handleEventLogControlMessage(message, sender), sendResponse);
     return true;
   }
 
   if (isEventLogMigrationMessage(message)) {
-    void migrateStoredEventLogUrls()
-      .then(() => sendResponse?.({ ok: true }))
-      .catch((err) => {
-        sendResponse?.({ ok: false, error: err instanceof Error ? err.message : String(err) });
-      });
+    replyWith(migrateStoredEventLogUrls().then(() => ({ ok: true })), sendResponse);
     return true;
   }
 
@@ -1354,7 +1337,8 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // Heedline can take the tab back only to a web page, not to Chrome's new tab page or a file.
   const last = lastUrlByTab.get(details.tabId);
   const prevUrl = /^(?:https?|blob):/i.test(last ?? "") ? last : undefined;
-  lastUrlByTab.set(details.tabId, details.url);
+  // Passing through an empty page doesn't make a stranger's page the tab's first.
+  if (details.url !== "about:blank" || !prevUrl) lastUrlByTab.set(details.tabId, details.url);
 
   // Reset tab icon for fresh top-frame navigation; the content script will escalate to
   // yellow/red as threats are detected. The green/gray color needs cachedDefaultMode (the
@@ -1438,7 +1422,11 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   const goesBack = !!site && trail.includes(site);
   const wentOn = (): void => {
     const left = httpRegistrable(prevUrl);
-    if (!left || left === site || wasUndone || isUserTyped) return;
+    // A page can't earn its place by bouncing the tab: going back drops what came after, and
+    // a site whose own arrival is about to be undone never counts.
+    const arrival = moveStartByTab.get(details.tabId);
+    if (goesBack) trailByTab.set(details.tabId, trail.slice(0, trail.indexOf(site)));
+    if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
     trailByTab.set(details.tabId, [...trail.filter((s) => s !== left), left].slice(-5));
   };
 

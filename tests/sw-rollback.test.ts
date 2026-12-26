@@ -748,6 +748,45 @@ describe("service worker rollback gating", () => {
       expect(move(50, SCAM, "link", SCRIPT)).toBe(true);
     });
 
+    it("does not let a page earn its way in by bouncing the tab through it", async () => {
+      const { move } = await boot();
+      const SCAM = "https://scam.test/win";
+      move(0, SHOP, "typed", ["from_address_bar"]);
+      expect(move(1, SCAM, "link", SCRIPT)).toBe(false);
+      expect(move(2, SHOP, "link", SCRIPT)).toBe(false);
+      expect(move(60, SCAM, "link", SCRIPT)).toBe(true);
+    });
+
+    it.each<[string, string, string[]]>([["a form", "form_submit", []], ["a script", "link", SCRIPT]])(
+      "does not let a page in that leaves by %s before its undo arrives", async (_name, type, qualifiers) => {
+        const { move, click } = await boot();
+        const SCAM = "https://scam.test/win";
+        move(0, "https://portal.test/", "typed", ["from_address_bar"]);
+        click(9, "https://portal.test/");
+        move(10, SHOP);
+        expect(move(60, SCAM, "link", SCRIPT)).toBe(true);
+        move(60.2, SHOP, type, qualifiers);
+        expect(move(120, SCAM, "link", SCRIPT)).toBe(true);
+      });
+
+    it("judges a move through an empty page from the page before it", async () => {
+      const { move, click } = await boot();
+      move(0, SHOP, "typed", ["from_address_bar"]);
+      click(20, SHOP);
+      move(20.1, "about:blank");
+      expect(move(40, "https://scam.test/", "link", SCRIPT)).toBe(true);
+    });
+
+    it("still knows the way back after a sign-in that went through two companies", async () => {
+      const { move, click } = await boot();
+      move(0, APP, "typed", ["from_address_bar"]);
+      click(20, APP);
+      move(20.2, LOGIN, "link", SCRIPT);
+      move(21, "https://second.test/login", "link", SCRIPT);
+      expect(move(60, LOGIN, "link", SCRIPT)).toBe(false);
+      expect(move(90, APP, "link", SCRIPT)).toBe(false);
+    });
+
     it("forgets where the tab came from once the person types an address", async () => {
       const { move, click } = await boot();
       move(0, "https://ads.test/", "typed", ["from_address_bar"]);
