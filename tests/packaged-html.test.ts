@@ -162,6 +162,7 @@ describe("needless attribute quotes", () => {
       '<a href="/a&amp;b">x</a>',
       `<p title="it's">x</p>`,
       '<p title="a>b">x</p>',
+      '<p title="a<b">x</p>',
       '<p title="`">x</p>',
       '<input value="x"/>',
     ]) expect(dropNeedlessQuotes(html), html).toBe(html);
@@ -169,19 +170,28 @@ describe("needless attribute quotes", () => {
   });
 
   it("does not touch text that looks like an attribute", () => {
-    expect(dropNeedlessQuotes('<p id="a">set id="b" here, 1 < 2</p>')).toBe('<p id=a>set id="b" here, 1 < 2</p>');
-    for (const html of [`<p title='<b id="c">'>x</p>`, `<p title=" a='b' id=" class="">x</p>`, `<p title=' id="c" '>x</p>`]) {
-      expect(dropNeedlessQuotes(html), html).toBe(html);
-    }
+    expect(dropNeedlessQuotes('<p id="a">set id="b" here</p>')).toBe('<p id=a>set id="b" here</p>');
+    const inside = `<p title=" a='b' id=" class="">x</p>`;
+    expect(dropNeedlessQuotes(inside)).toBe(inside);
   });
 
-  it("leaves pages with comments or tag-like raw text alone", () => {
-    for (const html of [
-      '<!-- <p id="a"> --><p id="b">x</p>',
-      '<script>const a = \'<p id="a">\';</script><p id="b">x</p>',
-      '<textarea><p id="a"></textarea>',
-      '<title>About <p id="a"></title>',
-      '<noscript><p id="a"></p></noscript>',
-    ]) expect(dropNeedlessQuotes(html), html).toBe(html);
+  it.each([
+    ["a comment", '<!-- <p id="a"> --><p id="b">x</p>'],
+    ["a bogus comment", '<!x <p id="a">><p id="b">x</p>'],
+    ["a processing instruction", '<?xml <p id="a">?><p id="b">x</p>'],
+    ["a single-quoted value", `<p class=x title='<b id="c">'>x</p><p id="b">x</p>`],
+    ["spaces around the equals sign", `<p title = '<b id="c">'>x</p><p id="b">x</p>`],
+    ["an odd attribute name", `<p @click='<b id="c">'>x</p><p id="b">x</p>`],
+    ["a no-break space between attributes", '<p title="x"\u00a0id="y">x</p><p id="b">x</p>'],
+    ["a tag inside a script", '<script>const a = \'<p id="a">\';</script><p id="b">x</p>'],
+    ["a tag inside a textarea", '<textarea placeholder="></textarea>"><p id="a"></textarea><p id="b">x</p>'],
+    ["a tag inside a title", '<title>About <p id="a"></title><p id="b">x</p>'],
+    ["a tag inside noscript", '<noscript><p id="a"></p></noscript><p id="b">x</p>'],
+    ["a tag inside a style", '<style>/* <p id="a"> */</style><p id="b">x</p>'],
+    ["a tag inside an iframe", '<iframe><p id="a"></iframe><p id="b">x</p>'],
+    ["a bare less-than sign", '<p id="b">1 < 2</p>'],
+    ["plaintext", '<plaintext><p id="a">'],
+  ])("leaves a page with %s alone", (_name, html) => {
+    expect(dropNeedlessQuotes(html)).toBe(html);
   });
 });

@@ -167,20 +167,35 @@ export function compactKnownOptionsHtml(relativePath, html, stylesheetsByHref) {
   return stripIndentBeforeTags(html);
 }
 
-// Elements whose content the parser reads as text, holding something that could look like a tag.
-const TAG_LIKE_RAW_TEXT =
-  /<plaintext\b|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)\b[^>]*>[^<]*<(?!\/\1\s*>)/i;
-const START_TAG = /<[a-z][a-z0-9-]*(?:\s+[a-z_:][\w.:-]*(?:=(?:"[^"]*"|'[^']*'))?)*\s*\/?>/gi;
-const ATTRIBUTE = /(\s[a-z_:][\w.:-]*=)(?:"([^"]*)"(?=(\/?))|'[^']*')/gi;
+const PAGE_TOKEN =
+  /<!doctype html>|<\/[a-z][a-z0-9-]*>|[^<]+|<([a-z][a-z0-9-]*)(?:[ \t\n]+[a-z_:][a-z0-9_.:-]*(?:="[^"]*")?)*[ \t\n]*\/?>/giy;
+const ATTRIBUTE = /([ \t\n][a-z_:][a-z0-9_.:-]*=)"([^"]*)"(\/?)/gi;
+// The parser reads what these hold as text, so a tag in there is not one.
+const RAW_TEXT_ELEMENT = /^(?:script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)$/i;
 
 /**
  * Drop the quotes around attribute values that HTML reads the same without them.
- * Values that are empty, or hold a space, a quote, an ampersand or one of = < > `,
+ * Values that are empty, or hold white space, a quote, an ampersand or one of = < > `,
  * keep theirs, and so does a value right before "/>", where the slash would join it.
- * Pages with comments, or with raw text that could look like a tag, are returned as they are.
+ * A page with anything other than plain text and plainly written tags (a comment, a
+ * single-quoted value, a tag inside a script or a textarea) is returned as it is.
  */
 export function dropNeedlessQuotes(html) {
-  if (/<!--|<!\[/.test(html) || TAG_LIKE_RAW_TEXT.test(html)) return html;
-  return html.replace(START_TAG, (tag) => tag.replace(ATTRIBUTE, (whole, name, value, slash) =>
-    value && !slash && !/[\s"'=<>`&]/.test(value) ? name + value : whole));
+  let out = "";
+  let rawText = "";
+  PAGE_TOKEN.lastIndex = 0;
+  while (PAGE_TOKEN.lastIndex < html.length) {
+    const match = PAGE_TOKEN.exec(html);
+    if (!match) return html;
+    const [token, name] = match;
+    if (rawText && token[0] === "<") {
+      if (token.toLowerCase() !== `</${rawText}>`) return html;
+      rawText = "";
+    }
+    if (name && RAW_TEXT_ELEMENT.test(name)) rawText = name.toLowerCase();
+    out += name
+      ? token.replace(ATTRIBUTE, (whole, start, value, slash) => (value && !slash && !/[\s"'=<>`&]/.test(value) ? start + value : whole))
+      : token;
+  }
+  return out;
 }
