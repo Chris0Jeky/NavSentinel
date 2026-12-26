@@ -582,10 +582,12 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
         crossSite,
         config: cfg
       });
-    // Strict still asks, and so does an address that imitates another: what goes out beside
-    // the empty box, such as a name or a code, may be what such a page is after.
+    // Strict still asks, and so do an address and a page that imitate another: what goes out
+    // beside the empty box, such as a name or a code, may be what such a page is after. A brand
+    // in the page's text or pictures is not enough, because many shops show those.
     const spares = empty && risk.page.host && cfg.mode !== "strict" &&
-      !risk.reasons.some(({ code }) => /LOOKALIKE|BRAND_KEYWORD|STUFFING|MIXED_SCRIPT/.test(code));
+      !risk.reasons.some(({ code, label }) =>
+        /LOOKALIKE|BRAND_KEYWORD|STUFFING|MIXED_SCRIPT|^CONTENT_FP(?:Page references .* \(title|Phishing kit)/.test(code + label));
     if (!asks || spares) {
       // P5-B1 (#236): record the silently-passed credential form so the journal
       // and tuning corpus capture safe-form ground truth, not just blocked
@@ -612,7 +614,9 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       if (inCheck.get(form) !== held) return;
       // Unless someone typed a password in the meantime: then the question comes after all.
       if (!(asks && holdsPassword(form))) {
-        resumeSubmit(form, submitter, { empty });
+        // Where nothing is asked anyway, a box that fills up now is no reason to stop the form:
+        // the page's own code would run twice, and could scramble a password it already took.
+        resumeSubmit(form, submitter, { empty: asks && empty });
         return;
       }
       decided = false;

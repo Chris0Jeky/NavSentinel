@@ -361,6 +361,20 @@ describe("credential_guard", () => {
         expect(resumed).not.toHaveBeenCalled();
       });
 
+      // content-analyzer.test.ts holds the analyzer to these words.
+      it.each([
+        ["a page titled as a brand's sign-in", 'Page references "PayPal" (title+bodyText) but domain "evil.com" is not', true],
+        ["a known phishing kit", "Phishing kit signature detected: 16Shop", true],
+        ["a shop that takes that brand's payments", 'Page references "PayPal" (img+bodyText) but domain "evil.com" is not', false],
+      ])("looks at the page's content too: %s", async (_name, label, asked) => {
+        const { form, resumed } = emptyForm();
+        mockComputeRisk.mockReturnValue({
+          ...defaultRisk(), reasons: [{ code: "CONTENT_FP", label }] } as never);
+        await dispatchSubmit(form);
+        expect(mockShowModal).toHaveBeenCalledTimes(asked ? 1 : 0);
+        expect(resumed).toHaveBeenCalledTimes(asked ? 0 : 1);
+      });
+
       it("raises it once the person was in any password box of the page", async () => {
         const { form, resumed } = emptyForm();
         visit(createPasswordForm().querySelector("input")!);
@@ -393,14 +407,17 @@ describe("credential_guard", () => {
       });
     });
 
-    it("asks after all when the page fills the empty box while it sends the form", async () => {
+    it.each([false, true])(
+      "handles a box that the page fills while it sends the form (question due: %s)", async (due) => {
       _forgetPasswords();
+      mockShouldPrompt.mockReturnValue(due);
       const form = createPasswordForm("https://evil.com/collect");
       const password = form.querySelector("input")!;
       password.value = "";
       const stop = vi.fn();
       Object.assign(window, { stop });
-      form.addEventListener("submit", () => { password.value = "typed elsewhere"; });
+      const pageCode = vi.fn(() => { password.value = "typed elsewhere"; });
+      form.addEventListener("submit", pageCode);
       let sent = 0;
       vi.spyOn(HTMLFormElement.prototype, "requestSubmit").mockImplementation(function (this: HTMLFormElement, submitter) {
         const submit = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter ?? null });
@@ -415,8 +432,10 @@ describe("credential_guard", () => {
         await dispatchSubmit(form);
         await flushMicrotasks();
         expect(sent).toBe(1);
-        expect(stop).toHaveBeenCalled();
-        expect(mockShowModal).toHaveBeenCalledTimes(1);
+        // Where no question is due, the page's code may have taken the password already.
+        expect(stop).toHaveBeenCalledTimes(due ? 1 : 0);
+        expect(mockShowModal).toHaveBeenCalledTimes(due ? 1 : 0);
+        expect(pageCode).toHaveBeenCalledTimes(1);
       } finally {
         Reflect.deleteProperty(window, "stop");
       }
