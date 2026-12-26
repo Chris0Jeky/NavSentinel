@@ -6,11 +6,11 @@ import { waitForNavSentinelBridge, waitForToastText } from "./extension_test_uti
 
 const extensionPath = process.env.EXTENSION_PATH ?? path.resolve(process.cwd(), "extension", "dist");
 
-// The unit matrix is tests/named-form-controls.test.ts. These are the names that let the trick
-// click through in a real browser, and a plain one to show that the trap itself is caught.
+// The unit matrix is tests/named-form-controls.test.ts. With the field named getRootNode this trap
+// opened its page in Chromium 143; the plain name shows that the trap itself is caught.
 test("a hidden field's name cannot switch off the check of a trick click @regression", async () => {
   test.skip(!fs.existsSync(path.join(extensionPath, "manifest.json")), "Build the extension before running e2e tests.");
-  test.setTimeout(90_000);
+  test.setTimeout(60_000);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "heedline-named-control-"));
   const context = await chromium.launchPersistentContext(profile, {
     headless: false,
@@ -29,7 +29,7 @@ test("a hidden field's name cannot switch off the check of a trick click @regres
           <a target="_blank" href="http://destination.test/" style="position:fixed;inset:0;z-index:99999;opacity:0.01"></a>
         </form>`,
     }));
-    for (const name of ["plain", "getRootNode", "parentElement", "assignedSlot"]) {
+    for (const name of ["plain", "getRootNode"]) {
       await test.step(name, async () => {
         const page = await context.newPage();
         await page.goto(`http://victim.test/?name=${name}`);
