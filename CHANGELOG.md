@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).
   - Another destination, a `_top`/`_self`/`_parent` or named target, a late open, a replayed or untrusted click, and a click elsewhere all stay gated.
 - **The Protection Center says when a sign-in code was stopped.** A pasted sign-in code that Heedline kept out of a page was listed as a password paste warning "without a block" (#1217).
+- **A page can no longer switch checks off by naming a form field.** A field's name hides the form's own properties, also from Heedline. A hidden field with a name such as `getRootNode` made the check of a click stop with an error, so an invisible link inside that form opened its page unseen. Other names switched off the watch for password boxes and frames added later, hiding an overlay, and the check of full-screen pages. Heedline now reads the browser's own properties.
 
 ### Security
 

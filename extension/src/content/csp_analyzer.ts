@@ -196,8 +196,10 @@ export function analyzeCSP(doc: Document = document): CSPAnalysis {
   const allMetas = doc.querySelectorAll("meta[http-equiv]");
   const cspStrings: string[] = [];
   for (let i = 0; i < allMetas.length; i++) {
-    const el = allMetas[i] as HTMLMetaElement;
-    if (el.httpEquiv.toLowerCase() === "content-security-policy") {
+    // An SVG or XML element named "meta" matches too. It sets no policy and has no
+    // httpEquiv, and one of them must not cost the page its whole analysis.
+    const el = allMetas[i] as Partial<HTMLMetaElement>;
+    if (el.httpEquiv?.toLowerCase() === "content-security-policy") {
       const content = el.content;
       if (content) {
         cspStrings.push(content);
