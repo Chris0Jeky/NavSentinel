@@ -374,6 +374,58 @@ test("silent allow: a formdata-time retarget is ignored by the browser (#1084) @
   });
 });
 
+test("a search button in a form with an empty password box asks nothing @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await withVictimPage(true, async (page, sinks) => {
+    await page.evaluate(() => {
+      const password = document.getElementById("password") as HTMLInputElement;
+      password.removeAttribute("value");
+      password.value = "";
+    });
+    await page.click("#go", { noWaitAfter: true });
+    await expect.poll(() => sinks.approved.length, { timeout: 10_000 }).toBe(1);
+  });
+});
+
+for (const empty of [true, false]) {
+  test(`a button whose script also submits keeps its value (${empty ? "empty" : "filled"} password box) @regression`, async () => {
+    test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+    await withVictimPage(true, async (page, sinks) => {
+      await page.evaluate((clear) => {
+        const password = document.getElementById("password") as HTMLInputElement;
+        if (clear) {
+          password.removeAttribute("value");
+          password.value = "";
+        }
+        const button = document.getElementById("go") as HTMLButtonElement;
+        Object.assign(button, { name: "act", value: "pay" });
+        button.setAttribute("onclick", "this.form.submit()");
+      }, empty);
+      await page.click("#go", { noWaitAfter: true });
+      if (!empty) {
+        await waitForCredentialModal(page);
+        await clickModalButton(page, "Proceed once");
+      }
+      await expect.poll(() => sinks.approved.length, { timeout: 10_000 }).toBe(1);
+      expect(sinks.approved[0]).toContain("act=pay");
+    });
+  });
+}
+
+test("a script's own submit still goes out when the page cancels the button's @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await withVictimPage(false, async (page, sinks) => {
+    await page.evaluate(() => {
+      document.getElementById("login")!.setAttribute("onsubmit", "return false");
+      document.getElementById("go")!.setAttribute("onclick", "this.form.submit()");
+    });
+    await page.click("#go", { noWaitAfter: true });
+    await expect.poll(() => sinks.approved.length, { timeout: 10_000 }).toBe(1);
+    await page.waitForTimeout(1_000);
+    expect(sinks.approved).toHaveLength(1);
+  });
+});
+
 test("Proceed once: a formaction retarget in the resumed submit sends nothing to the attacker (#1084) @regression", async () => {
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
   await withVictimPage(true, async (page, sinks) => {

@@ -1476,6 +1476,7 @@ test.describe("Content Fingerprinting", () => {
     try {
       // The page has phishing kit signatures (16Shop, Telegram exfil).
       // Content fingerprinting should boost the credential guard score.
+      await page.fill('input[name="password"]', "testpassword123");
       await page.click('button[type="submit"]');
 
       await waitForCredentialModal(page, 6000);
