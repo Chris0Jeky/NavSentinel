@@ -320,6 +320,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-107 | #455 nothing runs on a page until you accept; one-button screen, badge, withdrawal | merged #1298 | OPEN — not run |
 | AI-108 | a site's own late move after a click is left alone; the hop off the site is still undone | branch `fix/same-site-late-move` | OPEN — not run |
 | AI-109 | #898 a form in a frame that takes the tab late is undone; ordinary embedded forms still work | branch `fix/898-child-form-rollback` | OPEN — not run |
+| AI-126 | company sign-ins opened from a link or a redirected address, and a bank's return after phone approval, are not undone; a later move to a stranger's site still is | branch `claude/fix/signin-redirects` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/ordinary-redirects.spec.ts`. Real payment sites stay with AI-109 |
 | AI-110 | "Proceed" on an undone move is remembered for that pair of sites, both ways | branch `feat/remember-proceed` | OPEN — not run |
 | AI-111 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
 | AI-112 | public suffix list of 2026-12-23: two owners under `co.fo` count as two sites, `sinaapp.com` counts as one | branch `chore/psl-refresh-2026-12-23` | OPEN — not run |

@@ -49,7 +49,7 @@ function createChromeMock(options: { deferSends?: boolean } = {}) {
       transitionQualifiers?: string[];
     }) => void
   >();
-  const tabCreated = createEvent<(tab: { id?: number; openerTabId?: number }) => void>();
+  const tabCreated = createEvent<(tab: { id?: number; openerTabId?: number; pendingUrl?: string }) => void>();
   const createdNavigationTarget = createEvent<
     (details: { tabId: unknown; sourceTabId: unknown; sourceFrameId: unknown; url?: string }) => void
   >();
@@ -582,6 +582,8 @@ describe("service worker rollback gating", () => {
       return mock;
     };
     const move = (mock: _ChromeMock, from: string, to: string, tabId = 5) => {
+      // Twice: a tab's first page may move on by itself at first.
+      mock.emitCommitted({ tabId, frameId: 0, url: from, transitionType: "link" });
       mock.emitCommitted({ tabId, frameId: 0, url: from, transitionType: "link" });
       mock.emitCommitted({
         tabId, frameId: 0, url: to, transitionType: "link", transitionQualifiers: ["client_redirect"]
@@ -653,6 +655,273 @@ describe("service worker rollback gating", () => {
       await import("../extension/src/sw/sw");
       await flushMicrotasks();
       expect(undone(mock, SHOP, PAY)).toBe(true);
+    });
+  });
+
+  describe("ordinary sign-in and payment redirects", () => {
+    const SCRIPT = ["client_redirect"];
+    const T0 = Date.parse("2026-03-17T12:00:00.000Z");
+    const boot = async (session: Record<string, unknown> = {}) => {
+      const mock = createChromeMock();
+      Object.assign(mock.chrome.storage.session._store, session);
+      vi.stubGlobal("chrome", mock.chrome as unknown as typeof globalThis.chrome);
+      await import("../extension/src/sw/sw");
+      await flushMicrotasks();
+      const move = (s: number, url: string, transitionType = "link", transitionQualifiers: string[] = []) => {
+        vi.setSystemTime(T0 + s * 1000);
+        mock.emitBeforeNavigate({ tabId: 5, frameId: 0, url });
+        mock.emitCommitted({ tabId: 5, frameId: 0, url, transitionType, transitionQualifiers });
+        return (mock.dispatchRuntimeMessage({ type: "ns-check-rollback" }, { tab: { id: 5 } }) as {
+          shouldRollback: boolean;
+        }).shouldRollback;
+      };
+      const click = (s: number, url: string) => {
+        vi.setSystemTime(T0 + s * 1000);
+        mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 5000 }, { tab: { id: 5, url } });
+      };
+      return { mock, move, click };
+    };
+    const APP = "https://app.corp.test/doc";
+    const LOGIN = "https://login.idp.test/authorize";
+    const SHOP = "https://shop.test/basket";
+    const BANK = "https://bank.test/approve";
+
+    it.each([
+      ["a typed address that the server redirects", "typed", ["from_address_bar", "server_redirect"]],
+      ["a bookmark that the server redirects", "auto_bookmark", ["server_redirect"]],
+      ["a link that opened a new tab", "link", []],
+      ["a link that opened a new tab, and that the server redirects", "link", ["server_redirect"]],
+    ])("lets the first page after %s go on to its sign-in page", async (_name, type, qualifiers) => {
+      const { move } = await boot();
+      expect(move(0, APP, type, qualifiers)).toBe(false);
+      expect(move(1, LOGIN, "link", SCRIPT)).toBe(false);
+      // Much later the page has no such freedom.
+      expect(move(30, "https://elsewhere.test/", "link", SCRIPT)).toBe(true);
+    });
+
+    it("still undoes a first page's move once it has been open for a while", async () => {
+      const { move } = await boot();
+      move(0, APP);
+      expect(move(6, LOGIN, "link", SCRIPT)).toBe(true);
+    });
+
+    it.each(["chrome://new-tab-page/", "chrome://newtab/", "file:///C:/links.html"])(
+      "does not claim to undo a link from %s, where it cannot return", async (page) => {
+        const { move, mock } = await boot();
+        move(0, page, "start_page");
+        expect(move(30, "https://mail.example/")).toBe(false);
+        mock.dispatchRuntimeMessage({ type: "ns-ready" }, { tab: { id: 5 } });
+        expect(mock.sentMessages.filter(({ message }) => (message as { type: string }).type === "ns-rollback")).toEqual([]);
+      });
+
+    it.each<[string, string, string[]]>([["a script", "link", SCRIPT], ["a form", "form_submit", []]])(
+      "lets the bank return to the shop long after the last click, by %s", async (_name, type, qualifiers) => {
+        const { move, click } = await boot();
+        move(0, SHOP, "typed", ["from_address_bar"]);
+        click(60, SHOP);
+        expect(move(60.3, "https://pay.test/3ds", "form_submit")).toBe(false);
+        expect(move(61, BANK, "link", SCRIPT)).toBe(false);
+        expect(move(120, "https://shop.test/thanks", type, qualifiers)).toBe(false);
+        expect(move(180, "https://elsewhere.test/", "link", SCRIPT)).toBe(true);
+      });
+
+    it.each([
+      ["https://www.google.com/search?q=shop", "https://sites.google.com/view/prize", true],
+      ["https://www.google.com/search?q=shop", "https://www.google.com/search?q=shop", false],
+      ["https://one.substack.com/p/1", "https://two.substack.com/p/2", true],
+      ["https://corp.sharepoint.com/links", "https://stranger.sharepoint.com/form", true],
+      ["https://www.shop.test/basket", "https://checkout.shop.test/thanks", false],
+    ])("from %s, a late move to %s is undone: %s", async (from, back, undone) => {
+      const { move, click } = await boot();
+      move(0, from, "typed", ["from_address_bar"]);
+      click(60, from);
+      expect(move(60.3, BANK)).toBe(false);
+      expect(move(120, back, "link", SCRIPT)).toBe(undone);
+    });
+
+    it("does not take a late move for the way back while the page that opened the tab can move it", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/offer";
+      const ready = (opener: boolean) => mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 5 } });
+      const visit = (opener: boolean) => {
+        move(0, SCAM, "typed", ["from_address_bar"]);
+        ready(opener);
+        click(1, SCAM);
+        move(1.2, BANK);
+        ready(opener);
+        return move(61, "https://scam.test/fake-bank", "link", SCRIPT);
+      };
+      expect(visit(true)).toBe(true);
+      expect(visit(false)).toBe(false);
+    });
+
+    it("knows the way back to a company's app after its own sign-in page", async () => {
+      const { move, click } = await boot();
+      const MAIL = "https://mail.google.com/mail/";
+      move(0, MAIL, "typed", ["from_address_bar"]);
+      click(60, MAIL);
+      expect(move(60.3, "https://accounts.google.com/signin")).toBe(false);
+      expect(move(61, LOGIN, "link", SCRIPT)).toBe(false);
+      expect(move(120, MAIL, "link", SCRIPT)).toBe(false);
+    });
+
+    it("forgets the way back once a window that the tab opened moves it", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/offer";
+      const visit = (opened: boolean) => {
+        move(0, SCAM, "typed", ["from_address_bar"]);
+        click(1, SCAM);
+        if (opened) mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
+        move(1.2, BANK);
+        if (opened) mock.dispatchRuntimeMessage({ type: "ns-dblclick-opener-nav", url: SCAM }, { tab: { id: 9 } });
+        return move(61, "https://scam.test/fake-bank", "link", SCRIPT);
+      };
+      expect(visit(true)).toBe(true);
+      expect(visit(false)).toBe(false);
+    });
+
+    it.each<[string, (mock: ReturnType<typeof createChromeMock>) => void, boolean]>([
+      ["can move the tab", (mock) => {
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 9 } });
+      }, true],
+      ["could move the tab before it loaded its next page", (mock) => {
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
+        for (const opener of [true, false]) mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 9 } });
+      }, true],
+      ["never loads, beside one that can't move the tab", (mock) => {
+        for (const tabId of [9, 10]) {
+          mock.chrome.webNavigation.onCreatedNavigationTarget
+            .emit({ tabId, sourceTabId: 5, sourceFrameId: 0, url: "https://scam.test/204" });
+        }
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 10 } });
+      }, true],
+      ["cannot move the tab", (mock) => {
+        mock.chrome.webNavigation.onCreatedNavigationTarget
+          .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "https://help.test/" });
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 9 } });
+      }, false],
+      ["starts at an extension's page", (mock) =>
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5, pendingUrl: "chrome-extension://abcdefghijklmnop/page.html" }), true],
+      ["the person opened as a new tab", (mock) =>
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5, pendingUrl: "chrome://newtab/" }), false],
+    ])("after a tab opened a window that %s, a late way back is judged so", async (_name, open, undone) => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/offer";
+      move(0, SCAM, "typed", ["from_address_bar"]);
+      open(mock);
+      click(1, SCAM);
+      expect(move(1.2, BANK)).toBe(false);
+      // Any other new tab makes the worker forget windows opened more than 10 seconds ago.
+      vi.setSystemTime(T0 + 30_000);
+      mock.chrome.tabs.onCreated.emit({ id: 12, openerTabId: 11 });
+      mock.dispatchRuntimeMessage({ type: "ns-dblclick-opener-nav", url: "https://scam.test/fake-bank" }, { tab: { id: 9 } });
+      expect(move(61, "https://scam.test/fake-bank", "link", SCRIPT)).toBe(undone);
+    });
+
+    it("starts over once the person types an address in a tab that a window could move", async () => {
+      const { mock, move, click } = await boot();
+      move(0, "https://help.test/", "typed", ["from_address_bar"]);
+      mock.chrome.webNavigation.onCreatedNavigationTarget
+        .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "about:blank" });
+      move(40, SHOP, "typed", ["from_address_bar"]);
+      click(60, SHOP);
+      expect(move(60.3, BANK)).toBe(false);
+      expect(move(120, "https://shop.test/thanks", "link", SCRIPT)).toBe(false);
+    });
+
+    it.each([[true, true], [false, false]])(
+      "lets a tab's first page move on only when no other page can move it (opener: %s)", async (opener, undone) => {
+        const { mock, move } = await boot();
+        mock.chrome.tabs.onCreated.emit({ id: 5, openerTabId: 4 });
+        // Another new tab after 10 seconds makes the worker forget how this one was opened.
+        vi.setSystemTime(T0 + 11_000);
+        mock.chrome.tabs.onCreated.emit({ id: 12, openerTabId: 11 });
+        expect(move(12, BANK)).toBe(false);
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 5 } });
+        expect(move(15, "https://scam.test/fake-bank", "link", SCRIPT)).toBe(undone);
+      });
+
+    it("lets an address typed later go on, also in a tab that its opener can move", async () => {
+      const { mock, move } = await boot();
+      const ready = () => mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 5 } });
+      mock.chrome.tabs.onCreated.emit({ id: 5, openerTabId: 4 });
+      move(0, SHOP);
+      ready();
+      move(300, APP, "typed", ["from_address_bar"]);
+      ready();
+      expect(move(302, LOGIN, "link", SCRIPT)).toBe(false);
+    });
+
+    it("remembers the shop when Chrome has stopped the worker in between", async () => {
+      const first = await boot();
+      first.move(0, SHOP, "typed", ["from_address_bar"]);
+      first.click(60, SHOP);
+      first.move(60.3, BANK);
+      await flushMicrotasks();
+      vi.resetModules();
+      const { move } = await boot(first.mock.chrome.storage.session._store);
+      expect(move(120, "https://shop.test/thanks", "link", SCRIPT)).toBe(false);
+    });
+
+    it("does not take a site it undid for one the person came from", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/win";
+      move(0, SHOP, "typed", ["from_address_bar"]);
+      expect(move(20, SCAM, "link", SCRIPT)).toBe(true);
+      mock.dispatchRuntimeMessage(
+        { type: "ns-begin-rollback", returnUrl: SHOP }, { tab: { id: 5, url: SCAM } });
+      click(20.4, SCAM); // Heedline allows its own way back.
+      move(20.5, SHOP, "link", SCRIPT);
+      expect(move(50, SCAM, "link", SCRIPT)).toBe(true);
+    });
+
+    it("does not let a page earn its way in by bouncing the tab through it", async () => {
+      const { move } = await boot();
+      const SCAM = "https://scam.test/win";
+      move(0, SHOP, "typed", ["from_address_bar"]);
+      expect(move(1, SCAM, "link", SCRIPT)).toBe(false);
+      expect(move(2, SHOP, "link", SCRIPT)).toBe(false);
+      expect(move(60, SCAM, "link", SCRIPT)).toBe(true);
+    });
+
+    it.each<[string, string, string[]]>([["a form", "form_submit", []], ["a script", "link", SCRIPT]])(
+      "does not let a page in that leaves by %s before its undo arrives", async (_name, type, qualifiers) => {
+        const { move, click } = await boot();
+        const SCAM = "https://scam.test/win";
+        move(0, "https://portal.test/", "typed", ["from_address_bar"]);
+        click(9, "https://portal.test/");
+        move(10, SHOP);
+        expect(move(60, SCAM, "link", SCRIPT)).toBe(true);
+        move(60.2, SHOP, type, qualifiers);
+        expect(move(120, SCAM, "link", SCRIPT)).toBe(true);
+      });
+
+    it("judges a move through an empty page from the page before it", async () => {
+      const { move, click } = await boot();
+      move(0, SHOP, "typed", ["from_address_bar"]);
+      click(20, SHOP);
+      move(20.1, "about:blank");
+      expect(move(40, "https://scam.test/", "link", SCRIPT)).toBe(true);
+    });
+
+    it("still knows the way back after a sign-in that went through two companies", async () => {
+      const { move, click } = await boot();
+      move(0, APP, "typed", ["from_address_bar"]);
+      click(20, APP);
+      move(20.2, LOGIN, "link", SCRIPT);
+      move(21, "https://second.test/login", "link", SCRIPT);
+      expect(move(60, LOGIN, "link", SCRIPT)).toBe(false);
+      expect(move(90, APP, "link", SCRIPT)).toBe(false);
+    });
+
+    it("forgets where the tab came from once the person types an address", async () => {
+      const { move, click } = await boot();
+      move(0, "https://ads.test/", "typed", ["from_address_bar"]);
+      click(10, "https://ads.test/");
+      move(10.3, SHOP);
+      move(30, "https://news.test/", "typed", ["from_address_bar"]);
+      expect(move(60, "https://ads.test/", "link", SCRIPT)).toBe(true);
     });
   });
 
@@ -2661,7 +2930,7 @@ describe("service worker rollback gating", () => {
         { tab: { id: 83 } }
       );
 
-      vi.setSystemTime(new Date("2026-03-17T12:00:02.000Z"));
+      vi.setSystemTime(new Date("2026-03-17T12:00:06.000Z"));
       mock.emitCommitted({
         tabId: 83, frameId: 0,
         url: "https://evil.test/redirected",
@@ -2697,7 +2966,7 @@ describe("service worker rollback gating", () => {
         { tab: { id: 84 } }
       );
 
-      vi.setSystemTime(new Date("2026-03-17T12:00:02.000Z"));
+      vi.setSystemTime(new Date("2026-03-17T12:00:06.000Z"));
       mock.emitCommitted({
         tabId: 84, frameId: 0,
         url: "https://evil.test/redirected",
