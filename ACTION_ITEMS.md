@@ -582,7 +582,8 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
 - **AI-98 (#1247):** dummy credentials only. On any https page you control (or a local page mapped to a public-looking
   host), add `<input type="password" id="i0118" name="passwd">` and click into it: a warning says Microsoft's sign-in
   form is served by that host. The same field on `https://login.microsoftonline.com/` (the real sign-in, password
-  step) shows nothing, and an ordinary site's password field shows nothing. A failure gets a revert PR for `fcc92793`.
+  step) shows nothing, and an ordinary site's password field shows nothing. `<input type="password" name="Passwd" jsname="YPqjbf">` warns the same way about Google's
+  form, and `https://accounts.google.com/` shows nothing. A failure gets a revert PR for `fcc92793`.
 
 - **AI-99 (#1256):** from a page you control (any non-Microsoft host), click a link to `https://microsoft.com/deviceloginus`: after the redirect to `login.microsoftonline.us/.../deviceauth`, a warning says that host sent you to a device sign-in page. Typing `microsoft.com/deviceloginus` in the address bar shows nothing. A failure gets a revert PR for `e82fb9e0`.
 

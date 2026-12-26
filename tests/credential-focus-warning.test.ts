@@ -247,6 +247,10 @@ describe("password-focus warning for a relayed Microsoft sign-in form (AiTM)", (
     await warnOnPasswordFocus("https://login.secure-docs-share.com/", google);
     expect(vi.mocked(showToast).mock.calls[0]?.[0].message).toContain("Google's sign-in form, but it is served by login.secure-docs-share.com, not by Google");
     expect(appendEvent).toHaveBeenCalledWith(expect.objectContaining({ reasons: ["RELAYED_GOOGLE_LOGIN", "PASSWORD_FOCUS_WARNING"] }));
+    // It says more than a warning about the address, so it wins there too.
+    vi.mocked(showToast).mockClear();
+    await warnOnPasswordFocus("https://accounts.google.com.secure-docs-share.com/", google);
+    expect(vi.mocked(showToast).mock.calls.map(([toast]) => toast.message)).toEqual([expect.stringContaining("Google's sign-in form")]);
   });
 
   it("warns at focus with no address signal, and never on an off-limits page", async () => {

@@ -112,9 +112,9 @@ export async function warnOnPasswordFocus(pageUrl: string, field?: HTMLInputElem
   const reason = focusWarningReason(pageUrl, await getTrustedDomains(), cfg);
   if (reason === undefined) return;
   const host = normalizeHost(new URL(pageUrl).hostname);
-  if (!reason) {
-    const brand = field && relayedLogin(field, host);
-    if (!brand) return;
+  // First, because it says more than the address does.
+  const brand = field && relayedLogin(field, host);
+  if (brand) {
     showToast({
       message: `Heedline: this is ${brand}'s sign-in form, but it is served by ${host}, not by ${brand}. Pages that relay ${brand}'s sign-in can take over your account even with MFA. Do not sign in here.`,
       timeoutMs: 0,
@@ -128,6 +128,7 @@ export async function warnOnPasswordFocus(pageUrl: string, field?: HTMLInputElem
     });
     return;
   }
+  if (!reason) return;
   // Warn and dismiss only (RI-01): no trust or allow action on page-injected UI.
   showToast({ message: focusWarningMessage(reason.code), timeoutMs: 12000 });
   // Existing warn-only credential kind; `trigger` tells it apart from a paste.

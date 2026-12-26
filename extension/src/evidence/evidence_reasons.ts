@@ -31,7 +31,7 @@ const JOURNAL_ONLY_EXPLANATIONS: Readonly<Record<string, string>> = {
   UNTRUSTED_DOMAIN: "This site is not on your trusted list",
   // content/credential_guard.ts ConsentFix paste guard.
   CONSENTFIX_PASTE_BLOCKED: "Stopped pasting a sign-in address with an access code from this computer",
-  // content/credential_focus_warning.ts: Microsoft's sign-in form (i0118/passwd) on another host.
+  // content/credential_focus_warning.ts: Microsoft's or Google's sign-in form on another host.
   RELAYED_MICROSOFT_LOGIN: "Microsoft's sign-in form was served by a site that is not Microsoft",
   RELAYED_GOOGLE_LOGIN: "Google's sign-in form was served by a site that is not Google",
   // content/credential_focus_warning.ts (#1170): marks the focus trigger (#1198).
