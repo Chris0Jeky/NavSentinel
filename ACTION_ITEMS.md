@@ -313,6 +313,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-100 | #1249 every frame asked for Picture-in-Picture state (hostile frames, blob and sandboxed frames, removed frames; #1244) | merge commit `ba17e96c` (merged 2026-10-30) | OPEN — not run |
 | AI-101 | #1252 meta-refresh credential signal fails closed on overflowing or cut refresh tags (#1241) | merge commit `bcff72dc` (merged 2026-10-30) | OPEN — not run |
 | AI-102 | #1246 and #1255 built pages without indentation, recompressed icons, compact manifest | merge commits `cc1700bc` and `2053f883` (merged 2026-10-30) | OPEN — not run |
+| AI-129 | a page that moves the tab again right after an undo is named in a message | branch `claude/fix/second-move-after-undo` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/ordinary-redirects.spec.ts`, "again right after an undo" |
 | AI-103 | #1260 loader re-arms its toast input fence and focus recorder after `document.open()` (#1244 item 2) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1260) (candidate until merged) | OPEN — not run |
 | AI-104 | #591 local journal assessments and minimized review export | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1264) (candidate until merged) | OPEN — not run |
 | AI-105 | #1293 popup header shows the real protection state; reasons in plain words | merge commit `e9a07aa4` (merged 2026-12-22) | OPEN — not run |

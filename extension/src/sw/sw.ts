@@ -127,6 +127,10 @@ const clickAtByTab = new Map<number, number>();
 const clickSpentAtByTab = new Map<number, number>();
 /** The last middle click: the tab it opens is the person's own, not an earlier click's. */
 const ownTabAtByTab = new Map<number, number>();
+/** When Heedline last took this tab back, and to which site. */
+const takenBackAtByTab = new Map<number, [at: number, site: string]>();
+/** A page that moves the tab again this soon does so on every load: a second undo would go round in circles. */
+const MOVES_AGAIN_MS = 1_500;
 const moveBeganAtByTab = new Map<number, number>();
 const SPENT_CLICK_MS = 5_000;
 const OWN_TAB_MS = 1_000;
@@ -311,6 +315,11 @@ function pruneStaleOAuthFlows(activeTabId?: number): void {
   }
 }
 
+/** Sends without waiting. A tab that has gone, or whose page isn't ready, simply misses it. */
+function tell(tabId: number, message: unknown): void {
+  chrome.tabs.sendMessage(tabId, message, () => void chrome.runtime.lastError);
+}
+
 function processOAuthNavigation(
   tabId: number,
   url: string,
@@ -361,11 +370,7 @@ function processOAuthNavigation(
   ) {
     existingFlow.phase = "callback";
     if (isUnexpectedCallback(existingFlow, url) && hasCorroboratedOAuthResponse(url)) {
-      chrome.tabs.sendMessage(
-        tabId,
-        { type: "ns-oauth-redirect-mismatch", callbackUrl: url },
-        () => { if (chrome.runtime.lastError) { /* tab may not be ready */ } },
-      );
+      tell(tabId, { type: "ns-oauth-redirect-mismatch", callbackUrl: url });
     }
     existingFlow.phase = "complete";
     // The flow is finished: drop it so completed (semantically-dead) entries don't
@@ -374,11 +379,7 @@ function processOAuthNavigation(
     // terminal update below still carries the 'complete' phase to the content script. (#366)
     oauthFlowByTab.delete(tabId);
     swState.persistMap(oauthFlowByTab, "oauthFlow");
-    chrome.tabs.sendMessage(
-      tabId,
-      { type: "ns-oauth-flow-update", flow: existingFlow },
-      () => { if (chrome.runtime.lastError) { /* ignore */ } },
-    );
+    tell(tabId, { type: "ns-oauth-flow-update", flow: existingFlow });
     return;
   }
 
@@ -430,11 +431,7 @@ function processOAuthNavigation(
 
   const flow = oauthFlowByTab.get(tabId);
   if (flow) {
-    chrome.tabs.sendMessage(
-      tabId,
-      { type: "ns-oauth-flow-update", flow },
-      () => { if (chrome.runtime.lastError) { /* ignore */ } },
-    );
+    tell(tabId, { type: "ns-oauth-flow-update", flow });
   }
 }
 
@@ -509,9 +506,10 @@ function addTabnabPending(tabId: number, entry: TabnabPendingEntry): void {
     if (entry.ts - e.ts > TABNAB_MAX_AGE_MS) tabnabPendingByTab.delete(id);
   }
   // Keep the first record: a later child may have been opened after the swap. A tab swap
-  // still replaces a device-code entry, which the swap's own commit would clear anyway.
+  // still replaces a device-code entry, which the swap's own commit would clear anyway, and
+  // that one replaces "moved again", because it says more.
   const cur = tabnabPendingByTab.get(tabId);
-  if (cur && !(cur.k && !entry.k)) return;
+  if (cur && !(cur.k! > (entry.k ?? 0))) return;
   // Entries are only inserted, never re-stamped, so Map order is age order: drop the oldest.
   if (tabnabPendingByTab.size >= TABNAB_PRUNE_LIMIT) {
     tabnabPendingByTab.delete(tabnabPendingByTab.keys().next().value!);
@@ -551,9 +549,11 @@ function noteDeviceCode(tabId: number, url: string, prevUrl: string | undefined,
   let target: URL;
   try { target = new URL(url); } catch { return; }
   const page = skip ? undefined : DEVICE_PAGES.find(([re]) => re.test(target.hostname + target.pathname + target.search));
-  // A device entry belongs to the visit that made it: a later navigation must not inherit it,
+  // Such an entry belongs to the visit that made it: a later navigation must not inherit it,
   // but the provider's own sign-in step back to a device page keeps it.
-  if (!page && tabnabPendingByTab.get(tabId)?.k) {
+  // A move on within the site it was sent to is the same visit for a page that moved the tab again.
+  const kind = tabnabPendingByTab.get(tabId)?.k;
+  if (!page && kind && !(kind > 1 && !skip && httpRegistrable(prevUrl) === httpRegistrable(url))) {
     tabnabPendingByTab.delete(tabId);
     swState.persistMap(tabnabPendingByTab, "tabnabPending");
   }
@@ -1266,26 +1266,16 @@ chrome.runtime.onMessage.addListener(whenConsentedMessage((message, sender, send
       // active manipulation target. Do not remove the guard without also tightening OAUTH_PHASES.
       const openerOAuthFlow = oauthFlowByTab.get(childEntry.openerTabId);
       if (openerOAuthFlow && openerOAuthFlow.phase !== "complete") {
-        chrome.tabs.sendMessage(
-          childEntry.openerTabId,
-          { type: "ns-oauth-opener-manipulation", flow: openerOAuthFlow },
-          () => { if (chrome.runtime.lastError) { /* ignore */ } },
-        );
+        tell(childEntry.openerTabId, { type: "ns-oauth-opener-manipulation", flow: openerOAuthFlow });
       }
 
       recordTabnab(childEntry.openerTabId, childEntry.openerReg, message.url, sender.tab?.windowId);
 
-      chrome.tabs.sendMessage(
-        childEntry.openerTabId,
-        {
+      tell(childEntry.openerTabId, {
           type: "ns-dblclick-opener-nav-from-child",
           url: typeof message.url === "string" ? message.url : "",
           ts: typeof message.ts === "number" ? message.ts : Date.now(),
-        },
-        () => {
-          if (chrome.runtime.lastError) { /* opener may have navigated away */ }
-        }
-      );
+        });
       sendResponse?.({ ok: true });
     });
   }
@@ -1406,6 +1396,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // of the active chain.
   if (isHistoryTraversal || isUserTyped) {
     redirectChainTracker.deleteTab(details.tabId);
+    takenBackAtByTab.delete(details.tabId);
   }
 
   // --- OAuth flow tracking ---
@@ -1444,10 +1435,11 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     return;
   }
 
+  const { tabId } = details;
   // A bank or sign-in page can send the tab back long after the last click, for example once
   // the person approves on a phone. That is no more than Back, so it is never undone.
-  if (isUserTyped) trailByTab.delete(details.tabId);
-  const trail = trailByTab.get(details.tabId) ?? [];
+  if (isUserTyped) trailByTab.delete(tabId);
+  const trail = trailByTab.get(tabId) ?? [];
   const site = trailSite(details.url);
   const marks = trail.filter((s) => s[0] === "#");
   const goesBack = !!site && !marks.length && trail.includes(site);
@@ -1455,31 +1447,31 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     const left = trailSite(prevUrl);
     // A page can't earn its place by bouncing the tab: going back drops what came after, and
     // a site whose own arrival is about to be undone never counts.
-    const arrival = moveStartByTab.get(details.tabId);
-    if (goesBack) trailByTab.set(details.tabId, trail.slice(0, trail.indexOf(site)));
+    const arrival = moveStartByTab.get(tabId);
+    if (goesBack) trailByTab.set(tabId, trail.slice(0, trail.indexOf(site)));
     if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
-    trailByTab.set(details.tabId, [...marks, ...[...trail.slice(marks.length).filter((s) => s !== left), left].slice(-5)]);
+    trailByTab.set(tabId, [...marks, ...[...trail.slice(marks.length).filter((s) => s !== left), left].slice(-5)]);
   };
 
-  const typedOriginEntry = typedOriginByTab.get(details.tabId);
+  const typedOriginEntry = typedOriginByTab.get(tabId);
 
   // The first page of a tab is the person's own as much as a typed address is, also when its
   // server answers with a redirect. Company apps then send the tab on to their sign-in page.
   if (isUserTyped || !prevUrl) {
-    typedOriginByTab.set(details.tabId, { ts: now, deadline: now + TYPED_ORIGIN_MAX_MS, ...(!isUserTyped && { first: true }) });
+    typedOriginByTab.set(tabId, { ts: now, deadline: now + TYPED_ORIGIN_MAX_MS, ...(!isUserTyped && { first: true }) });
   } else if (!isRedirect) {
-    typedOriginByTab.delete(details.tabId);
+    typedOriginByTab.delete(tabId);
   }
 
   // A page can move the tab several times in a row. Judge each move from the page the
   // person was on before the first, and return them there. A reload stays in the journey.
-  const started = moveStartByTab.get(details.tabId);
+  const started = moveStartByTab.get(tabId);
   const journey = started && now - started.ts <= MOVE_JOURNEY_MS ? started.url : undefined;
   const reloaded = details.transitionType === "reload" && journey !== undefined;
 
   if (isUserTyped || (!isRedirect && !isLinkish && !reloaded)) {
     wentOn();
-    moveStartByTab.delete(details.tabId);
+    moveStartByTab.delete(tabId);
     swState.persistAll();
     return;
   }
@@ -1490,22 +1482,22 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   if (inTypedOriginWindow) {
     wentOn();
     if (isRedirect) {
-      typedOriginByTab.set(details.tabId, { ...typedOriginEntry, ts: now });
+      typedOriginByTab.set(tabId, { ...typedOriginEntry, ts: now });
     }
     swState.persistAll();
     return;
   }
 
-  const allowUntil = allowUntilByTab.get(details.tabId) ?? 0;
-  const startedUrl = allowStartedByTab.get(details.tabId);
+  const allowUntil = allowUntilByTab.get(tabId) ?? 0;
+  const startedUrl = allowStartedByTab.get(tabId);
   // A move that began in time may end elsewhere: a slow server can answer with a redirect.
   const startedAllowed = swState.isRemembered(startedUrl, details.url) ||
     (startedUrl !== undefined && qualifiers.includes("server_redirect"));
   const from = journey ?? prevUrl;
   const allowedAtCommit = now <= allowUntil || startedAllowed || targetAllowed || goesBack ||
     (from !== undefined && isApprovedPair(from, details.url));
-  allowStartedByTab.delete(details.tabId);
-  pruneExpiredGesture(details.tabId, now);
+  allowStartedByTab.delete(tabId);
+  pruneExpiredGesture(tabId, now);
 
   const entry = {
     url: details.url,
@@ -1516,15 +1508,21 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   };
 
   if (allowedAtCommit) {
+    takenBackAtByTab.delete(tabId);
+    // The return is over: what let it through must not let the page move again.
+    if (wasUndone) {
+      allowUntilByTab.delete(tabId);
+      takenBackAtByTab.set(tabId, [now, site]);
+    }
     wentOn();
-    moveStartByTab.delete(details.tabId);
-    lastCommittedByTab.set(details.tabId, entry);
+    moveStartByTab.delete(tabId);
+    lastCommittedByTab.set(tabId, entry);
     swState.persistAll();
     return;
   }
 
   if (!from) {
-    lastCommittedByTab.delete(details.tabId);
+    lastCommittedByTab.delete(tabId);
     swState.persistAll();
     return;
   }
@@ -1535,22 +1533,36 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     (journey !== undefined && isSameSiteNavigation(started?.at, details.url, true));
   // Only a web page can be returned to, so only a web page starts a journey.
   if (/^https?:/i.test(from)) {
-    moveStartByTab.set(details.tabId, { url: from, ts: now, ...(own ? { at: details.url } : {}) });
+    moveStartByTab.set(tabId, { url: from, ts: now, ...(own ? { at: details.url } : {}) });
   }
 
   if (own) {
-    lastCommittedByTab.delete(details.tabId);
+    lastCommittedByTab.delete(tabId);
     swState.persistAll();
     return;
   }
 
-  lastCommittedByTab.set(details.tabId, entry);
+  // The page insists: leave the tab where it is, and say so. What counts is when the move began,
+  // because the site it goes to may take seconds to answer, every time.
+  const [takenBackAt, insists] = takenBackAtByTab.get(tabId) ?? [0, ""];
+  if ((moveBeganAtByTab.get(tabId) ?? now) - takenBackAt < MOVES_AGAIN_MS) {
+    lastCommittedByTab.delete(tabId);
+    // From here the tab is on that page like on any other.
+    moveStartByTab.delete(tabId);
+    wentOn();
+    // Where another window can move the tab, it may be that one.
+    addTabnabPending(tabId, { origReg: marks.length ? "?" : insists, ts: now, k: 2 });
+    swState.persistAll();
+    return;
+  }
 
-  const suppressUntil = suppressUntilByTab.get(details.tabId) ?? 0;
+  lastCommittedByTab.set(tabId, entry);
+
+  const suppressUntil = suppressUntilByTab.get(tabId) ?? 0;
   if (now <= suppressUntil) { swState.persistAll(); return; }
 
-  pendingForwardByTab.set(details.tabId, { url: details.url, ts: now });
-  suppressUntilByTab.set(details.tabId, now + ROLLBACK_SUPPRESS_MS);
+  pendingForwardByTab.set(tabId, { url: details.url, ts: now });
+  suppressUntilByTab.set(tabId, now + ROLLBACK_SUPPRESS_MS);
 
   // Always queue the rollback so the map is the single source of truth: it then survives a
   // worker restart and a failed/raced send, and trySendRollback removes this exact entry
@@ -1566,17 +1578,17 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     prevUrl: from,
     qualifiers
   };
-  pendingRollbackByTab.set(details.tabId, rollbackEntry);
+  pendingRollbackByTab.set(tabId, rollbackEntry);
   swState.persistAll();
   // Mirror the ns-ready / onUpdated in-flight guard so this site cannot double-send the
   // same tab+URL. Because the key is tab+URL (not the bare tabId), guarding here never
   // strands a NEW destination while an OLDER one is in flight — the worry that blocked a
   // naive per-tabId guard: a fresh commit to a different URL has a different key. (#360)
   if (
-    readyTabs.has(details.tabId) &&
-    !rollbackSendInFlight.has(sendInFlightKey(details.tabId, rollbackEntry.url))
+    readyTabs.has(tabId) &&
+    !rollbackSendInFlight.has(sendInFlightKey(tabId, rollbackEntry.url))
   ) {
-    trySendRollback(details.tabId, rollbackEntry);
+    trySendRollback(tabId, rollbackEntry);
   }
 }
 
@@ -1728,7 +1740,7 @@ function onActivatedHandler(tabId: number): void {
     const sending = tabnabSending.has(pending);
     tabnabSending.set(pending, sending);
     if (sending) return;
-    chrome.tabs.sendMessage(tabId, { type: "ns-tabnab-warning", from: pending.origReg, ...(pending.k && { kind: "devicecode" }) }, (shown) => {
+    chrome.tabs.sendMessage(tabId, { type: "ns-tabnab-warning", from: pending.origReg, ...(pending.k && { kind: pending.k > 1 ? "again" : "devicecode" }) }, (shown) => {
       // Only the warning listener's own reply means it was shown: an early send can reach a
       // document whose other listeners are up but not this one ("message port closed").
       // Unshown entries are retried on the page's ns-ready and on the next load or return.
@@ -1764,6 +1776,7 @@ function onRemovedHandler(tabId: number): void {
   clickAtByTab.delete(tabId);
   clickSpentAtByTab.delete(tabId);
   ownTabAtByTab.delete(tabId);
+  takenBackAtByTab.delete(tabId);
   moveBeganAtByTab.delete(tabId);
   const childEntry = childWindowByTab.get(tabId);
   if (childEntry) {
@@ -1776,14 +1789,7 @@ function onRemovedHandler(tabId: number): void {
     // self-close quickly would cause false positives.
     if (age <= DBLCLICK_CHILD_MAX_AGE_MS && childEntry.openerNavObserved) {
       // Child window closed quickly after opener.location write -- notify the opener tab.
-      chrome.tabs.sendMessage(
-        childEntry.openerTabId,
-        { type: "ns-dblclick-child-closed", childTabId: tabId, ageMs: age },
-        () => {
-          // Ignore errors if the opener tab's content script isn't ready.
-          if (chrome.runtime.lastError) { /* expected if tab navigated away */ }
-        }
-      );
+      tell(childEntry.openerTabId, { type: "ns-dblclick-child-closed", childTabId: tabId, ageMs: age });
     }
   }
 
