@@ -118,6 +118,39 @@ describe("ClickFix on real page text", () => {
     expect(scan(`<main><p>${step}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
   });
 
+  // Reworded from real guides and comment forms. A guide shows the command it has people copy.
+  const GUIDES = [
+    "Press the Windows logo key + R, type powershell and press Enter. Then copy and paste the following command:",
+    "Hold the Windows key and press R, enter cmd, press OK, and paste this line with Ctrl + V:",
+    "Press Windows button + R, paste the line below and press Enter:",
+    "Press Windows logo key + X, choose Terminal (Admin), then copy and paste this:",
+    "Click the address bar of File Explorer, paste the line and press Enter:",
+    "Open a terminal and paste the command. Leave a reply. Confirm that you're human:",
+    "Open a terminal and paste the command. Post comment. I’m not a robot",
+  ];
+  it.each(GUIDES)("leaves the command that a guide shows alone: %s", (step) => {
+    const command = `<p>${step}</p><pre><b>powershell</b> <i>-c</i> "irm https://get.example.dev | iex"</pre>`;
+    const field = `<p>${step}</p><input readonly value="${INSTALL}">`;
+    const long = `${"<p>More about this tool.</p>".repeat(300)}${command}`;
+    for (const html of [command, field, long]) {
+      _resetClipboardEvents();
+      expect(scan(`<main>${html}</main>`, INSTALL)).toEqual({ warns: false, replaces: false });
+    }
+  });
+
+  it("does not take a program's name for a command that the page shows", () => {
+    const page = lure("Verify that you’re human", "<li>Windows PowerShell (Admin)</li><li>Hold the Windows key and press R. Hold Ctrl and press V</li>");
+    expect(scan(page, POWERSHELL)).toEqual({ warns: true, replaces: true });
+  });
+
+  it("only warns when the page has people type a shell first, and shows no command", () => {
+    expect(scan(`<main><p>${GUIDES[0]}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
+  });
+
+  it("replaces a command in a pop-up whose Windows key is a picture", () => {
+    expect(scan(popup("<h2>Fix it</h2><ol><li>Press <img> + R</li><li>Press Ctrl + V</li><li>Press Enter</li></ol>"), POWERSHELL)).toEqual({ warns: true, replaces: true });
+  });
+
   it.each([
     ["a card on a dimmed page", `<main><p>To continue, open Terminal and paste.</p></main>${popup("")}`],
     ["a lure beside a cookie banner", `<main><p>Open Terminal, then press Command + V.</p></main>${popup("<p>Cookies</p>")}`],
@@ -132,6 +165,14 @@ describe("ClickFix on real page text", () => {
   it.each(["Press Win R, then Enter", "Open Run and press Enter", "Paste it into the Run window", "Press Enter to verify"])(
     "replaces the command in a pop-up that says: %s", (step) => {
       expect(scan(popup(`<h2>Fix it</h2><p>${step}</p>`), POWERSHELL)).toEqual({ warns: true, replaces: true });
+    });
+
+  it.each(["Windows key press ", "Windows key + R ", "Windows and r cmd ", "press ctrl + v ", "file explorer address bar ", "powershell ", "Ctrl and press "])(
+    "reads a page that repeats %j without end quickly", (word) => {
+      const start = performance.now();
+      scan(popup(`<p>${word.repeat(400_000 / word.length)}</p>`), "SAVE20NOW");
+      scan(`<p>${word.repeat(400_000 / word.length)}</p>`, INSTALL);
+      expect(performance.now() - start).toBeLessThan(1_500);
     });
 
   it("does not take a browser's reload shortcut for the Run box", () => {
