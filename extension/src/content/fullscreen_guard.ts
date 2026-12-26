@@ -17,6 +17,7 @@ const MAX_TEXT = 5000;
 const MAX_NODES = 2000;
 const MAX_EXITS_PER_PAGE = 20;
 const NOTIFY_INTERVAL_MS = 10_000;
+const COMPUTER = /(?<![a-z])(?:pc|(?:computer|ordinateur|ordenador|computadora?|computador)s?|windows|microsoft)(?![a-z])|パソコン|コンピュ|マイクロソフト/i;
 /** A contained video/canvas covering at least this share of the element is media. */
 const MEDIA_SHARE = 0.5;
 
@@ -28,9 +29,12 @@ const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
 // exam and kiosk pages use legitimately). A match needs two distinct weight-2 phrases or a
 // total of 3, so one stray phrase beside a support number never triggers.
 // All gaps are bounded, so a hostile page cannot trigger catastrophic backtracking.
-const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
-  // Plain "windows" only with "was": "pop-up windows have been blocked", "Windows is locked while it updates".
-  [/\b(?:(?:your (?:windows )?(?:computer|pc|device|browser|system|windows)|access to this (?:pc|computer))\s{1,3}(?:has been|is|was|have been)|windows\s{1,3}(?:has been|was))\s{1,3}(?:locked|blocked|infected|compromised|disabled)/i, 2],
+const SCARE: ReadonlyArray<readonly [phrase: RegExp, weight: number, besideComputer?: true]> = [
+  [/\byour (?:windows )?(?:computer|pc|device|browser|system|windows)\s{1,3}(?:has been|is|was|have been)\s{1,3}(?:locked|blocked|infected|compromised|disabled)/i, 2],
+  // A company's own lock and error screens say these too, so they weigh less. Plain "windows" only
+  // with "was": "pop-up windows have been blocked", "Windows is locked while it updates".
+  [/\b(?:access to this (?:pc|computer)\s{1,3}(?:has been|is|was)|windows\s{1,3}(?:has been|was))\s{1,3}(?:locked|blocked|infected|compromised|disabled)(?!\s(?:by|from)\b)/i, 1],
+  [/\bthreats?\s{1,3}(?:was\s|were\s)?(?:detected|found)/i, 1],
   [/\b(?:virus(?:es)?|malware|spyware|trojan)s?\s{1,3}(?:detected|found|alert|warning)/i, 2],
   [/\bcall\s{1,3}(?:(?:microsoft|windows|apple|google|chrome|security|tech|technical)\s{1,3}){1,2}(?:support|helpline|center|centre|team|department)/i, 2],
   [/\bdo\s{1,3}not\s{1,3}(?:close|restart|shut\s?down|turn\s{1,3}off|ignore)/i, 1],
@@ -40,21 +44,23 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\b(?:trojan|spyware|pornographic)/i, 1],
   // Kits follow the browser's language: the same phrases in German, French, Spanish, Italian,
   // Portuguese, Dutch and Japanese. "This PC is locked for the exam" stays out here too: with
-  // words in between, or after "access to this PC", only the past tense counts.
-  [/(?:\b(?:ihr(?:en)?|votre|su|tu|[ts]uo|seu|uw)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|computadora?|equipo|computador)\s(?:(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?|(?:ist|est|está|è|is)\s)|(?:auf diesen|accès à ce|ac+es+o a (?:est[ae]|questo)|tot deze)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|equipo|computador)\s(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?)(?:gesperrt|blockiert|infi[zc]|bloqu|verrouill|infe[ct]t|blocc|geblokk|vergrend)/i, 2],
-  [/\b(?:v[ií]r(?:us|en)|malware|spyware|trojan)\S*\s(?:wurden? |a été |è stato |foi )?(?:erkannt|gefunden|détecté|detectad|rilevat|trovat|gevonden)|(?:detectado|détecté|rilevato)\s(?:une?\s|um\s)?v[ií]rus/i, 2],
-  [/(?:rufen sie|(?<!n['’])appelez|contacte[zr]?|kontaktieren sie|\bllame|chiam[ai]|contatta|\bligue|\bbel)\s(?!nie|jamais|nunca|mai)[^.!?]{0,40}\b(?:microsoft|windows)/i, 2],
-  [/aus sicherheitsgründen|pour (?:des raisons|votre) (?:de )?sécurité|por (?:motivos|razones|razões) de seg|per motivi di sicur|om veiligheids|セキュリティ上の理由/i, 1],
+  // words in between, or after "access to this PC", only the past tense counts. A ward's notice about
+  // a virus gives safety reasons too, so those two count only where the text names a computer.
+  [/(?:\b(?:ihr(?:en)?|votre|su|tu|[ts]uo|seu|uw)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|computadora?|equipo|computador)\s(?:(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?|(?:ist|est|está|è|is)\s)|(?:auf diesen|accès à ce|ac+es+o a (?:est[ae]|questo)|tot deze)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|equipo|computador)\s(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?)(?:gesperrt|blockiert|infi[zc]|bloqu|verrouill|infe[ct]t|ge[iï]nfec|blocc|geblokk|vergrend)/i, 2],
+  [/\b(?:v[ií]r(?:us|en)|malware|spyware|trojan)\S{0,12}\s(?:wurden? |a été |è stato |foi )?(?:erkannt|gefunden|détecté|detectad|rilevat|trovat|gevonden)|(?:detectado|détecté|rilevato)\s(?:une?\s|um\s)?v[ií]rus/i, 2, true],
+  [/(?:rufen sie|(?<!n['’])appelez|contacte[zr]?|kontaktieren sie|\bllame|chiam[ai]|contatta|\bligue\s(?:\S{1,12}\s){0,2}para|\bbel(?=\s(?:nu|direct|onmiddellijk|meteen|met|de|het|onze?|gratis)\s|\s(?:microsoft|windows[\s-](?:support|ondersteuning|helpdesk))))\s(?!nie|jamais|nunca|mai)[^.!?]{0,40}\b(?:microsoft|windows)/i, 2],
+  [/aus sicherheitsgründen|pour (?:des raisons|votre) (?:de )?sécurité|por (?:motivos|razones|razões) de seg|per motivi di sicur|om veiligheids|セキュリティ上の理由/i, 1, true],
   [/schlie(?:ß|ss)en sie[^.]{0,25} nicht|\bne (?:fermez|redémarrez)|n['’]éteignez|\bno (?:cierre|apague)|\bnon (?:chiud|spegn)|\bnão (?:fech|deslig)|\bsluit\s[^.]{0,25} niet|閉じないで/i, 1],
   [/(?:PCへのアクセス|(?:お使い|あなた)の(?:PC|パソコン|コンピュ))[^。]{0,40}(?:ロック|ブロック|感染)(?!した場合)/, 2],
-  [/(?:ウ[イィ]ルス|木馬|スパイウェア)[^。]{0,15}(?:検出|感染)(?!した場合)/, 2],
+  [/(?:ウ[イィ]ルス|木馬|スパイウェア)[^。]{0,15}(?:検出|感染)(?!した場合)/, 2, true],
   [/(?:マイクロソフト|microsoft|windows)\s?の?\s?サポート(?:センター|に連絡|に電話)/i, 2],
 ];
 
-// US/CA toll-free, UK freephone, generic +country-code numbers, then national ones.
+// US/CA toll-free, UK freephone, and generic +country-code numbers, then national ones. A bare 1800123456 is an event
+// number or a time as often as an Australian or Irish phone number, so those must be set apart.
 const PHONE: readonly RegExp[] = [
   /(?<!\d)(?:\+?1[\s.-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/,
-  /(?<![\dx])(?:0(?:80[08]|900)|\(?1[\s.-]?[38]00\)?)[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
+  /(?<![\dx])(?:0(?:80[08]|900)|\(1[\s.-]?[38]00\)|1[\s.-]?[38]00(?=[\s.-]))[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
   /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}(?!\d)/,
   // National numbers of 9 to 12 digits, written in groups: 050-5555-0199, 09 70 55 01 99,
   // 030/5555 0199 or 01.86.55.01.99, but no date (8 digits, or 01-02-2026 10:30), no time or
@@ -127,8 +133,9 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
   const text = boundedText(el);
   let total = 0;
   let strong = 0;
-  for (const [re, w] of SCARE) {
-    if (!re.test(text)) continue;
+  const computer = COMPUTER.test(text);
+  for (const [re, w, besideComputer] of SCARE) {
+    if ((besideComputer && !computer) || !re.test(text)) continue;
     total += w;
     if (w === 2) strong++;
   }

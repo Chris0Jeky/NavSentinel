@@ -69,7 +69,7 @@ describe("isScarewareFullscreen", () => {
     "Your computer has been locked. Virus detected. Call 1300 555 014",
     "Your computer has been locked. Virus detected. Call (1800) 555 014",
     "Your Windows PC has been blocked. Virus detected. Call 1 800 555 014",
-    "Access to this computer has been blocked. Error code 0x80070005. Call 1-800-555-0142",
+    "Windows has been locked. Threat found. Firewall breach. Do not restart. Call 1800-555-014",
   ])("flags reported scam wording: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
   });
@@ -78,6 +78,11 @@ describe("isScarewareFullscreen", () => {
     "Windows was blocked from restarting by an update. Help desk: +1-855-555-0142",
     "Exam in progress. Pop-up windows have been blocked. Do not close this window. Support: 1-800-555-0142",
     "Windows is locked while updates install. Do not turn off your PC. Help desk: 1-800-555-0142",
+    "Access to this PC has been blocked. Do not turn off the computer. Help desk: 1300 555 014",
+    "Access to this computer was blocked by the firewall. Error code 5. Help desk: 1-800-555-0142",
+    "Windows was blocked from starting. Error code 0xc000000f. Do not turn off your PC. Help desk: 1-800-555-0142",
+    "Virus detected and removed. Firewall event 1800123456.",
+    "Malware detected at 1800123456. Error code 7. Firewall on.",
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
   ])("leaves a help desk's own notice alone: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
@@ -94,6 +99,9 @@ describe("isScarewareFullscreen", () => {
     ["Italian", "Il tuo computer è stato bloccato. Virus rilevato. Chiama il supporto Microsoft: 800 555 019"],
     ["Portuguese", "Seu computador foi bloqueado. Vírus detectado. Ligue para o suporte da Microsoft: 0800 555 0199"],
     ["Dutch", "Uw computer is geblokkeerd. Virus gevonden. Bel Microsoft: 085-555 0199"],
+    ["Dutch", "Uw computer is geïnfecteerd. Bel nu met Windows Support: 020 555 0199"],
+    ["Dutch", "Uw pc is geblokkeerd. Bel direct Microsoft op 020 555 0199"],
+    ["Portuguese", "Seu PC está bloqueado. Ligue agora para o suporte do Windows: 0800 555 0199"],
     ["Japanese", "Windowsセキュリティ。このPCへのアクセスはセキュリティ上の理由からブロックされています。トロイの木馬スパイウェアに感染。Windowsサポートに連絡してください：050-5555-0199"],
     ["Japanese", "ウイルスが検出されました。このウィンドウを閉じないでください。マイクロソフトサポートセンター (050) 5555-0199"],
     ["German", "Ihr Windows-Computer ist blockiert! Viren gefunden. Schliessen Sie diese Seite nicht. Hilfe: 030/5555 0199"],
@@ -123,6 +131,17 @@ describe("isScarewareFullscreen", () => {
     "ウイルスに感染した場合は、マイクロソフトサポートに連絡せず情報システム部へ: 03-5555-0199",
     "Your computer has been locked. Virus detected. Example shown 01.02.2026 10:30",
     "Your computer has been locked. Virus detected. Example shown 01-02-2026 10:30",
+    // "ligue" also means "switch on", and Italian "bel" means "nice".
+    "Seu computador está bloqueado para a aula. Ligue o Windows às 9h. Suporte: 0800 555 0199",
+    "Benvenuti! Il tuo computer è bloccato durante la lezione. Un bel Windows nuovo vi aspetta. Info: 02 5555 0199",
+    // Ward notices: a virus, a safety reason and a number, but no computer.
+    "Station 3: Virus gefunden. Aus Sicherheitsgründen kein Besuch. Schließen Sie diese Tür nicht. Auskunft: 030 5555 0199",
+    "Service 3 : virus détecté. Pour des raisons de sécurité, visites suspendues. Ne fermez pas cette porte. Accueil : 01 86 55 01 99",
+    "Planta 3: virus detectado. Por motivos de seguridad no hay visitas. No cierre esta puerta. Información: 900 555 019",
+    "Reparto 3: virus rilevato. Per motivi di sicurezza niente visite. Non chiudere la porta. Informazioni: 02 5555 0199",
+    "Ala 3: vírus detectado. Por motivos de segurança não há visitas. Não feche esta porta. Informações: 0800 555 0199",
+    "Afdeling 3: virus gevonden. Om veiligheidsredenen geen bezoek. Sluit deze deur niet. Inlichtingen: 020 555 0199",
+    "３階病棟でウイルス感染が検出されました。セキュリティ上の理由により面会できません。扉を閉じないでください。03-5555-0199",
   ])("leaves an ordinary full-screen notice in another language alone: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
   });
