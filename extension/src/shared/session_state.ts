@@ -58,6 +58,8 @@ export interface AllowTargetEntry {
 export interface TypedOriginEntry {
   ts: number;
   deadline: number;
+  /** A new tab's first page, not an address the person entered. */
+  first?: boolean;
 }
 
 export interface PendingRollbackEntry {

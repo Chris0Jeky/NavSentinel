@@ -5,7 +5,7 @@ import { EVENT_LOG_KEY, type EventLogEntry } from "../extension/src/shared/stora
 vi.mock("../extension/src/sw/consent_gate", () => import("./helpers/consented_gate"));
 
 type RuntimeMessage = Record<string, unknown>;
-type RuntimeSender = { tab?: { id?: number; url?: string; openerTabId?: number }; frameId?: number };
+type RuntimeSender = { tab?: { id?: number; url?: string }; frameId?: number };
 type SendResponse = (response?: unknown) => void;
 
 type _ChromeMock = ReturnType<typeof createChromeMock>;
@@ -49,7 +49,7 @@ function createChromeMock(options: { deferSends?: boolean } = {}) {
       transitionQualifiers?: string[];
     }) => void
   >();
-  const tabCreated = createEvent<(tab: { id?: number; openerTabId?: number }) => void>();
+  const tabCreated = createEvent<(tab: { id?: number; openerTabId?: number; pendingUrl?: string }) => void>();
   const createdNavigationTarget = createEvent<
     (details: { tabId: unknown; sourceTabId: unknown; sourceFrameId: unknown; url?: string }) => void
   >();
@@ -766,7 +766,7 @@ describe("service worker rollback gating", () => {
 
       it("names no page when another window may have moved the tab", async () => {
         const { mock, move, warnings } = await start();
-        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 9, openerTabId: 5 } });
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
         move(21.2, SCAM, "link", SCRIPT);
         expect(await warnings()).toEqual([{ ...WARNING, from: "?" }]);
       });
@@ -904,15 +904,24 @@ describe("service worker rollback gating", () => {
         mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
         mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 9 } });
       }, true],
-      ["answered so slowly that its creation is forgotten", (mock) =>
-        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 9, openerTabId: 5 } }), true],
-      ["is empty", (mock) => mock.chrome.webNavigation.onCreatedNavigationTarget
-        .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "about:blank" }), true],
+      ["could move the tab before it loaded its next page", (mock) => {
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5 });
+        for (const opener of [true, false]) mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 9 } });
+      }, true],
+      ["never loads, beside one that can't move the tab", (mock) => {
+        for (const tabId of [9, 10]) {
+          mock.chrome.webNavigation.onCreatedNavigationTarget
+            .emit({ tabId, sourceTabId: 5, sourceFrameId: 0, url: "https://scam.test/204" });
+        }
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 10 } });
+      }, true],
       ["cannot move the tab", (mock) => {
         mock.chrome.webNavigation.onCreatedNavigationTarget
           .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "https://help.test/" });
-        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 9, openerTabId: 5 } });
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 9 } });
       }, false],
+      ["the person opened as a new tab", (mock) =>
+        mock.chrome.tabs.onCreated.emit({ id: 9, openerTabId: 5, pendingUrl: "chrome://newtab/" }), false],
     ])("after a tab opened a window that %s, a late way back is judged so", async (_name, open, undone) => {
       const { mock, move, click } = await boot();
       const SCAM = "https://scam.test/offer";
@@ -942,10 +951,24 @@ describe("service worker rollback gating", () => {
       "lets a tab's first page move on only when no other page can move it (opener: %s)", async (opener, undone) => {
         const { mock, move } = await boot();
         mock.chrome.tabs.onCreated.emit({ id: 5, openerTabId: 4 });
-        expect(move(0, BANK)).toBe(false);
-        mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 5, openerTabId: 4 } });
-        expect(move(3, "https://scam.test/fake-bank", "link", SCRIPT)).toBe(undone);
+        // Another new tab after 10 seconds makes the worker forget how this one was opened.
+        vi.setSystemTime(T0 + 11_000);
+        mock.chrome.tabs.onCreated.emit({ id: 12, openerTabId: 11 });
+        expect(move(12, BANK)).toBe(false);
+        mock.dispatchRuntimeMessage({ type: "ns-ready", opener }, { tab: { id: 5 } });
+        expect(move(15, "https://scam.test/fake-bank", "link", SCRIPT)).toBe(undone);
       });
+
+    it("lets an address typed later go on, also in a tab that its opener can move", async () => {
+      const { mock, move } = await boot();
+      const ready = () => mock.dispatchRuntimeMessage({ type: "ns-ready", opener: true }, { tab: { id: 5 } });
+      mock.chrome.tabs.onCreated.emit({ id: 5, openerTabId: 4 });
+      move(0, SHOP);
+      ready();
+      move(300, APP, "typed", ["from_address_bar"]);
+      ready();
+      expect(move(302, LOGIN, "link", SCRIPT)).toBe(false);
+    });
 
     it("remembers the shop when Chrome has stopped the worker in between", async () => {
       const first = await boot();
