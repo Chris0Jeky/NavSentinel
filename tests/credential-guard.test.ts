@@ -581,7 +581,7 @@ describe("credential_guard", () => {
       expect(resumed).toHaveBeenCalledTimes(2);
     });
 
-    it("goes on with another button pressed while the first is checked", async () => {
+    it("sends the last of two buttons pressed while the form is checked", async () => {
       mockShouldPrompt.mockReturnValue(false);
       const form = createPasswordForm();
       const resumed = vi.fn();
@@ -590,7 +590,7 @@ describe("credential_guard", () => {
       form.append(forgot, signIn);
       form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: forgot }));
       await dispatchSubmit(form, signIn);
-      expect(resumed.mock.calls.map(([button]) => button)).toEqual([forgot, signIn]);
+      expect(resumed.mock.calls.map(([button]) => button)).toEqual([signIn]);
     });
 
     it("lets go of a form whose check hangs", async () => {
@@ -598,7 +598,9 @@ describe("credential_guard", () => {
       const form = createPasswordForm();
       const resumed = vi.fn();
       stubRequestSubmit(form, resumed);
-      mockGetSettings.mockReturnValueOnce(new Promise(() => {}));
+      const settings = await mockGetSettings();
+      let answer!: () => void;
+      mockGetSettings.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve(settings); }));
       const now = vi.spyOn(Date, "now");
       const start = 1_000_000;
       now.mockReturnValue(start);
@@ -608,6 +610,10 @@ describe("credential_guard", () => {
       now.mockReturnValue(start + 5_001);
       await dispatchSubmit(form);
       now.mockRestore();
+      expect(resumed).toHaveBeenCalledTimes(1);
+      // The first check answers after all: the form has gone.
+      answer();
+      await flushMicrotasks();
       expect(resumed).toHaveBeenCalledTimes(1);
     });
 

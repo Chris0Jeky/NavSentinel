@@ -443,10 +443,6 @@ async function blockIfActionMutated(
   return true;
 }
 
-/** A submit that is already stopped, for handleSubmit to judge. */
-const heldSubmit = (target: HTMLFormElement, submitter: Element | null): SubmitEvent =>
-  ({ target, submitter, preventDefault() {}, stopImmediatePropagation() {} }) as unknown as SubmitEvent;
-
 /** Forms whose held submit is being checked: the button pressed, and when. */
 const inCheck = new WeakMap<HTMLFormElement, { by: HTMLElement | null; at: number }>();
 /** A check that hangs must not lock the form. */
@@ -561,10 +557,10 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     const isHttpsOk = risk.page.isHttps && risk.action.isHttps;
     const pageSite = risk.page.registrableDomain || risk.page.host;
 
-    if (
+    const asks =
       // An opaque page has no trusted identity; enabled guards must prompt.
-      risk.page.host &&
-      (empty || !shouldPromptCredentialSubmit({
+      !risk.page.host ||
+      shouldPromptCredentialSubmit({
         mode: cfg.mode,
         riskScore: risk.score,
         pageTrusted: risk.page.isTrusted,
@@ -572,8 +568,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
         isHttpsOk,
         crossSite,
         config: cfg
-      }))
-    ) {
+      });
+    if (!asks || (empty && risk.page.host)) {
       // P5-B1 (#236): record the silently-passed credential form so the journal
       // and tuning corpus capture safe-form ground truth, not just blocked
       // submits. Await the SW-backed append before resubmitting so the normal
@@ -595,14 +591,14 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       if (await blockIfActionMutated(form, submitter, assessedActionUrl, pageSite, risk.page.url)) {
         return;
       }
-      // Someone typed a password in the meantime: judge the form again, now with it.
-      if (empty && holdsPassword(form)) {
-        inCheck.delete(form);
-        void handleSubmit(heldSubmit(form, submitter));
+      // A later press took over while this check hung: that one sends the form.
+      if (inCheck.get(form) !== held) return;
+      // Unless someone typed a password in the meantime: then the question comes after all.
+      if (!(asks && holdsPassword(form))) {
+        resumeSubmit(form, submitter, { empty });
         return;
       }
-      resumeSubmit(form, submitter, { empty });
-      return;
+      decided = false;
     }
 
     // #227.4: guard the pre-modal log so a storage hiccup here cannot throw the
@@ -963,7 +959,12 @@ type FormNavigateEvent = Event & { sourceElement?: Element | null; userInitiated
   const credential = !!form && isPasswordForm(form);
   if (!credential && !documentRewritten()) return;
   n.preventDefault();
-  if (credential) void handleSubmit(heldSubmit(form, s === form ? null : s ?? null));
+  if (credential) void handleSubmit({
+    target: form,
+    submitter: s === form ? null : s,
+    preventDefault() {},
+    stopImmediatePropagation() {}
+  } as unknown as SubmitEvent);
 });
 
 // #1228: inside a web component `submit` and `formdata` never leave its shadow root. The
