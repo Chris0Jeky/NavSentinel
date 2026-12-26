@@ -64,6 +64,15 @@ describe("focusWarningReason (#1170)", () => {
     expect(code("https://paypal-community.com/login")).toBeNull();
   });
 
+  it.each(["paypa1.com", "rnicrosoft.com", "g00gle.com", "xn--80ak6aa92e.com"])(
+    "warns when the whole name is a brand in look-alike characters: %s", (host) => {
+      expect(code(`https://${host}/login`)).toBe("BRAND_KEYWORD_DOMAIN");
+    });
+
+  it("leaves a brand's own spelling and hyphenated ordinary names alone", () => {
+    for (const host of ["paypal.com", "block-chain.com", "stripe.de"]) expect(code(`https://${host}/login`)).toBeNull();
+  });
+
   it("exempts intranet names: single-label hosts and reserved private suffixes", () => {
     for (const url of ["http://intranet/", "http://nas:5000/", "http://printer.local/", "http://router.lan/",
       "http://wiki.internal/", "http://nas.home.arpa/", "http://hr.intranet/", "http://mail.corp/"]) {
@@ -170,8 +179,8 @@ describe("credential_guard password-focus hook", () => {
       return el;
     };
     // happy-dom has no trusted events; mark a user focus the way Chrome does.
-    const focus = (el: Element, trusted = true): void => {
-      const ev = new FocusEvent("focusin", { bubbles: true, composed: true });
+    const focus = (el: Element, trusted = true, type = "focusin"): void => {
+      const ev = new Event(type, { bubbles: true, composed: true });
       Object.defineProperty(ev, "isTrusted", { value: trusted });
       el.dispatchEvent(ev);
     };
@@ -185,7 +194,8 @@ describe("credential_guard password-focus hook", () => {
     await settle();
     expect(showToast).not.toHaveBeenCalled();
 
-    focus(field("password"));
+    // The page focused the field before the guard loaded: typing is the first thing it sees.
+    focus(field("password"), true, "input");
     await vi.waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     expect(vi.mocked(showToast).mock.calls[0]![0]).toEqual({
       message: focusWarningMessage("NON_HTTPS_PAGE"),
