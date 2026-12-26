@@ -686,45 +686,86 @@ describe("service worker rollback gating", () => {
     const SHOP = "https://shop.test/basket";
     const BANK = "https://bank.test/approve";
 
-    it("says so when a page moves the tab again right after it was taken back", async () => {
-      const { mock, move, click } = await boot();
+    describe("a page that moves the tab again right after it was taken back", () => {
       const NEWS = "https://news.test/story";
       const SCAM = "https://scam.test/win";
-      const warnings = () => mock.sentMessages.map((sent) => sent.message as RuntimeMessage)
-        .filter((message) => message.type === "ns-tabnab-warning");
-      const takeBack = (s: number) => {
-        vi.setSystemTime(T0 + s * 1000);
-        const sender = { tab: { id: 5, url: SCAM } };
-        mock.dispatchRuntimeMessage({ type: "ns-begin-rollback", returnUrl: NEWS }, sender);
-        mock.dispatchRuntimeMessage({ type: "ns-store-forward", url: SCAM, returnUrl: NEWS }, sender);
-        mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 1500 }, sender);
-        mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url: NEWS, ttlMs: 10_000 }, sender);
-        expect(move(s + 0.4, NEWS, "link", SCRIPT)).toBe(false);
+      const EVIL = "https://evil.test/";
+      const start = async () => {
+        const { mock, move, click } = await boot();
+        const takeBack = (s: number, from = SCAM, to = NEWS) => {
+          vi.setSystemTime(T0 + s * 1000);
+          const sender = { tab: { id: 5, url: from } };
+          mock.dispatchRuntimeMessage({ type: "ns-begin-rollback", returnUrl: to }, sender);
+          mock.dispatchRuntimeMessage({ type: "ns-store-forward", url: from, returnUrl: to }, sender);
+          mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 1500 }, sender);
+          mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url: to, ttlMs: 10_000 }, sender);
+          expect(move(s + 0.4, to, "link", SCRIPT)).toBe(false);
+        };
+        /** The warnings sent once the page has loaded. */
+        const warnings = async (url = SCAM) => {
+          mock.chrome.tabs.get = vi.fn(async () => ({ id: 5, url, status: "complete", active: true })) as never;
+          mock.emitTabUpdated(5, { status: "complete" }, { url, active: true } as never);
+          await flushMicrotasks();
+          return mock.sentMessages.map((sent) => sent.message as RuntimeMessage)
+            .filter((message) => message.type === "ns-tabnab-warning");
+        };
+        move(0, NEWS, "typed", ["from_address_bar"]);
+        expect(move(20, SCAM, "link", SCRIPT)).toBe(true);
+        takeBack(20.5);
+        return { move, click, takeBack, warnings };
       };
-      const load = async () => {
-        mock.chrome.tabs.get = vi.fn(async () => ({ id: 5, url: SCAM, status: "complete", active: true })) as never;
-        mock.emitTabUpdated(5, { status: "complete" }, { url: SCAM, active: true } as never);
-        await flushMicrotasks();
-      };
+      const WARNING = { type: "ns-tabnab-warning", from: "news.test", kind: "again" };
 
-      move(0, NEWS, "typed", ["from_address_bar"]);
-      expect(move(20, SCAM, "link", SCRIPT)).toBe(true);
-      takeBack(20.5);
-      // At once: it is left there with a warning, also one hop further on.
-      expect(move(21.2, SCAM, "link", SCRIPT)).toBe(false);
-      await load();
-      expect(warnings()).toEqual([{ type: "ns-tabnab-warning", from: "news.test", kind: "again" }]);
+      it("is left there with a warning, and undone as before when it waits", async () => {
+        const { move, takeBack, warnings } = await start();
+        expect(move(21.2, SCAM, "link", SCRIPT)).toBe(false);
+        expect(await warnings()).toEqual([WARNING]);
 
-      // Later it is undone as before, and a click after a return is the person's own.
-      move(40, NEWS, "typed", ["from_address_bar"]);
-      expect(move(60, SCAM, "link", SCRIPT)).toBe(true);
-      takeBack(60.5);
-      expect(move(63, SCAM, "link", SCRIPT)).toBe(true);
-      takeBack(63.5);
-      click(64.2, NEWS);
-      expect(move(64.5, SCAM)).toBe(false);
-      await load();
-      expect(warnings()).toHaveLength(1);
+        move(40, NEWS, "typed", ["from_address_bar"]);
+        expect(move(60, SCAM, "link", SCRIPT)).toBe(true);
+        takeBack(60.5);
+        expect(move(63, SCAM, "link", SCRIPT)).toBe(true);
+        expect(await warnings()).toHaveLength(1);
+      });
+
+      it("does not count a click, Back or an address typed after the return", async () => {
+        const { move, click, warnings } = await start();
+        click(21.1, NEWS);
+        expect(move(21.3, SCAM)).toBe(false);
+        expect(await warnings()).toEqual([]);
+        for (const [type, qualifier] of [["link", "forward_back"], ["typed", "from_address_bar"]] as const) {
+          vi.resetModules();
+          const again = await start();
+          again.move(21.2, "https://old.test/", type, [qualifier]);
+          again.move(21.8, SCAM, "link", SCRIPT);
+          expect(await again.warnings()).toEqual([]);
+        }
+      });
+
+      it("keeps the warning when that site moves on within itself before it has loaded", async () => {
+        const { move, warnings } = await start();
+        move(21.2, SCAM, "link", SCRIPT);
+        move(21.4, "https://www.scam.test/prize", "link", SCRIPT);
+        expect(await warnings()).toEqual([WARNING]);
+      });
+
+      it.each([
+        ["is reloaded", 26, SCAM, "reload", []],
+        ["moves within its own site", 23.5, "https://www.scam.test/prize", "link", SCRIPT],
+        ["goes back after an approval on a phone", 50, NEWS, "link", SCRIPT],
+      ])("then treats the page like any other when it %s", async (_name, s, url, type, qualifiers) => {
+        const { move } = await start();
+        move(21.2, SCAM, "link", SCRIPT);
+        expect(move(s, url, type, [...qualifiers])).toBe(false);
+      });
+
+      it("returns the tab to where it was left, not to the page that goes round in circles", async () => {
+        const { move, takeBack } = await start();
+        move(21.2, SCAM, "link", SCRIPT);
+        expect(move(23.5, EVIL, "link", SCRIPT)).toBe(true);
+        takeBack(24, EVIL, SCAM);
+        expect(move(24.8, EVIL, "link", SCRIPT)).toBe(false);
+      });
     });
 
     it.each([

@@ -540,7 +540,9 @@ function noteDeviceCode(tabId: number, url: string, prevUrl: string | undefined,
   const page = skip ? undefined : DEVICE_PAGES.find(([re]) => re.test(target.hostname + target.pathname + target.search));
   // Such an entry belongs to the visit that made it: a later navigation must not inherit it,
   // but the provider's own sign-in step back to a device page keeps it.
-  if (!page && tabnabPendingByTab.get(tabId)?.k) {
+  // A move on within the site it was sent to is the same visit for a page that moved the tab again.
+  const kind = tabnabPendingByTab.get(tabId)?.k;
+  if (!page && kind && !(kind > 1 && !skip && httpRegistrable(prevUrl) === httpRegistrable(url))) {
     tabnabPendingByTab.delete(tabId);
     swState.persistMap(tabnabPendingByTab, "tabnabPending");
   }
@@ -1380,6 +1382,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // of the active chain.
   if (isHistoryTraversal || isUserTyped) {
     redirectChainTracker.deleteTab(details.tabId);
+    takenBackAtByTab.delete(details.tabId);
   }
 
   // --- OAuth flow tracking ---
@@ -1489,6 +1492,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   };
 
   if (allowedAtCommit) {
+    takenBackAtByTab.delete(details.tabId);
     // The return is over: what let it through must not let the page move again.
     if (wasUndone) {
       allowUntilByTab.delete(details.tabId);
@@ -1525,6 +1529,9 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // The page insists: leave the tab where it is, and say so.
   if (now - (takenBackAtByTab.get(details.tabId) ?? 0) < MOVES_AGAIN_MS) {
     lastCommittedByTab.delete(details.tabId);
+    // From here the tab is on that page like on any other.
+    moveStartByTab.delete(details.tabId);
+    wentOn();
     addTabnabPending(details.tabId, { origReg: httpRegistrable(from), ts: now, k: 2 });
     swState.persistAll();
     return;
