@@ -310,6 +310,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-94 | #1238 approvals refused under PiP and after short blurs; per-load subframe focus latch (#1236) | merge commit `8a866350` (merged 2026-10-30) | OPEN — not run |
 | AI-95 | #1243 loader-level blur/focus fence and tab-wide PiP relay (#1242) | merge commit `a6fff55d` (merged 2026-10-30) | OPEN — not run |
 | AI-96 | #1141 MAIN-world bridge and guards use natives captured at document start | merge commit `4d0b1dc4` (merged 2026-10-30) | WAIVED on agent evidence (D-2026-12-22-A) |
+| AI-132 | a search button in the same form as an untouched, empty password box asks nothing | branch `claude/fix/empty-password-box` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "empty password box" |
 | AI-100 | #1249 every frame asked for Picture-in-Picture state (hostile frames, blob and sandboxed frames, removed frames; #1244) | merge commit `ba17e96c` (merged 2026-10-30) | OPEN — not run |
 | AI-101 | #1252 meta-refresh credential signal fails closed on overflowing or cut refresh tags (#1241) | merge commit `bcff72dc` (merged 2026-10-30) | OPEN — not run |
 | AI-102 | #1246 and #1255 built pages without indentation, recompressed icons, compact manifest | merge commits `cc1700bc` and `2053f883` (merged 2026-10-30) | OPEN — not run |

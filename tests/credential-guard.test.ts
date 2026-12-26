@@ -126,6 +126,7 @@ function createPasswordForm(action?: string): HTMLFormElement {
   if (action) form.setAttribute("action", action);
   const pw = document.createElement("input");
   pw.type = "password";
+  pw.value = "typed";
   form.appendChild(pw);
   document.body.appendChild(form);
   return form;
@@ -155,6 +156,7 @@ function createPlainForm(): HTMLFormElement {
 function createPasswordInput(): HTMLInputElement {
   const input = document.createElement("input");
   input.type = "password";
+  input.value = "typed";
   document.body.appendChild(input);
   return input;
 }
@@ -323,6 +325,18 @@ describe("credential_guard", () => {
       }
     });
 
+    it("leaves a form alone while its password box is empty and nobody has been in it", async () => {
+      const form = createPasswordForm("https://evil.com/collect");
+      const password = form.querySelector("input")!;
+      password.value = "";
+      expect((await dispatchSubmit(form)).defaultPrevented).toBe(false);
+      expect(mockShowModal).not.toHaveBeenCalled();
+      // Once the person was in it, the page may have moved what they typed.
+      password.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
+      expect((await dispatchSubmit(form)).defaultPrevented).toBe(true);
+      expect(mockShowModal).toHaveBeenCalled();
+    });
+
     it.each(["elements", "item", "length"])("finds an external password despite a named %s control", async (name) => {
       const form = createPlainForm();
       form.id = "external-login";
@@ -405,6 +419,7 @@ describe("credential_guard", () => {
       const form = document.createElement("form");
       const pw = document.createElement("input");
       pw.type = "password";
+      pw.value = "typed";
       pw.disabled = true;
       form.appendChild(pw);
       document.body.appendChild(form);
@@ -421,6 +436,7 @@ describe("credential_guard", () => {
       decoy.disabled = true;
       const real = document.createElement("input");
       real.type = "password";
+      real.value = "typed";
       real.name = "pw";
       form.appendChild(decoy);
       form.appendChild(real);
@@ -1492,6 +1508,7 @@ describe("credential_guard", () => {
       document.body.appendChild(form);
       const pw = document.createElement("input");
       pw.type = "password";
+      pw.value = "typed";
       pw.setAttribute("form", "loginform"); // associated, not a descendant
       document.body.appendChild(pw);
 
@@ -1546,6 +1563,7 @@ describe("credential_guard", () => {
       form.setAttribute("action", "https://bank.example/login");
       const pw = document.createElement("input");
       pw.type = "password";
+      pw.value = "typed";
       form.appendChild(pw);
       document.body.appendChild(form);
       const attacker = document.createElement("form");
@@ -2259,6 +2277,7 @@ describe("credential_guard", () => {
           await dispatchSubmit(form, btn);
           expect(navigate(btn, "https://evil.com/collect", true).defaultPrevented).toBe(true);
           pw.type = "password";
+          pw.value = "typed";
           await dispatchSubmit(form, btn);
           btn.remove(); // a detached submitter has form === null
           expect(navigate(btn, "https://evil.com/collect", true).defaultPrevented).toBe(true);

@@ -107,8 +107,11 @@ function isPasswordForm(form: HTMLFormElement): boolean {
       }
     }
     queryPasswordInputs(form).forEach((el) => seen.add(el));
+    // An empty field that nobody has been in sends no password: a search or "forgot password"
+    // button in the same form as a login box. One the person was in is remembered above.
     return Array.from(seen).some(
       (el) => el instanceof HTMLInputElement &&
+        domProperty(HTMLInputElement.prototype, el, "value") !== "" &&
         isCredentialField(el) &&
         !domProperty(HTMLInputElement.prototype, el, "disabled")
     );

@@ -345,6 +345,15 @@ test("silent allow: a formdata-time retarget is ignored by the browser (#1084) @
   });
 });
 
+test("a search button in a form with an empty password box asks nothing @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await withVictimPage(true, async (page, sinks) => {
+    await page.evaluate(() => { (document.getElementById("password") as HTMLInputElement).value = ""; });
+    await page.click("#go", { noWaitAfter: true });
+    await expect.poll(() => sinks.approved.length, { timeout: 10_000 }).toBe(1);
+  });
+});
+
 test("Proceed once: a formaction retarget in the resumed submit sends nothing to the attacker (#1084) @regression", async () => {
   test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
   await withVictimPage(true, async (page, sinks) => {
