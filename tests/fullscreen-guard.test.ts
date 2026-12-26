@@ -69,7 +69,9 @@ describe("isScarewareFullscreen", () => {
     "Your computer has been locked. Virus detected. Call 1300 555 014",
     "Your computer has been locked. Virus detected. Call (1800) 555 014",
     "Your Windows PC has been blocked. Virus detected. Call 1 800 555 014",
-    "Windows has been locked. Threat found. Firewall breach. Do not restart. Call 1800-555-014",
+    "Your PC is infected. Hackers can see your bank passwords and photos. Call our engineers: (312) 555-0143",
+    "This computer is blocked. If you close this page your files will be lost. Ring 020 7946 0999",
+    "Microsoft Security Warning. Spyware was found on this device. Phone the Microsoft technical department on 1300 555 014",
   ])("flags reported scam wording: %s", (text) => {
     expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
   });
@@ -82,6 +84,12 @@ describe("isScarewareFullscreen", () => {
     "Access to this computer was blocked by the firewall. Error code 5. Help desk: 1-800-555-0142",
     "Windows was blocked from starting. Error code 0xc000000f. Do not turn off your PC. Help desk: 1-800-555-0142",
     "Threats detected: 3. Virus detected: 0. Endpoint dashboard. Support 1-800-555-0142",
+    "Scan complete. No threats found. Trojan definitions up to date. Firewall active. Support: 1-800-555-0100",
+    "This PC has been locked by Northfield IT Services after unusual activity. Do not restart it. Call the IT help desk now: 1-800-555-0142",
+    "Contact technical support. Trouble with Windows, a virus or a blocked account? Our technicians are here all day: 1-800-555-0151",
+    "3 threats were found and removed. Your computer is protected. Windows Defender Firewall is on. Support: 1-888-555-0163",
+    "Security training, slide 7: a page says \u201cYour computer is infected, call Microsoft support now or lose your files\u201d. Close it and tell us: (312) 555-0184",
+    "What victims see: \"This computer is blocked. Hackers have your passwords. Call Windows Support: (312) 555-0199.\" How would you respond?",
     "Virus detected and removed. Firewall event 1800123456.",
     "Malware detected at 1800123456. Error code 7. Firewall on.",
     "This PC is locked for the exam. Do not close this window. Exam support: 1800 555 014",
@@ -92,11 +100,9 @@ describe("isScarewareFullscreen", () => {
   // The same scam follows the browser's language, with a number that looks local.
   it.each([
     ["German", "Windows-Defender-Sicherheitscenter. Der Zugriff auf diesen PC wurde aus Sicherheitsgründen gesperrt. Trojaner-Spyware. Rufen Sie den Windows-Support an: 0800 555 0199"],
-    ["German", "Ihr Computer wurde blockiert. Virus gefunden. Schließen Sie dieses Fenster nicht. Tel. 0322 1095 5501"],
     ["French", "Votre ordinateur a été bloqué. Virus détecté. Ne fermez pas cette page. Appelez le support Microsoft au 09 70 55 01 99"],
     ["French", "L'accès à ce PC a été bloqué pour des raisons de sécurité. Contactez le support Windows : 01.86.55.01.99"],
     ["Spanish", "Su equipo ha sido bloqueado. Llame al soporte técnico de Microsoft: 900 555 019"],
-    ["Spanish", "Se ha detectado un virus en su ordenador. Su ordenador está bloqueado. No apague el equipo. +34 900 555 019"],
     ["Italian", "Il tuo computer è stato bloccato. Virus rilevato. Chiama il supporto Microsoft: 800 555 019"],
     ["Portuguese", "Seu computador foi bloqueado. Vírus detectado. Ligue para o suporte da Microsoft: 0800 555 0199"],
     ["Dutch", "Uw computer is geblokkeerd. Virus gevonden. Bel Microsoft: 085-555 0199"],
@@ -105,7 +111,6 @@ describe("isScarewareFullscreen", () => {
     ["Portuguese", "Seu PC está bloqueado. Ligue agora para o suporte do Windows: 0800 555 0199"],
     ["Japanese", "Windowsセキュリティ。このPCへのアクセスはセキュリティ上の理由からブロックされています。トロイの木馬スパイウェアに感染。Windowsサポートに連絡してください：050-5555-0199"],
     ["Japanese", "ウイルスが検出されました。このウィンドウを閉じないでください。マイクロソフトサポートセンター (050) 5555-0199"],
-    ["German", "Ihr Windows-Computer ist blockiert! Viren gefunden. Schliessen Sie diese Seite nicht. Hilfe: 030/5555 0199"],
     ["German", "Der Zugriff auf diesen Computer wurde gesperrt. Kontaktieren Sie den Windows Support: 0322–1095–5501"],
     ["French", "Votre PC est infecté. N’éteignez pas l’ordinateur. Contactez le support Windows au 01 86 55 01 99"],
     ["Spanish", "Su computadora ha sido bloqueada por motivos de seguridad. No apague. Soporte Microsoft: 900 55 01 99"],
@@ -135,6 +140,16 @@ describe("isScarewareFullscreen", () => {
     // "ligue" also means "switch on", and Italian "bel" means "nice".
     "Seu computador está bloqueado para a aula. Ligue o Windows às 9h. Suporte: 0800 555 0199",
     "Benvenuti! Il tuo computer è bloccato durante la lezione. Un bel Windows nuovo vi aspetta. Info: 02 5555 0199",
+    // Locked, a virus and "don't close" are what a company's own lock says too.
+    "Ihr Computer wurde blockiert. Virus gefunden. Schließen Sie dieses Fenster nicht. Tel. 0322 1095 5501",
+    "Se ha detectado un virus en su ordenador. Su ordenador está bloqueado. No apague el equipo. +34 900 555 019",
+    "Ihr Windows-Computer ist blockiert! Viren gefunden. Schliessen Sie diese Seite nicht. Hilfe: 030/5555 0199",
+    "Ihr Computer wurde von der IT-Abteilung gesperrt. Verdacht auf Virus. Aus Sicherheitsgründen nicht ausschalten. Rufen Sie sofort an: 030 5555 0199",
+    "Votre ordinateur a été bloqué par le service informatique. Virus détecté. N'éteignez pas le poste. Appelez le 01 86 55 01 99",
+    "Su equipo ha sido bloqueado por el departamento de informática. Virus detectado. Llame a soporte: 900 555 019",
+    "Contactez l'accueil si Windows est bloqué. Un virus a été détecté hier. 01 86 55 01 99",
+    "Ligue o computador para usar o Windows. O seu PC está bloqueado até às 9h. 0800 555 0199",
+    "Überprüfung beendet. Kein Virus gefunden. Trojaner-Definitionen aktuell. Windows ist geschützt. Hotline: 030 5555 0199",
     // An IT notice, and a screen that locked itself.
     "Rufen Sie die IT an, falls Windows nicht startet. Aus Sicherheitsgründen den PC nicht ausschalten. 030 5555 0199",
     "Appelez le service informatique si Windows ne démarre pas. Pour des raisons de sécurité, n'éteignez pas le PC. 01 86 55 01 99",

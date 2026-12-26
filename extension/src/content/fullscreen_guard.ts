@@ -17,7 +17,6 @@ const MAX_TEXT = 5000;
 const MAX_NODES = 2000;
 const MAX_EXITS_PER_PAGE = 20;
 const NOTIFY_INTERVAL_MS = 10_000;
-const COMPUTER = /(?<![a-z])(?:pc|(?:computer|ordinateur|ordenador|computadora?|computador)s?|windows|microsoft)(?![a-z])|パソコン|コンピュ|マイクロソフト/i;
 /** A contained video/canvas covering at least this share of the element is media. */
 const MEDIA_SHARE = 0.5;
 
@@ -29,12 +28,8 @@ const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
 // exam and kiosk pages use legitimately). A match needs two distinct weight-2 phrases or a
 // total of 3, so one stray phrase beside a support number never triggers.
 // All gaps are bounded, so a hostile page cannot trigger catastrophic backtracking.
-const SCARE: ReadonlyArray<readonly [phrase: RegExp, weight: number, besideComputer?: true]> = [
+const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
   [/\byour (?:windows )?(?:computer|pc|device|browser|system|windows)\s{1,3}(?:has been|is|was|have been)\s{1,3}(?:locked|blocked|infected|compromised|disabled)/i, 2],
-  // A company's own lock and error screens say these too, so they weigh less. Plain "windows" only
-  // with "was": "pop-up windows have been blocked", "Windows is locked while it updates".
-  [/\b(?:access to this (?:pc|computer)\s{1,3}(?:has been|is|was)|windows\s{1,3}(?:has been|was))\s{1,3}(?:locked|blocked|infected|compromised|disabled)(?!\s(?:by|from)\b)/i, 1],
-  [/\bthreats?\s{1,3}(?:was\s|were\s)?(?:detected|found)(?!:?\s*\d)/i, 1],
   [/\b(?:virus(?:es)?|malware|spyware|trojan)s?\s{1,3}(?:detected|found|alert|warning)/i, 2],
   [/\bcall\s{1,3}(?:(?:microsoft|windows|apple|google|chrome|security|tech|technical)\s{1,3}){1,2}(?:support|helpline|center|centre|team|department)/i, 2],
   [/\bdo\s{1,3}not\s{1,3}(?:close|restart|shut\s?down|turn\s{1,3}off|ignore)/i, 1],
@@ -42,32 +37,60 @@ const SCARE: ReadonlyArray<readonly [phrase: RegExp, weight: number, besideCompu
   [/\berror\s{1,3}code/i, 1],
   [/\bfirewall/i, 1],
   [/\b(?:trojan|spyware|pornographic)/i, 1],
-  // Kits follow the browser's language: the same phrases in German, French, Spanish, Italian,
-  // Portuguese, Dutch and Japanese. "This PC is locked for the exam" stays out here too: with
-  // words in between, or after "access to this PC", only the past tense counts. A screen that locked itself after some minutes stays out too. A ward's notice about
-  // a virus gives safety reasons too, so those two count only where the text names a computer.
-  [/(?![^.!?]{0,110}(?:ina[ck]ti|inat+iv|minut))(?:\b(?:ihr(?:en)?|votre|su|tu|[ts]uo|seu|uw)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|computadora?|equipo|computador)\s(?:(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?|(?:ist|est|está|è|is)\s)|(?:auf diesen|accès à ce|ac+es+o a (?:est[ae]|questo)|tot deze)\s(?:windows[\s-])?(?:computer|pc|ordinateur|ordenador|equipo|computador)\s(?:wurde|a été|ha sido|è stato|foi|werd)\s(?:[^.!?]{1,40}\s)?)(?:gesperrt|blockiert|infi[zc]|bloqu|verrouill|infe[ct]t|ge[iï]nfec|blocc|geblokk|vergrend)/i, 2],
-  [/\b(?:v[ií]r(?:us|en)|malware|spyware|trojan)\S{0,12}\s(?:wurden? |a été |è stato |foi )?(?:erkannt|gefunden|détecté|detectad|rilevat|trovat|gevonden)|(?:detectado|détecté|rilevato)\s(?:une?\s|um\s)?v[ií]rus/i, 2, true],
-  [/(?:rufen sie|(?<!n['’])appelez|contacte[zr]?|kontaktieren sie|\bllame|chiam[ai]|contatta|\bligue\s(?:\S{1,12}\s){0,2}para|\bbel(?=\s(?:nu|direct|onmiddellijk|meteen|met|de|het|onze?|gratis)\s|\s(?:microsoft|windows[\s-](?:support|ondersteuning|helpdesk))))\s(?!nie|jamais|nunca|mai)(?:(?!\s(?:falls|wenn|si|se|als|quando|cuando|lorsque)\s)[^.!?,]){0,40}\b(?:microsoft|windows)/i, 2],
-  [/aus sicherheitsgründen|pour (?:des raisons|votre) (?:de )?sécurité|por (?:motivos|razones|razões) de seg|per motivi di sicur|om veiligheids|セキュリティ上の理由/i, 1, true],
-  [/schlie(?:ß|ss)en sie[^.]{0,25} nicht|\bne (?:fermez|redémarrez)|n['’]éteignez|\bno (?:cierre|apague)|\bnon (?:chiud|spegn)|\bnão (?:fech|deslig)|\bsluit\s[^.]{0,25} niet|閉じないで/i, 1],
-  [/(?![^。]{0,60}無操作)(?:PCへのアクセス|(?:お使い|あなた)の(?:PC|パソコン|コンピュ))[^。]{0,40}(?:ロック|ブロック|感染)(?!した場合)/, 2],
-  [/(?:ウ[イィ]ルス|木馬|スパイウェア)[^。]{0,15}(?:検出|感染)(?!した場合)/, 2, true],
-  [/(?:マイクロソフト|microsoft|windows)\s?の?\s?サポート(?:センター|に連絡|に電話)/i, 2],
 ];
 
-// US/CA toll-free, UK freephone, and generic +country-code numbers, then national ones. A bare 1800123456 is an event
+// The phrases above are what kits said word for word, and they change. What stays is the story: your
+// computer is locked or infected, and either "Microsoft" wants to be called, or your passwords are
+// being stolen, or closing the page makes it worse. A company's own lock screen, an antivirus result
+// and an exam tell only the first half. Kits follow the browser's language, so the same parts are
+// known in German, French, Spanish, Portuguese, Italian, Dutch and Japanese.
+const THEIR_COMPUTER = "(?<![a-z])(?:computer|pc|device|rechner|gerät|ordinateur|appareil|ordenador|equipo|computadora?|computador|dispositivo|aparelho|apparaat|laptop|système|sistema|system|windows)(?![a-z])";
+const LOCKED = "gesperrt|blockiert|infizier|bloqu[eé]|bloqueado|verrouill|infect|infett|bloccat|geblokk|vergrendel|besmet|geïnfect";
+const MALWARE = "vir(?:us|en)|vírus|malware|spyware|schadsoftware|trojan|troyan|cavalo de tr|cheva[lu]x? de tr|espion|espía|espião|bedrohung|menace|amenaza|ameaça|minaccia|bedreiging";
+const FOUND = "gefunden|erkannt|détect|detect|detet|rilevat|trovat|gevonden|aangetroffen|encontrad";
+const TROUBLE: readonly RegExp[] = [
+  /\b(?:computer|pc|mac|laptop|device|system|windows)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked|at\srisk)\b|\b(?:blocked|locked)\s(?:this|your)\s(?:computer|pc|mac|laptop|device)\b|\bfirewall\sbreach|\bvirus(?:es)?\son\s(?:this|your)\b|\bsuspicious\s(?:network\s)?(?:activity|connections?)/i,
+  /\b(?:virus(?:es)?|malware|spyware|trojans?|riskware|threats?)\b[^.!?]{0,40}\b(?:detected|found|active|infect\w*)\b/i,
+  new RegExp(`${THEIR_COMPUTER}[^.!?]{0,60}(?:${LOCKED})|(?:${LOCKED})[^.!?]{0,40}${THEIR_COMPUTER}|(?:${MALWARE})[^.!?]{0,40}(?:${FOUND})|(?:${FOUND})[^.!?]{0,30}(?:${MALWARE})`, "i"),
+  /(?:PC|パソコン|コンピュータ|端末)[^。]{0,40}(?:ロック|ブロック|感染|停止)(?!した場合)|(?:ウ[イィ]ルス|スパイウェア|トロイ|脅威)[^。]{0,20}(?:検出|感染|見つか)(?!した場合)/i,
+  // "The following is being stolen from this device": a bank's "card stolen?" names no device.
+  new RegExp(`(?:\\bstolen|gestohlen|volées?|roba(?:ndo|d[oa]s)|roubados|rubat[ei]|gestolen)\\b[^]{0,200}${THEIR_COMPUTER}|${THEIR_COMPUTER}[^.!?]{0,60}(?:stolen|gestohlen|gestolen)|盗まれ[^]{0,150}コンピュータ`, "i"),
+];
+const RISK = String.raw`\b(?:risk|stolen|steal(?:ing)?|exposed|danger|loss|hackers?|hacked|will\sbe\s(?:deleted|lost))\b`;
+const VALUABLES = String.raw`\b(?:passwords?|credit\scard|bank(?:ing)?|photos|webcam|identity|your\s(?:files|data)|personal\s(?:data|files|information|details))\b`;
+const THEIR_RISK = "gefahr|gestohlen|hacker|danger|\\bvolé|pirat|peligro|roba[dn]|roubad|risc[oh]|perigo|pericol|rubat|rischi|gevaar|gestolen|verlor|perd(?:u|ida|er|ere)\\b";
+const THEIR_VALUABLES = "passw[oö]rt|contraseñ|senhas?\\b|mots? de passe|password|wachtwoord|bankdaten|bancari|bancaire|bancári|bankgegevens|kreditkart|carte (?:de crédit|bancaire)|tarjeta de crédito|cartão de crédito|carta di credito|creditcard|fotos?\\b|photos|\\bfoto\\b|webcam|cámara web|câmara";
+const BRAND = "(?:microsoft|windows|apple|mac)";
+const PRESSURE: readonly RegExp[] = [
+  new RegExp(`${BRAND}[\\s-]{1,2}(?:support|assist|ondersteun|warn|alert|waarsch|sicherheitscenter|hotline|helpline|techni|help)|(?:support|soporte|suporte|supporto|assistance|assistenza|asistencia|assistência|abteilung|service technique|departamento técnico|reparto tecnico|afdeling|centro de seguridad|central de segurança|centre de sécurité|centro sicurezza|advertencia|alerta|avviso|aviso|warnung|waarschuwing|hotline|técnicos?|techniciens?|tecnici|ayuda|ajuda|aide|aiuto)\\s(?:técnico\\s|technique\\s|tecnico\\s)?(?:(?:von|de|da|do|di|van|para)\\s)?${BRAND}\\b|\\b(?:rufen sie|kontaktieren sie|appelez|contactez|llame a|contacte con|ligue para|contacte|chiam[ai]|contatt[ai]|(?<!un )bel)\\s(?!nie|nicht|pas|jamais|nunca|mai)(?:(?!(?:si|se|als|falls|wenn|quando|cuando|quand)\\s)\\S{1,10}\\s){0,3}${BRAND}\\b`, "i"),
+  new RegExp(`(?:${THEIR_RISK})[^.!?]{0,110}(?:${THEIR_VALUABLES})|(?:${THEIR_VALUABLES})[^.!?]{0,90}(?:${THEIR_RISK})`, "i"),
+  /ignorieren sie|ignorez|no ignore\b|não ignore\b|non ignorare|\bnegeer|(?:wenn sie|si vous|si|se|als u)\s(?:diese seite schlie|fermez cette|cierra esta|fechar est[ae]|chiudi questa|deze pagina sluit)/i,
+  /(?:windows|microsoft|マイクロソフト)[^。]{0,12}(?:サポート|テクニカル|警告|セキュリティセンター)|(?:盗|危険|ハッカー|消去)[^。]{0,60}(?:パスワード|クレジットカード|銀行|写真|カメラ)|(?:パスワード|クレジットカード|銀行|写真|カメラ)[^。]{0,60}(?:盗|危険|ハッカー)|無視しない|(?:ページ|画面)を閉じると/i,
+  /\b(?:microsoft|windows|apple|google|norton|mcafee)\s(?:certified\s|technical\s|security\s|tech\s){0,2}(?:support|help\s?line|department|technicians?|engineers?|warning|alert)\b|\bwindows\s(?:defender\s)?security\scent(?:er|re)\b/i,
+  new RegExp(`${RISK}[^.!?]{0,90}${VALUABLES}|${VALUABLES}[^.!?]{0,60}${RISK}`, "i"),
+  /\bignore\sth(?:is|ese)\b|\b(?:if\syou|closing|attempts?\sto)\s(?:close\s)?th(?:is|e)\s(?:page|window|message|alert)|\bip\saddress\b[^.!?]{0,40}\bwithout\syour/i,
+];
+/** A training slide quotes the scam, or names it. */
+const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness)|betr[uü]g|gefälscht|fälschung|schulung|arnaque|escroqu|\bformation\b|estafa|engaño|fraude|burla\b|golpe|truffa|formazione|oplicht|\bneppe?\b|詐欺|偽|研修/i;
+const QUOTED = /[“„«「"][^”»」"]{15,600}[”“»」"]/g;
+
+function tellsTheStory(text: string): boolean {
+  const own = text.replace(QUOTED, " ");
+  if (EXPLAINS.test(own)) return false;
+  const pressure = PRESSURE.filter((re) => re.test(own)).length;
+  return pressure > 1 || (pressure > 0 && TROUBLE.some((re) => re.test(own)));
+}
+
+// US/CA toll-free, UK freephone, and generic +country-code numbers. A bare 1800123456 is an event
 // number or a time as often as an Australian or Irish phone number, so those must be set apart.
 const PHONE: readonly RegExp[] = [
   /(?<!\d)(?:\+?1[\s.-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/,
-  /(?<![\dx])(?:0(?:80[08]|900)|\(1[\s.-]?[38]00\)|1[\s.-]?[38]00(?=[\s.-]))[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
+  /(?<!\d)(?:0(?:80[08]|900)|\(1[\s.-]?[38]00\)|1[\s.-]?[38]00(?=[\s.-]))[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/,
   /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}(?!\d)/,
-  // National numbers of 9 to 12 digits, written in groups: 050-5555-0199, 09 70 55 01 99,
-  // 030/5555 0199 or 01.86.55.01.99, but no date (8 digits, or 01-02-2026 10:30), no time or
-  // network address. Then the Spanish and Italian 900 and 800 numbers.
-  /(?<!\d:|[\dx/-])(?:0\d(?:\.\d\d){4}|\(?0(?=[1-9])(?!\d[-\s]\d\d[-\s]\d{4}\s)(?=(?:[\s()/-]{0,2}\d){8,11}(?![\s:-]?\d))\d{1,3}(?:\)|[\s)/-])[\s-]?\d{2,4}(?:[\s-]?\d{2,4}){1,3})(?!\d)/,
-  /(?<!\d[\s.-]?|[$€£¥]\s?)(?:80[03]|90[0125])[\s.-](?!000)(?:\d{3}[\s.-]?(?!000)\d{3}|\d\d[\s.-]\d\d[\s.-]\d\d)(?!\d)/,
 ];
+
+/** Any 9 to 14 digits in groups, 91 555 01 88 or (11) 5555-0199: enough only beside the whole story. */
+const LOCAL_PHONE = /(?<!\d[:./-]?|x)(?=(?:[^\da-z]{0,2}\d){9})\+?\(?\d{2,5}\)?(?:[\s./-]{1,2}\(?\d{2,5}\)?){2,4}(?![\d:-])/i;
 
 export interface FullscreenVerdict {
   scare: boolean;
@@ -133,15 +156,15 @@ export function isScarewareFullscreen(el: Element): FullscreenVerdict {
   const text = boundedText(el);
   let total = 0;
   let strong = 0;
-  const computer = COMPUTER.test(text);
-  for (const [re, w, besideComputer] of SCARE) {
-    if ((besideComputer && !computer) || !re.test(text)) continue;
+  for (const [re, w] of SCARE) {
+    if (!re.test(text)) continue;
     total += w;
     if (w === 2) strong++;
   }
-  if (strong >= 2 || total >= 3) reasons.push("fullscreen_scare_text");
+  const story = tellsTheStory(text);
+  if (strong >= 2 || total >= 3 || story) reasons.push("fullscreen_scare_text");
   const digits = text.replace(/[‐-―−]/g, "-");
-  if (PHONE.some((re) => re.test(digits))) reasons.push("fullscreen_phone_number");
+  if ((story ? [...PHONE, LOCAL_PHONE] : PHONE).some((re) => re.test(digits))) reasons.push("fullscreen_phone_number");
   return { scare: reasons.length === 2, reasons };
 }
 
