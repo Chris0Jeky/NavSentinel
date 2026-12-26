@@ -4,6 +4,7 @@ import {
   type ClickContext,
   type ElementHint
 } from "../shared/scoring";
+import { domAttribute, own } from "./dom_access";
 
 export interface DownCapture {
   ts: number;
@@ -30,7 +31,7 @@ export interface ClickCapture {
 const WS_RE = /\s/;
 
 function approxNonWhitespaceTextLen(el: Element, cap = 80): number {
-  const s = el.textContent;
+  const s = own(el, "textContent");
   if (!s) return 0;
   let count = 0;
   for (let i = 0; i < s.length && count < cap; i++) {
@@ -41,17 +42,17 @@ function approxNonWhitespaceTextLen(el: Element, cap = 80): number {
 }
 
 function attrLen(el: Element, name: string, cap = 80): number {
-  const v = el.getAttribute(name);
+  const v = domAttribute(el, name);
   if (!v) return 0;
   return Math.min(v.trim().length, cap);
 }
 
 function isInteractiveCheap(el: Element): boolean {
-  const tag = el.tagName;
+  const tag = own(el, "tagName");
   if (tag === "A" || tag === "BUTTON") return true;
-  const role = (el.getAttribute("role") ?? "").toLowerCase();
+  const role = (domAttribute(el, "role") ?? "").toLowerCase();
   if (role === "button" || role === "link") return true;
-  return !!el.getAttribute("onclick");
+  return !!domAttribute(el, "onclick");
 }
 
 function firstUnderlyingCandidate(stack: Element[], top: Element | null): Element | null {
@@ -64,7 +65,7 @@ function firstUnderlyingCandidate(stack: Element[], top: Element | null): Elemen
 }
 
 function readRect(el: Element): { w: number; h: number } | undefined {
-  const r = (el as HTMLElement).getBoundingClientRect?.();
+  const r = own(el, "getBoundingClientRect")?.call(el);
   if (!r) return undefined;
   return { w: Math.max(0, r.width), h: Math.max(0, r.height) };
 }
@@ -86,15 +87,15 @@ function readStyleHints(el: Element): Partial<ElementHint> {
 }
 
 function buildElementHint(el: Element, opts: { wantStyle: boolean; wantRect: boolean }): ElementHint {
-  const tag = el.tagName;
+  const tag = own(el, "tagName");
   const hint: ElementHint = {
     tag,
-    hasOnClick: !!el.getAttribute("onclick"),
+    hasOnClick: !!domAttribute(el, "onclick"),
     textLength: approxNonWhitespaceTextLen(el),
     ariaLabelLength: attrLen(el, "aria-label"),
     titleLength: attrLen(el, "title")
   };
-  const role = el.getAttribute("role");
+  const role = domAttribute(el, "role");
   if (role) hint.role = role;
 
   if (tag === "A") {
@@ -115,22 +116,22 @@ function ownOpacity(el: Element): number {
 }
 
 export function composedParentElement(el: Element): Element | null {
-  if (el.assignedSlot) return el.assignedSlot;
-  if (el.parentElement) return el.parentElement;
-  const root = el.getRootNode();
+  const above = own(el, "assignedSlot") || own(el, "parentElement");
+  if (above) return above;
+  const root = own(el, "getRootNode").call(el);
   return root instanceof ShadowRoot ? root.host : null;
 }
 
 function isTopLayerElement(el: Element): boolean {
-  const root = el.getRootNode();
+  const root = own(el, "getRootNode").call(el);
   // Document.fullscreenElement retargets to the host for a shadow descendant;
   // use that descendant's own root to find the actual fullscreen boundary.
-  if ((root instanceof ShadowRoot ? root.fullscreenElement : el.ownerDocument.fullscreenElement) === el) {
+  if ((root instanceof ShadowRoot ? root.fullscreenElement : own(el, "ownerDocument").fullscreenElement) === el) {
     return true;
   }
   for (const selector of [":modal", ":popover-open"]) {
     try {
-      if (el.matches(selector)) return true;
+      if (own(el, "matches").call(el, selector)) return true;
     } catch {
       // Older engines may lack either selector; check the other independently.
     }
@@ -191,13 +192,14 @@ function directTextPaints(el: Element, x: number, y: number): boolean {
     return false;
   }
   let remainingRuns = 32;
-  for (let i = 0; i < Math.min(el.childNodes.length, 32); i++) {
-    const node = el.childNodes[i]!;
+  const children = own(el, "childNodes");
+  for (let i = 0; i < Math.min(children.length, 32); i++) {
+    const node = children[i]!;
     if (node.nodeType !== Node.TEXT_NODE) continue;
     // Bound page-controlled text work on the synchronous click path. Reaching
     // the cap keeps the leaf score, which is the conservative direction.
     const content = (node.textContent ?? "").slice(0, 2048);
-    const range = el.ownerDocument.createRange();
+    const range = own(el, "ownerDocument").createRange();
     for (const run of content.matchAll(/[^\s\u200b-\u200d\ufeff]+/gu)) {
       if (remainingRuns-- <= 0) return false;
       const start = run.index;
@@ -258,8 +260,8 @@ function activatedAncestor(stack: Element[], leaf: Element, x: number, y: number
   for (const el of stack) {
     if (el === leaf) continue;
     if (isInteractiveCheap(el)) {
-      if (!el.contains(leaf)) return null;
-      if (!between.every((b) => el.contains(b))) return null;
+      if (!own(el, "contains").call(el, leaf)) return null;
+      if (!between.every((b) => own(el, "contains").call(el, b))) return null;
       if (!hasAccessibleName(buildElementHint(el, { wantRect: false, wantStyle: false }))) return null;
       if (opacityWithin(leaf, el) >= CONCEALED_OPACITY_CEILING) return el;
       const visibleOwnPaint = paintsOwnContent(el, x, y) || between.some((b) =>
@@ -284,9 +286,9 @@ function detectLegitModalBackdrop(
 
   for (const el of stack) {
     if (el === top) continue;
-    const role = (el.getAttribute("role") ?? "").toLowerCase();
+    const role = (domAttribute(el, "role") ?? "").toLowerCase();
     if (role === "dialog") return true;
-    if ((el.getAttribute("aria-modal") ?? "").toLowerCase() === "true") return true;
+    if ((domAttribute(el, "aria-modal") ?? "").toLowerCase() === "true") return true;
   }
   return false;
 }
@@ -298,11 +300,11 @@ function opacityHitFromPoint(top: Element, x: number, y: number): Element {
   // only the hit path, so effectiveOpacity can reach a real top-layer boundary.
   // Closed roots are inaccessible here and retain host-based scoring.
   for (let depth = 0; depth < 64; depth++) {
-    const root = top.shadowRoot;
+    const root = own(top, "shadowRoot");
     if (!root) break;
     const hits = root.elementsFromPoint?.(x, y) ?? [root.elementFromPoint?.(x, y)];
     // Shadow hit stacks can also include the host and document ancestors.
-    const inner = hits.find((el): el is Element => !!el && el.getRootNode() === root && !seen.has(el));
+    const inner = hits.find((el): el is Element => !!el && own(el, "getRootNode").call(el) === root && !seen.has(el));
     if (!inner) break;
     seen.add(inner);
     top = inner;
@@ -368,7 +370,7 @@ export function buildClickContextFromEvents(params: {
   const topEl = activatedAncestor(params.click.stack, leafEl, params.click.x, params.click.y) ?? leafEl;
   const underEl = firstUnderlyingCandidate(params.click.stack, topEl);
   const top = buildElementHint(topEl, { wantRect: true, wantStyle: true });
-  if (leafEl.shadowRoot) {
+  if (own(leafEl, "shadowRoot")) {
     const opacityEl = opacityHitFromPoint(leafEl, params.click.x, params.click.y);
     if (opacityEl !== leafEl) top.opacity = effectiveOpacity(opacityEl);
   }
@@ -384,7 +386,7 @@ export function buildClickContextFromEvents(params: {
   };
   if (underEl) {
     ctx.underlying = buildElementHint(underEl, { wantRect: true, wantStyle: false });
-    ctx.inTop = topEl.contains(underEl);
+    ctx.inTop = own(topEl, "contains").call(topEl, underEl);
   }
   return ctx;
 }
