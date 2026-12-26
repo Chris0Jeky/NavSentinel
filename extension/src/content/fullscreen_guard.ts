@@ -44,34 +44,36 @@ const SCARE: ReadonlyArray<readonly [RegExp, number]> = [
 // being stolen, or closing the page makes it worse. A company's own lock screen, an antivirus result
 // and an exam tell only the first half. Kits follow the browser's language, so the same parts are
 // known in German, French, Spanish, Portuguese, Italian, Dutch and Japanese.
-const THEIR_COMPUTER = "(?<![a-z])(?:computer|pc|device|rechner|gerät|ordinateur|appareil|ordenador|equipo|computadora?|computador|dispositivo|aparelho|apparaat|laptop|système|sistema|system|windows)(?![a-z])";
-const LOCKED = "gesperrt|blockiert|infizier|bloqu[eé]|bloqueado|verrouill|infect|infett|bloccat|geblokk|vergrendel|besmet|geïnfect";
-const MALWARE = "vir(?:us|en)|vírus|malware|spyware|schadsoftware|trojan|troyan|cavalo de tr|cheva[lu]x? de tr|espion|espía|espião|bedrohung|menace|amenaza|ameaça|minaccia|bedreiging";
-const FOUND = "gefunden|erkannt|détect|detect|detet|rilevat|trovat|gevonden|aangetroffen|encontrad";
+// Word stems, not whole phrases: "infect" is infecté, infectado and infected.
+const COMPUTER = "(?<![a-z])(?:computer|pc|mac|laptop|device|rechner|gerät|ordinateur|appareil|ordenador|equipo|computadora?|dispositivo|aparelho|apparaat|syst[eè]me?|sistema|windows)(?![a-z])";
+const LOCKED = "locked|blocked|compromised|disabled|hacked|at risk|infec|infi[zc]|infett|gesperrt|blockiert|bloqu|bloccat|verrouill|geblokk|vergrendel|besmet|geïnfect";
+const MALWARE = "vir(?:us|en)|vírus|malware|(?:spy|risk|schad)(?:ware|soft)|troj|troya|cavalo de|cheva\\S+ de|espion|esp[ií]a|espião|threat|bedroh|menace|amena|ameaç|minacc|bedreig";
+const FOUND = "detect|détect|detet|found|active|gefunden|erkannt|rilevat|trovat|gevonden|aangetroffen";
+const STOLEN = "stolen|gestohlen|volées?|roba(?:ndo|d[oa]s)|roubados|rubat[ei]|gestolen";
+const RISK = `${STOLEN}|\\brisk|\\bsteal|exposed|danger|\\bloss\\b|hacke[rd]|be (?:deleted|lost)|gefahr|pirat|peligro|roba|risc[oh]|rischi|perigo|pericol|gevaar`;
+const VALUABLES = "passw|credit ?card|\\bbank|bancar|bancár|photos|fotos?\\b|webcam|identity|your (?:files|data)|personal (?:data|files|info|details)|contraseñ|senhas?\\b|mots? de passe|wachtwoord|kreditkart|carte bancaire|cart\\S+ de crédito|carta di credito|cámara|câmara";
+const BRAND = "(?:microsoft|windows|apple|google|norton|mcafee)";
+const any = (...sources: string[]): RegExp => new RegExp(sources.join("|"), "i");
 const TROUBLE: readonly RegExp[] = [
-  /\b(?:computer|pc|mac|laptop|device|system|windows)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked|at\srisk)\b|\b(?:blocked|locked)\s(?:this|your)\s(?:computer|pc|mac|laptop|device)\b|\bfirewall\sbreach|\bvirus(?:es)?\son\s(?:this|your)\b|\bsuspicious\s(?:network\s)?(?:activity|connections?)/i,
-  /\b(?:virus(?:es)?|malware|spyware|trojans?|riskware|threats?)\b[^.!?]{0,40}\b(?:detected|found|active|infect\w*)\b/i,
-  new RegExp(`${THEIR_COMPUTER}[^.!?]{0,60}(?:${LOCKED})|(?:${LOCKED})[^.!?]{0,40}${THEIR_COMPUTER}|(?:${MALWARE})[^.!?]{0,40}(?:${FOUND})|(?:${FOUND})[^.!?]{0,30}(?:${MALWARE})`, "i"),
+  any(`${COMPUTER}[^.!?]{0,60}(?:${LOCKED})`, `(?:${LOCKED})[^.!?]{0,40}${COMPUTER}`),
+  any(`(?:${MALWARE})[^.!?]{0,40}(?:${FOUND})`, `(?:${FOUND})[^.!?]{0,30}(?:${MALWARE})`, "firewall breach", "\\bvirus(?:es)? on (?:this|your)\\b", "\\bsuspicious (?:network )?(?:activity|connection)"),
   /(?:PC|パソコン|コンピュータ|端末)[^。]{0,40}(?:ロック|ブロック|感染|停止)(?!した場合)|(?:ウ[イィ]ルス|スパイウェア|トロイ|脅威)[^。]{0,20}(?:検出|感染|見つか)(?!した場合)/i,
   // "The following is being stolen from this device": a bank's "card stolen?" names no device.
-  new RegExp(`(?:\\bstolen|gestohlen|volées?|roba(?:ndo|d[oa]s)|roubados|rubat[ei]|gestolen)\\b[^]{0,200}${THEIR_COMPUTER}|${THEIR_COMPUTER}[^.!?]{0,60}(?:stolen|gestohlen|gestolen)|盗まれ[^]{0,150}コンピュータ`, "i"),
+  any(`(?:${STOLEN})\\b[^]{0,200}${COMPUTER}`, `${COMPUTER}[^.!?]{0,60}(?:${STOLEN})\\b`, "盗まれ[^]{0,150}コンピュータ"),
 ];
-const RISK = String.raw`\b(?:risk|stolen|steal(?:ing)?|exposed|danger|loss|hackers?|hacked|will\sbe\s(?:deleted|lost))\b`;
-const VALUABLES = String.raw`\b(?:passwords?|credit\scard|bank(?:ing)?|photos|webcam|identity|your\s(?:files|data)|personal\s(?:data|files|information|details))\b`;
-const THEIR_RISK = "gefahr|gestohlen|hacker|danger|\\bvolé|pirat|peligro|roba[dn]|roubad|risc[oh]|perigo|pericol|rubat|rischi|gevaar|gestolen|verlor|perd(?:u|ida|er|ere)\\b";
-const THEIR_VALUABLES = "passw[oö]rt|contraseñ|senhas?\\b|mots? de passe|password|wachtwoord|bankdaten|bancari|bancaire|bancári|bankgegevens|kreditkart|carte (?:de crédit|bancaire)|tarjeta de crédito|cartão de crédito|carta di credito|creditcard|fotos?\\b|photos|\\bfoto\\b|webcam|cámara web|câmara";
-const BRAND = "(?:microsoft|windows|apple|mac)";
 const PRESSURE: readonly RegExp[] = [
-  new RegExp(`${BRAND}[\\s-]{1,2}(?:support|assist|ondersteun|warn|alert|waarsch|sicherheitscenter|hotline|helpline|techni|help)|(?:support|soporte|suporte|supporto|assistance|assistenza|asistencia|assistência|abteilung|service technique|departamento técnico|reparto tecnico|afdeling|centro de seguridad|central de segurança|centre de sécurité|centro sicurezza|advertencia|alerta|avviso|aviso|warnung|waarschuwing|hotline|técnicos?|techniciens?|tecnici|ayuda|ajuda|aide|aiuto)\\s(?:técnico\\s|technique\\s|tecnico\\s)?(?:(?:von|de|da|do|di|van|para)\\s)?${BRAND}\\b|\\b(?:rufen sie|kontaktieren sie|appelez|contactez|llame a|contacte con|ligue para|contacte|chiam[ai]|contatt[ai]|(?<!un )bel)\\s(?!nie|nicht|pas|jamais|nunca|mai)(?:(?!(?:si|se|als|falls|wenn|quando|cuando|quand)\\s)\\S{1,10}\\s){0,3}${BRAND}\\b`, "i"),
-  new RegExp(`(?:${THEIR_RISK})[^.!?]{0,110}(?:${THEIR_VALUABLES})|(?:${THEIR_VALUABLES})[^.!?]{0,90}(?:${THEIR_RISK})`, "i"),
-  /ignorieren sie|ignorez|no ignore\b|não ignore\b|non ignorare|\bnegeer|(?:wenn sie|si vous|si|se|als u)\s(?:diese seite schlie|fermez cette|cierra esta|fechar est[ae]|chiudi questa|deze pagina sluit)/i,
-  /(?:windows|microsoft|マイクロソフト)[^。]{0,12}(?:サポート|テクニカル|警告|セキュリティセンター)|(?:盗|危険|ハッカー|消去)[^。]{0,60}(?:パスワード|クレジットカード|銀行|写真|カメラ)|(?:パスワード|クレジットカード|銀行|写真|カメラ)[^。]{0,60}(?:盗|危険|ハッカー)|無視しない|(?:ページ|画面)を閉じると/i,
-  /\b(?:microsoft|windows|apple|google|norton|mcafee)\s(?:certified\s|technical\s|security\s|tech\s){0,2}(?:support|help\s?line|department|technicians?|engineers?|warning|alert)\b|\bwindows\s(?:defender\s)?security\scent(?:er|re)\b/i,
-  new RegExp(`${RISK}[^.!?]{0,90}${VALUABLES}|${VALUABLES}[^.!?]{0,60}${RISK}`, "i"),
-  /\bignore\sth(?:is|ese)\b|\b(?:if\syou|closing|attempts?\sto)\s(?:close\s)?th(?:is|e)\s(?:page|window|message|alert)|\bip\saddress\b[^.!?]{0,40}\bwithout\syour/i,
+  any(
+    `\\b${BRAND}[\\s-](?:\\S{4,9} ){0,2}(?:support|assist|ondersteun|warn|alert|waarsch|sicherheitscenter|help ?line|hotline|depart|techni|engineer)`,
+    "\\bwindows (?:defender )?security cent",
+    `(?:support|soporte|suporte|supporto|assist[ae]n\\S*|asistencia|assistência|abteilung|afdeling|technique|t[ée]c?ni\\S*|centr[oea]l? \\S+ \\S+|advertencia|alert[ae]?|aviso|avviso|warnung|waarschuwing|hotline|a[yj]uda) (?:\\S{1,4} )?${BRAND}\\b`,
+    `\\b(?:rufen sie|kontaktieren sie|appelez|contacte[zr]?|llame a|ligue para|chiam[ai]|contatt[ai]|(?<!un )bel) (?!nie|nicht|pas|jamais|nunca|mai)(?:(?!(?:si|se|als|falls|wenn|quando|cuando|quand) )\\S{1,10} ){0,3}${BRAND}\\b`,
+  ),
+  any(`(?:${RISK})[^.!?]{0,110}(?:${VALUABLES})`, `(?:${VALUABLES})[^.!?]{0,90}(?:${RISK})`),
+  /\bignore th(?:is|ese)\b|\b(?:if you|closing|attempts? to) (?:close )?th(?:is|e) (?:page|window|message|alert)|\bip address\b[^.!?]{0,40}\bwithout your|ignorieren sie|ignorez|\bn[oã]o? ignore\b|non ignorare|\bnegeer|(?:wenn sie|si vous|si|se|als u) (?:diese seite schlie|fermez cette|cierra esta|fechar est[ae]|chiudi questa|deze pagina sluit)/i,
+  /(?:windows|microsoft|マイクロソフト)[^。]{0,12}(?:サポート|テクニカル|警告|セキュリティセンター)|(?:盗|危険|ハッカー)[^。]{0,60}(?:パスワード|カード|銀行|写真|カメラ)|(?:パスワード|カード|銀行|写真|カメラ)[^。]{0,60}(?:盗|危険|ハッカー)|無視しない|(?:ページ|画面)を閉じると/i,
 ];
 /** A training slide quotes the scam, or names it. */
-const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness)|betr[uü]g|gefälscht|fälschung|schulung|arnaque|escroqu|\bformation\b|estafa|engaño|fraude|burla\b|golpe|truffa|formazione|oplicht|\bneppe?\b|詐欺|偽|研修/i;
+const EXPLAINS = /\b(?:scam|fraud|fake|phishing|training|awareness)|betr[uü]g|gefälscht|schulung|arnaque|escroqu|\bformation\b|estafa|engaño|burla\b|golpe|truffa|formazione|oplicht|\bneppe?\b|詐欺|偽|研修/i;
 const QUOTED = /[“„«「"][^”»」"]{15,600}[”“»」"]/g;
 
 function tellsTheStory(text: string): boolean {
