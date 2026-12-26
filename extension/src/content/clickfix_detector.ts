@@ -77,9 +77,9 @@ export { looksLikeCommand } from "./command_keywords";
  * These are tested against the visible text content of overlay elements.
  */
 const CAPTCHA_PATTERNS: RegExp[] = [
-  /verify\s+you\s+are\s+(?:a\s+)?human/i,
-  /prove\s+you(?:'re|\s+are)\s+not\s+a\s+robot/i,
-  /i\s*(?:am|'m)\s+not\s+a\s+robot/i,
+  /verify\s+(?:that\s+)?you(?:['’]re|\s+are)\s+(?:a\s+)?human/i,
+  /prove\s+you(?:['’]re|\s+are)\s+not\s+a\s+robot/i,
+  /i\s*(?:am|['’]m)\s+not\s+a\s+robot/i,
   /human\s+verification/i,
   /security\s+verification/i,
   /captcha\s+verification/i,
@@ -96,22 +96,28 @@ const CAPTCHA_PATTERNS: RegExp[] = [
  */
 const RUN_DIALOG_PATTERNS: RegExp[] = [
   // Win+R, Windows+R, Windows key + R, ⊞ Win + R; Win+X is the admin-shell variant.
-  /\bwin(?:dows)?(?:\s+key)?\s*\+\s*[rx]\b/i,
+  /\bwin(?:dows)?(?:[\s-]+(?:logo\s+)?(?:key|button))?[\s"“”⊞]*\+\s*[rx]\b/i,
   /⊞\s*(?:win\s*)?\+\s*[rx]\b/i,
   /\brun\s+(?:dialog|box)\b/i,
   // FileFix: a command disguised as a path, pasted into File Explorer's address bar.
-  /file\s+explorer(?:'s)?\s+address\s+bar/i,
+  /file\s+explorer\b[^.]{0,30}\baddress\s+bar/i,
 ];
 
-const INSTRUCTION_PATTERNS: RegExp[] = [
+/** Wording that sends the person to a shell. Developer docs use it too, beside a real command. */
+const TERMINAL_PATTERNS: RegExp[] = [
   ...RUN_DIALOG_PATTERNS,
-  /press\s+ctrl\s*\+\s*v/i,
-  /ctrl\s*\+\s*l\b/i,
   /open\s+(?:a\s+|the\s+)?(?:run|terminal|command|cmd|powershell)(?:\s+(?:dialog|window|prompt))?/i,
   /windows\s+terminal/i,
   /paste\s+(?:it\s+)?(?:in|into)\s+(?:the\s+)?(?:run|terminal|command|address|search)/i,
-  /cmd\s*\+\s*space/i,
   /\bwin\s+r\b/i,
+];
+
+/** The rest is ordinary beside a coupon code or a share link, so alone it says little. */
+const INSTRUCTION_PATTERNS: RegExp[] = [
+  ...TERMINAL_PATTERNS,
+  /press\s+ctrl\s*\+\s*v/i,
+  /ctrl\s*\+\s*l\b/i,
+  /cmd\s*\+\s*space/i,
   /copy\s+and\s+paste/i,
   /press\s+enter\s+to\s+(?:verify|confirm|continue)/i,
   /click\s+(?:the\s+)?(?:verify|checkbox|button)(?:\s+\w+)*\s+(?:then|and)\s+(?:press|paste|open)/i,
@@ -447,6 +453,11 @@ export function findClickFixOverlay(
     if (!rect || rect.width <= 0 || rect.height <= 0) continue;
     const coverage = (rect.width * rect.height) / viewportArea;
     if (coverage < minCoverage) continue;
+    // Toast libraries keep a click-through box over the whole window, empty or saying "Copied!".
+    if (!accept && cs.pointerEvents === "none") {
+      const text = scannableText(el, 2000);
+      if (!matchesCaptchaPattern(text) && !matchesInstructionPattern(text)) continue;
+    }
 
     if (!accept || accept(el)) return el;
   }
@@ -545,21 +556,21 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // Either the clipboard content must look command-like, or the page text
   // must contain CAPTCHA / paste-instruction patterns.
 
-  if (hadCommandWrite && overlay) {
+  // Fake-verification or Run-box/FileFix wording beside a copied command reaches the threshold
+  // on its own, so full-page lures need no overlay. Generic terminal wording does not: a docs
+  // page's copy button stays quiet (#1167). For a copy that is not a known command, an overlay
+  // must itself send the person to a shell; "copy and paste" is what coupons and links say.
+  const hasLureText =
+    hasCaptchaText || runDialogOnScreen || matchesRunDialogPattern(overlayText) || matchesRunDialogPattern(bodyText);
+  if (hadCommandWrite && hasLureText) {
+    score += overlay ? 35 : 25;
+    reasons.push("clipboard_command_with_lure_text");
+  } else if (hadCommandWrite && overlay) {
     score += 35;
     reasons.push("clipboard_command_with_overlay");
-  } else if (hadClipboardWrite && overlay && (hasCaptchaText || hasInstructionText)) {
+  } else if (hadClipboardWrite && overlay && (hasLureText || TERMINAL_PATTERNS.some((p) => p.test(overlayText)))) {
     score += 35;
     reasons.push("clipboard_write_with_overlay");
-  } else if (
-    hadCommandWrite &&
-    (hasCaptchaText || runDialogOnScreen || matchesRunDialogPattern(overlayText) || matchesRunDialogPattern(bodyText))
-  ) {
-    // Full-page lures need no overlay: a command write plus fake-verification or
-    // Run-dialog/FileFix text reaches the threshold on its own. Generic terminal
-    // wording does not, so a docs page's copy button stays quiet (#1167).
-    score += 25;
-    reasons.push("clipboard_command_with_lure_text");
   }
 
   if (hasCaptchaText && hasInstructionText) {

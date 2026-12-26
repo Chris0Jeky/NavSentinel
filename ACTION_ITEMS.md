@@ -322,6 +322,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-109 | #898 a form in a frame that takes the tab late is undone; ordinary embedded forms still work | branch `fix/898-child-form-rollback` | OPEN — not run |
 | AI-110 | "Proceed" on an undone move is remembered for that pair of sites, both ways | branch `feat/remember-proceed` | OPEN — not run |
 | AI-111 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
+| AI-125 | copying a coupon, a link or a docs command raises no fake-check warning; current fake-check wording does | branch `claude/fix/clickfix-wording` | WAIVED on agent evidence (D-2026-12-22-A): `tests/clickfix-real-pages.test.ts` and `tests/e2e/phase2-detections.spec.ts`, "clickfix-10" |
 | AI-112 | public suffix list of 2026-12-23: two owners under `co.fo` count as two sites, `sinaapp.com` counts as one | branch `chore/psl-refresh-2026-12-23` | OPEN — not run |
 | AI-113 | a password page at `paypal.surge.sh` is called out as a borrowed brand; `paypal.co.uk` is not | branch `fix/brand-on-hosting-suffix` | OPEN — not run |
 | AI-121 | #1134 a page cannot send its own form, or reopen its own window, through the copy of a guarded function inside a frame | branch `fix/1134-foreign-realm-submit` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/main-guard-fallback-frames.spec.ts`, "child realm's" and "top-level form", run by the installed-Chrome job on the PR |

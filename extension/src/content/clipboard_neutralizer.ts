@@ -49,7 +49,6 @@ const COMMAND_WRITE_REASONS = ["clipboard_command_with_overlay", "clipboard_comm
 const LURE_REASONS = [
   "clipboard_command_with_lure_text",
   "clickfix_instruction_pattern",
-  "clickfix_paste_instruction",
   "clickfix_captcha_text_with_overlay",
 ];
 
