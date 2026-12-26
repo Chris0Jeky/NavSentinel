@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A company's own GitLab or GitHub server raises no brand warning.** Addresses such as `gitlab.company.com` are how companies run it. The warning stays where the rest of the address talks of signing in, such as `github.secure-login.top`, and on free website hosts. Known limit: the address alone can't tell a company's server from someone else's, and a page that sends a password by script, without a form, gets no other question.
 - **A click that opens a tab no longer also sends the old tab to an ad.** Many sites open what you wanted in a new tab and move the page you came from to an advert. Heedline let that pass, because it was the same click. Now one click pays for one move: the old tab comes back with the usual message, also when the page sends a form. The new tab stays open. Your next click, and moves within the same site, work as before.
 - **Sign-in and payment redirects are undone less.** Three ordinary cases were taken back by mistake:
   - A page you opened from a link in a new tab, or by an address whose server redirects, and that then goes on to its sign-in page. The first page of a tab may now move on for 5 seconds, as a typed address already could, unless the page that opened the tab can still move it.
