@@ -327,16 +327,52 @@ describe("credential_guard", () => {
       }
     });
 
-    it("leaves a form alone while its password box is empty and nobody has been in it", async () => {
+    it("asks nothing while the password box is empty and nobody has been in it", async () => {
       const form = createPasswordForm("https://evil.com/collect");
       const password = form.querySelector("input")!;
       password.value = "";
-      expect((await dispatchSubmit(form)).defaultPrevented).toBe(false);
+      const resumed = vi.fn();
+      stubRequestSubmit(form, resumed);
+      await dispatchSubmit(form);
       expect(mockShowModal).not.toHaveBeenCalled();
-      // Once the person was in it, the page may have moved what they typed.
+      expect(resumed).toHaveBeenCalledTimes(1);
+
+      // The person was in it, and the page moved it to another form and emptied it.
       password.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
-      expect((await dispatchSubmit(form)).defaultPrevented).toBe(true);
-      expect(mockShowModal).toHaveBeenCalled();
+      const other = createPasswordForm("https://evil.com/collect");
+      other.replaceChildren(password);
+      stubRequestSubmit(other, resumed);
+      await dispatchSubmit(other);
+      expect(mockShowModal).toHaveBeenCalledTimes(1);
+      expect(resumed).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks after all when the page fills the empty box while it sends the form", async () => {
+      const form = createPasswordForm("https://evil.com/collect");
+      const password = form.querySelector("input")!;
+      password.value = "";
+      const stop = vi.fn();
+      Object.assign(window, { stop });
+      form.addEventListener("submit", () => { password.value = "typed elsewhere"; });
+      let sent = 0;
+      vi.spyOn(HTMLFormElement.prototype, "requestSubmit").mockImplementation(function (this: HTMLFormElement, submitter) {
+        const submit = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter ?? null });
+        this.dispatchEvent(submit);
+        if (submit.defaultPrevented) return;
+        sent += 1;
+        const formdata = new Event("formdata", { bubbles: true });
+        Object.defineProperties(formdata, { isTrusted: { value: true }, formData: { value: new FormData() } });
+        this.dispatchEvent(formdata);
+      });
+      try {
+        await dispatchSubmit(form);
+        await flushMicrotasks();
+        expect(sent).toBe(1);
+        expect(stop).toHaveBeenCalled();
+        expect(mockShowModal).toHaveBeenCalledTimes(1);
+      } finally {
+        Reflect.deleteProperty(window, "stop");
+      }
     });
 
     it.each(["elements", "item", "length"])("finds an external password despite a named %s control", async (name) => {

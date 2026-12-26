@@ -19,7 +19,7 @@ import {
 } from "./credential_guard_model";
 import { checkSRI } from "./sri_checker";
 import {
-  isCredentialField, isPasswordTypeInput, isRememberedPasswordForm, isVisiblePasswordField, queryPasswordInputs,
+  isCredentialField, isPasswordTypeInput, isRememberedPassword, isRememberedPasswordForm, isVisiblePasswordField, queryPasswordInputs,
   rememberFlippedPasswords, rememberPasswordInput,
 } from "./password_field";
 import { addPersistentListener, documentRewritten } from "./persistent_listener";
@@ -90,35 +90,50 @@ function isPasswordForm(form: HTMLFormElement): boolean {
     // #1220: a form whose password field was seen stays a password form after the
     // page flips, swaps, disables or copies that field.
     if (isRememberedPasswordForm(form)) return true;
-    // Consider every password input the form can actually submit, not just the
-    // first descendant. `form.querySelector` returns the first match in document
-    // order, so a disabled-first decoy ("<input type=password disabled>" before a
-    // real enabled field) made this return false and skipped the guard entirely.
-    // We also include inputs associated via the `form=` attribute (declared
-    // outside the form element) which `form.elements` exposes but a descendant
-    // query misses. Union both sources for resilience across DOM implementations,
-    // then require at least one ENABLED password field (#227.2).
-    const seen = new Set<Element>();
-    const collection = domProperty(HTMLFormElement.prototype, form, "elements");
-    if (collection) {
-      for (let i = 0; i < domProperty(HTMLCollection.prototype, collection, "length"); i++) {
-        const el = HTMLCollection.prototype.item.call(collection, i);
-        if (el) seen.add(el);
-      }
-    }
-    queryPasswordInputs(form).forEach((el) => seen.add(el));
-    // An empty field that nobody has been in sends no password: a search or "forgot password"
-    // button in the same form as a login box. One the person was in is remembered above.
-    return Array.from(seen).some(
-      (el) => el instanceof HTMLInputElement &&
-        domProperty(HTMLInputElement.prototype, el, "value") !== "" &&
-        isCredentialField(el) &&
-        !domProperty(HTMLInputElement.prototype, el, "disabled")
-    );
+    return credentialFields(form).length > 0;
   } catch {
     // Classification failure must not discard a password seen in form.elements.
     return true;
   }
+}
+
+/**
+ * Whether the form has a secret to send. An empty box that nobody has been in does not: some
+ * sites put the whole page in one form, so a search button sends the login box too.
+ */
+function holdsPassword(form: HTMLFormElement): boolean {
+  try {
+    return isRememberedPasswordForm(form) || credentialFields(form).some(
+      (el) => isRememberedPassword(el) || domProperty(HTMLInputElement.prototype, el, "value") !== ""
+    );
+  } catch {
+    return true;
+  }
+}
+
+function credentialFields(form: HTMLFormElement): HTMLInputElement[] {
+  // Consider every password input the form can actually submit, not just the
+  // first descendant. `form.querySelector` returns the first match in document
+  // order, so a disabled-first decoy ("<input type=password disabled>" before a
+  // real enabled field) made this return false and skipped the guard entirely.
+  // We also include inputs associated via the `form=` attribute (declared
+  // outside the form element) which `form.elements` exposes but a descendant
+  // query misses. Union both sources for resilience across DOM implementations,
+  // then require at least one ENABLED password field (#227.2).
+  const seen = new Set<Element>();
+  const collection = domProperty(HTMLFormElement.prototype, form, "elements");
+  if (collection) {
+    for (let i = 0; i < domProperty(HTMLCollection.prototype, collection, "length"); i++) {
+      const el = HTMLCollection.prototype.item.call(collection, i);
+      if (el) seen.add(el);
+    }
+  }
+  queryPasswordInputs(form).forEach((el) => seen.add(el));
+  return Array.from(seen).filter((el): el is HTMLInputElement =>
+    el instanceof HTMLInputElement &&
+    isCredentialField(el) &&
+    !domProperty(HTMLInputElement.prototype, el, "disabled")
+  );
 }
 
 /**
@@ -248,6 +263,8 @@ type ResumeBinding = {
   /** The resumed submit event; handleSubmit records it ahead of every page listener. */
   event?: Event;
   moved?: boolean;
+  /** It was let through because it had no password to send. */
+  empty?: boolean;
 };
 
 let resumeBinding: ResumeBinding | null = null;
@@ -274,7 +291,7 @@ function handleFormData(evt: Event): void {
   const e = b.event;
   if (!e || e.eventPhase || e.defaultPrevented) return;
   const [action, rest] = resolveDestination(b.form, b.submitter);
-  b.moved ||= actionMoved(b.approved[0], action) || rest !== b.approved[1];
+  b.moved ||= actionMoved(b.approved[0], action) || rest !== b.approved[1] || (!!b.empty && holdsPassword(b.form));
   // #1099: window.stop() cannot cancel a POST aimed at another browsing context
   // (a new window, _top, _parent). Empty the entry list the browser is about to
   // send: measured in Chromium, that POST then carries no form data.
@@ -323,7 +340,7 @@ function settleResumeBinding(b: ResumeBinding): void {
 function resumeSubmit(
   form: HTMLFormElement,
   submitter: HTMLElement | null,
-  opts?: { allowUnsafeFallback?: boolean }
+  opts?: { allowUnsafeFallback?: boolean; empty?: boolean }
 ): void {
   // requestSubmit re-dispatches the submit event SYNCHRONOUSLY; mark a one-shot
   // bypass so our own handler lets that re-entrant event through (and consumes it
@@ -332,7 +349,8 @@ function resumeSubmit(
   const binding: ResumeBinding = {
     form,
     submitter,
-    approved: resolveDestination(form, submitter)
+    approved: resolveDestination(form, submitter),
+    ...(opts?.empty && { empty: true })
   };
   resumeBinding = binding;
   resumedTo.set(form, binding.approved[0]);
@@ -438,6 +456,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
   if (cachedCredMode === "off") return;
 
   const submitter = evt.submitter;
+  const empty = !holdsPassword(form);
 
   evt.preventDefault();
   evt.stopImmediatePropagation();
@@ -524,7 +543,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     if (
       // An opaque page has no trusted identity; enabled guards must prompt.
       risk.page.host &&
-      !shouldPromptCredentialSubmit({
+      (empty || !shouldPromptCredentialSubmit({
         mode: cfg.mode,
         riskScore: risk.score,
         pageTrusted: risk.page.isTrusted,
@@ -532,7 +551,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
         isHttpsOk,
         crossSite,
         config: cfg
-      })
+      }))
     ) {
       // P5-B1 (#236): record the silently-passed credential form so the journal
       // and tuning corpus capture safe-form ground truth, not just blocked
@@ -555,7 +574,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       if (await blockIfActionMutated(form, submitter, assessedActionUrl, pageSite, risk.page.url)) {
         return;
       }
-      resumeSubmit(form, submitter);
+      resumeSubmit(form, submitter, { empty });
       return;
     }
 

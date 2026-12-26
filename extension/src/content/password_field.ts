@@ -105,6 +105,11 @@ export function isCredentialField(el: HTMLInputElement): boolean {
   return isCssMasked(el, (domAttribute(el, "type") ?? "").toLowerCase());
 }
 
+/** True when this field was remembered: the person was in it, or the page changed its type. */
+export function isRememberedPassword(el: Element): boolean {
+  return seenFields.has(el);
+}
+
 /** True when a password field of this form was remembered. */
 export function isRememberedPasswordForm(form: HTMLFormElement): boolean {
   return seenForms.has(form);
