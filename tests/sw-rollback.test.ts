@@ -686,6 +686,47 @@ describe("service worker rollback gating", () => {
     const SHOP = "https://shop.test/basket";
     const BANK = "https://bank.test/approve";
 
+    it("says so when a page moves the tab again right after it was taken back", async () => {
+      const { mock, move, click } = await boot();
+      const NEWS = "https://news.test/story";
+      const SCAM = "https://scam.test/win";
+      const warnings = () => mock.sentMessages.map((sent) => sent.message as RuntimeMessage)
+        .filter((message) => message.type === "ns-tabnab-warning");
+      const takeBack = (s: number) => {
+        vi.setSystemTime(T0 + s * 1000);
+        const sender = { tab: { id: 5, url: SCAM } };
+        mock.dispatchRuntimeMessage({ type: "ns-begin-rollback", returnUrl: NEWS }, sender);
+        mock.dispatchRuntimeMessage({ type: "ns-store-forward", url: SCAM, returnUrl: NEWS }, sender);
+        mock.dispatchRuntimeMessage({ type: "ns-allow-nav", ttlMs: 1500 }, sender);
+        mock.dispatchRuntimeMessage({ type: "ns-allow-target-nav", url: NEWS, ttlMs: 10_000 }, sender);
+        expect(move(s + 0.4, NEWS, "link", SCRIPT)).toBe(false);
+      };
+      const load = async () => {
+        mock.chrome.tabs.get = vi.fn(async () => ({ id: 5, url: SCAM, status: "complete", active: true })) as never;
+        mock.emitTabUpdated(5, { status: "complete" }, { url: SCAM, active: true } as never);
+        await flushMicrotasks();
+      };
+
+      move(0, NEWS, "typed", ["from_address_bar"]);
+      expect(move(20, SCAM, "link", SCRIPT)).toBe(true);
+      takeBack(20.5);
+      // At once: it is left there with a warning, also one hop further on.
+      expect(move(21.2, SCAM, "link", SCRIPT)).toBe(false);
+      await load();
+      expect(warnings()).toEqual([{ type: "ns-tabnab-warning", from: "news.test", kind: "again" }]);
+
+      // Later it is undone as before, and a click after a return is the person's own.
+      move(40, NEWS, "typed", ["from_address_bar"]);
+      expect(move(60, SCAM, "link", SCRIPT)).toBe(true);
+      takeBack(60.5);
+      expect(move(63, SCAM, "link", SCRIPT)).toBe(true);
+      takeBack(63.5);
+      click(64.2, NEWS);
+      expect(move(64.5, SCAM)).toBe(false);
+      await load();
+      expect(warnings()).toHaveLength(1);
+    });
+
     it.each([
       ["a typed address that the server redirects", "typed", ["from_address_bar", "server_redirect"]],
       ["a bookmark that the server redirects", "auto_bookmark", ["server_redirect"]],

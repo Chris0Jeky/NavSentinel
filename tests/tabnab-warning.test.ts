@@ -32,6 +32,14 @@ describe("tabnab warn (#1172)", () => {
     expect(message).not.toContain("<");
   });
 
+  it("says that a page moved the tab again right after an undo", () => {
+    warn({ kind: "again", from: "news.example" });
+    expect(showToast.mock.calls[0]![0].message).toBe("news.example moved this tab here again right after Heedline took you back, " +
+      "so it was left here. If you didn't expect this page, close the tab.");
+    warn({ kind: "again", from: "<img src=x onerror=1>" });
+    expect(showToast.mock.calls[1]![0].message).toMatch(/^A website moved this tab here again/);
+  });
+
   it("never echoes a malformed site value", () => {
     warn({ from: "<img src=x onerror=1>" });
     expect(showToast.mock.calls[0]![0].message).toBe(

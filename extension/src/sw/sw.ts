@@ -127,6 +127,10 @@ const clickAtByTab = new Map<number, number>();
 const clickSpentAtByTab = new Map<number, number>();
 /** The last middle click: the tab it opens is the person's own, not an earlier click's. */
 const ownTabAtByTab = new Map<number, number>();
+/** When Heedline last took this tab back. */
+const takenBackAtByTab = new Map<number, number>();
+/** A page that moves the tab again this soon does so on every load: a second undo would go round in circles. */
+const MOVES_AGAIN_MS = 1_500;
 const moveBeganAtByTab = new Map<number, number>();
 const SPENT_CLICK_MS = 5_000;
 const OWN_TAB_MS = 1_000;
@@ -534,7 +538,7 @@ function noteDeviceCode(tabId: number, url: string, prevUrl: string | undefined,
   let target: URL;
   try { target = new URL(url); } catch { return; }
   const page = skip ? undefined : DEVICE_PAGES.find(([re]) => re.test(target.hostname + target.pathname + target.search));
-  // A device entry belongs to the visit that made it: a later navigation must not inherit it,
+  // Such an entry belongs to the visit that made it: a later navigation must not inherit it,
   // but the provider's own sign-in step back to a device page keeps it.
   if (!page && tabnabPendingByTab.get(tabId)?.k) {
     tabnabPendingByTab.delete(tabId);
@@ -1485,6 +1489,11 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   };
 
   if (allowedAtCommit) {
+    // The return is over: what let it through must not let the page move again.
+    if (wasUndone) {
+      allowUntilByTab.delete(details.tabId);
+      takenBackAtByTab.set(details.tabId, now);
+    }
     wentOn();
     moveStartByTab.delete(details.tabId);
     lastCommittedByTab.set(details.tabId, entry);
@@ -1509,6 +1518,14 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
 
   if (own) {
     lastCommittedByTab.delete(details.tabId);
+    swState.persistAll();
+    return;
+  }
+
+  // The page insists: leave the tab where it is, and say so.
+  if (now - (takenBackAtByTab.get(details.tabId) ?? 0) < MOVES_AGAIN_MS) {
+    lastCommittedByTab.delete(details.tabId);
+    addTabnabPending(details.tabId, { origReg: httpRegistrable(from), ts: now, k: 2 });
     swState.persistAll();
     return;
   }
@@ -1699,7 +1716,7 @@ function onActivatedHandler(tabId: number): void {
     const sending = tabnabSending.has(pending);
     tabnabSending.set(pending, sending);
     if (sending) return;
-    chrome.tabs.sendMessage(tabId, { type: "ns-tabnab-warning", from: pending.origReg, ...(pending.k && { kind: "devicecode" }) }, (shown) => {
+    chrome.tabs.sendMessage(tabId, { type: "ns-tabnab-warning", from: pending.origReg, ...(pending.k && { kind: pending.k > 1 ? "again" : "devicecode" }) }, (shown) => {
       // Only the warning listener's own reply means it was shown: an early send can reach a
       // document whose other listeners are up but not this one ("message port closed").
       // Unshown entries are retried on the page's ns-ready and on the next load or return.
@@ -1735,6 +1752,7 @@ function onRemovedHandler(tabId: number): void {
   clickAtByTab.delete(tabId);
   clickSpentAtByTab.delete(tabId);
   ownTabAtByTab.delete(tabId);
+  takenBackAtByTab.delete(tabId);
   moveBeganAtByTab.delete(tabId);
   const childEntry = childWindowByTab.get(tabId);
   if (childEntry) {
