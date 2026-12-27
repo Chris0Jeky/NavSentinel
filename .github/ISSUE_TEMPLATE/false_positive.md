@@ -4,9 +4,13 @@ about: Report a site incorrectly flagged by NavSentinel
 labels: false-positive
 ---
 
-## Website URL
+**Public report.** If this might instead be a missed protection, [report it
+privately](https://github.com/Chris0Jeky/NavSentinel/security/advisories/new).
 
-The URL where the false positive occurred.
+## Site or fictional example
+
+A public site name or a fictional example is enough. Omit private hostnames,
+paths, query strings and fragments. Do not share account or form values.
 
 ## What action triggered the warning
 
@@ -36,6 +40,5 @@ If the debug overlay is enabled, please provide the scores shown:
 
 ## Screenshots of the warning shown
 
-If possible, include a screenshot of the NavSentinel warning dialog or
-overlay that appeared. The debug overlay scores (NRS, CDS) are especially
-helpful for diagnosing threshold issues.
+Optional: a cropped warning with any identifying details removed. The numeric
+scores above can stand in for a screenshot. Do not attach browsing logs.
