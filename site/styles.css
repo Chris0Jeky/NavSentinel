@@ -96,8 +96,11 @@ code { font: .92em var(--mono); background: color-mix(in oklab, var(--ink) 8%, t
   &:has(:focus-visible) { outline: 2px solid var(--link); outline-offset: 3px }
 }
 .still input:focus-visible { outline: none }
+/* Native fragment jumps are movement too. This page-local preference does not
+   alter browser settings, and unchecking it resumes the existing animations. */
+html:has(.still :checked) { scroll-behavior: auto }
 body:has(.still :checked) :is(.grains, .run, .ping, .rose, .seal, .grains *) { animation-play-state: paused }
-body:has(.still :checked) { & .cells { display: none } & .tilt { transition: none } }
+body:has(.still :checked) { & .cells { display: none } & :is(.tilt, .desk .front) { transition: none } }
 @media (prefers-reduced-motion: reduce) {
   .grains *, .run, .ping, .rose, .seal { animation: none !important }
   .ping, .still { display: none }

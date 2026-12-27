@@ -39,8 +39,9 @@ the visitor's system setting.
 - `click-flow.svg`, `gate-flow.svg` and `seal-flow.svg` are paths that dots run along. The dots are a dashed
   line whose offset is animated in CSS, so the pages move without any script.
 - The cover leans toward the pointer and leaves rings behind it, through `:hover` and `:has()`. The round
-  button at the lower right is a checkbox that pauses all motion; with reduced motion set, nothing moves
-  and the button is hidden.
+  button at the lower right pauses the drawings and makes this page's anchor jumps
+  and demo transitions immediate. With system reduced motion set, that behaviour
+  is automatic and the button is hidden.
 - "Fall for one, safely" is two radio buttons laid over each other, with no script. The first click hides the
   ticket page, so the second click of a real double click lands on Allow. Both buttons must keep exactly
   the same position and size, or the trick stops working. It opens, allows and sends nothing.

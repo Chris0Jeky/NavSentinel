@@ -90,3 +90,37 @@ for (const width of [320, 1440]) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   });
 }
+
+for (const target of ["landing", "privacy"]) {
+  test(`Pause motion also stops navigation motion on the ${target} page`, async t => {
+    const page = await offlinePage(t, 390);
+    if (target === "privacy") await page.goto(home + "privacy.html");
+    const toggle = page.getByRole("checkbox", { name: "Pause motion" });
+    const scrollMode = () => page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior);
+    // The system preference already wins without making a visitor opt in.
+    assert.equal(await scrollMode(), "auto");
+    assert.equal(await toggle.count(), 0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    assert.equal(await scrollMode(), "smooth");
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    assert.ok(await toggle.isChecked());
+    assert.equal(await scrollMode(), "auto", "manual pause stops smooth scrolling too");
+    const motion = page.locator(".grains use").first();
+    assert.equal(await motion.evaluate(el => getComputedStyle(el).animationPlayState), "paused");
+    if (target === "landing") {
+      assert.equal(await page.locator(".desk .front").evaluate(el => getComputedStyle(el).transitionDuration), "0s");
+    }
+    const jump = target === "landing"
+      ? page.locator(".cover").getByRole("link", { name: "Developer setup (Chrome)" })
+      : page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "How to clear or export data" });
+    await jump.focus();
+    await page.keyboard.press("Enter");
+    const at = await page.locator(":target").boundingBox();
+    assert.ok(at && at.y >= 0 && at.y < 80, "destination is in view immediately after keyboard navigation");
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    assert.equal(await scrollMode(), "smooth");
+    assert.equal(await motion.evaluate(el => getComputedStyle(el).animationPlayState), "running");
+  });
+}
