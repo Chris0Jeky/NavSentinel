@@ -1,7 +1,8 @@
 // Regression for #801: a credential form posting to an IP literal gets an IP signal.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isCrossSiteCredentialAction, shouldPromptCredentialSubmit } from "../extension/src/content/credential_guard_model";
 import { computeCredentialRisk } from "../extension/src/shared/domain";
+import { addTrustedDomain, getTrustedDomains } from "../extension/src/shared/storage";
 import type { CredentialSettings } from "../extension/src/shared/storage";
 
 const config: CredentialSettings = {
@@ -137,7 +138,37 @@ describe("#801: a trusted page posting to a trusted IP address", () => {
     expect(warns(PAGE, `https://${IP}:8443/session`, BOTH)).toBe(false);
   });
 
-  it("plain HTTP to the trusted address still warns", () => {
-    expect(warns(PAGE, `http://${IP}/session`, BOTH)).toBe(true);
+  it.each([true, false])("plain HTTP to the trusted address still warns (block HTTP: %s)", (block) => {
+    expect(warns(PAGE, `http://${IP}/session`, BOTH, { blockHttpPasswordSubmit: block })).toBe(true);
   });
+});
+
+// The same through storage, the way "Trust destination" saves the address.
+describe("#801: a saved IP address stays trusted", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["203.0.113.5", "2001:db8::1", "::1", "fd00::1", "fe80::1", "dead::beef"])(
+    "%s",
+    async (address) => {
+      const store: Record<string, unknown> = {};
+      vi.stubGlobal("chrome", {
+        storage: {
+          local: {
+            get: async (key: string) => (key in store ? { [key]: store[key] } : {}),
+            set: async (next: Record<string, unknown>) => {
+              Object.assign(store, next);
+            },
+          },
+        },
+      });
+      await addTrustedDomain("example.org");
+      await addTrustedDomain(address);
+      const trusted = await getTrustedDomains();
+      expect(trusted).toContain(address);
+      const host = address.includes(":") ? `[${address}]` : address;
+      expect(warns(PAGE, `https://${host}/session`, trusted)).toBe(false);
+    },
+  );
 });
