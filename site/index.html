@@ -25,9 +25,10 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="assets/heedline.svg" alt="" width="30" height="30">Heedline</a>
       <nav class="site-nav" aria-label="Primary">
+        <a href="#demo">Demo</a>
         <a href="#watches" class="hide-sm">What it watches</a>
         <a href="#limits" class="hide-sm">Limits</a>
-        <a href="#install">Install</a>
+        <a href="#install">Developer setup</a>
         <a href="privacy.html">Privacy</a>
         <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
       </nav>
@@ -49,10 +50,10 @@
       <div class="answer">
         <p class="lede">Heedline watches the instant a website turns your click, a copy to your clipboard or a password you type into something consequential, and steps in before it lands. It explains why. It runs entirely in your browser and sends nothing anywhere.</p>
         <div class="actions">
-          <a class="button primary" href="#install">Install it yourself</a>
-          <a class="button" href="https://github.com/Chris0Jeky/NavSentinel">Read the source</a>
+          <a class="button primary" href="#demo">Try the demo</a>
+          <a class="button" href="#install">Developer setup (Chrome)</a>
         </div>
-        <p class="fineprint">A free, GPL-3.0 licensed Chrome extension, still pre-alpha. Not yet in the Chrome Web Store, not independently audited. See the <a href="#limits">honest limits</a>.</p>
+        <p class="fineprint">The demo is on this page: no install, no permissions. Heedline itself is a free, GPL-3.0 licensed Chrome extension, still pre-alpha. Not yet in the Chrome Web Store, not independently audited. See the <a href="#limits">honest limits</a>.</p>
       </div>
     </section>
 
@@ -96,7 +97,7 @@
       </div>
     </section>
 
-    <section class="trick" data-palette aria-labelledby="trick-title">
+    <section id="demo" class="trick" data-palette aria-labelledby="trick-title">
       <form class="wrap" autocomplete="off">
         <div class="told">
           <h2 id="trick-title">Fall for one, safely.</h2>
@@ -223,12 +224,13 @@
       <div class="wrap two-col">
         <div>
           <h2 id="install-title">Build it and load it.</h2>
-          <p class="section-intro">Heedline is not in the Chrome Web Store yet. You load it yourself in Chrome's developer mode. This page describes the current code, and building it is the way to get exactly that. You need Chrome 119 or newer, Git and Node.js (20.19+, 22.13+ or 24+).</p>
+          <p class="section-intro">Heedline is not in the Chrome Web Store yet, so this is a developer setup: you build it and load it yourself in Chrome's developer mode. This page describes the current code, and building it is the way to get exactly that. You need Chrome 119 or newer on a computer, Git and Node.js (20.19+, 22.13+ or 24+). It worked if Heedline's card appears in Chrome's list of extensions and a page opens asking you to turn on protection. Only looking around? <a href="#demo">The demo needs none of this.</a></p>
           <ol class="steps">
-            <li><span><strong>Get the code</strong> from the <a href="https://github.com/Chris0Jeky/NavSentinel">source repository</a> and, in its folder, run <code>npm install</code> then <code>npm run build</code>. The build lands in <code>extension/dist</code>.</span></li>
+            <li><span><strong>Get the code</strong> from the <a href="https://github.com/Chris0Jeky/NavSentinel">source repository</a> and, in its folder, run <code>npm ci</code> then <code>npm run build</code>. The build lands in <code>extension/dist</code>.</span></li>
             <li><span><strong>Open</strong> <code>chrome://extensions</code> and switch on <strong>Developer mode</strong>.</span></li>
             <li><span><strong>Click Load unpacked</strong> and choose the <code>extension/dist</code> folder.</span></li>
             <li><span><strong>To update</strong>, pull the new code, build again and press <strong>Reload</strong> on the extension's card before reloading open tabs. Your settings and history stay.</span></li>
+            <li><span><strong>To remove it</strong>, press <strong>Remove</strong> on the same card. That also deletes everything it stored.</span></li>
           </ol>
           <p class="callout">There is also an older pre-built zip, v0.5.0 from September 2026, on <a href="https://github.com/Chris0Jeky/NavSentinel/releases">GitHub Releases</a>. It predates the rename, so it appears as NavSentinel, and it lacks later work described here: it has no clipboard replacement, and its alert details could still keep full form and frame addresses. Prefer a build from source.</p>
         </div>
