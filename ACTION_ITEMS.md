@@ -333,8 +333,19 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-120 | #601 the two paste warnings are approved in Heedline's own window; the page offers only Review and Dismiss | branch `feat/601-paste-review-window` | OPEN — the owner judges how the window reads |
 | AI-118 | #1234 Win+R instructions behind filler (hidden, see-through, off screen, squeezed flat, blank lines) or in a closed web component raise the warning; the same words far down the page or in a closed section do not | merge commit `ca3d7a90` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, clickfix-10 to 27 |
 | AI-122 | #1228 a prefilled password box that a script turns into a text box and sends in the same step still raises the sign-in warning | branch `fix/1228-same-task-flip` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/masked-password-field.spec.ts`, "in one script", run by the installed-Chrome job on the PR |
+| AI-134 | #1378 no warning at every sign-in when both the site and the IP address it posts to are trusted | merge commit `51efec1e` (merged 2026-12-27) | OPEN — not run |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
+
+- **AI-134 (#1378):** dummy password only, never real sign-in data. In a fresh profile with protection turned on, open
+  `https://example.com/` and run this in DevTools:
+  `document.body.innerHTML = '<form method="post" target="sink" action="https://203.0.113.5/login"><input type="password" name="p" value="not-a-real-password"><button>Sign in</button></form><iframe name="sink"></iframe>'`
+  (`203.0.113.5` is a documentation address that answers nothing, so the box under the button stays blank or shows a
+  connection error. The Gym serves plain HTTP, which always warns, so it cannot show this.) (1) Press **Sign in**, then
+  **Review**, then **Trust example.com**. (2) Press **Sign in** again: it still warns; **Review**, then
+  **Trust destination 203.0.113.5**. (3) Press **Sign in** twice more: no warning. (4) In Options > Trusted Domains,
+  **Remove** `203.0.113.5` and press **Sign in**: the warning returns (**Cancel**). A failure gets a revert PR for
+  `51efec1e`.
 
 - **AI-60 (#1140):** follow [`ISSUE_1139_VISIBLE_APPROVALS_2026-10-22.md`](docs/testing/ISSUE_1139_VISIBLE_APPROVALS_2026-10-22.md).
   (1) A normal credential prompt's Proceed once and a toast's Trust or Allow once still work by mouse and by
