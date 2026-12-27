@@ -66,3 +66,27 @@ for (const width of [320, 390, 1440]) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   });
 }
+
+for (const width of [320, 1440]) {
+  test(`privacy chapters are reachable by keyboard and shareable at ${width}px`, async t => {
+    const page = await offlinePage(t, width);
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Privacy" }).click();
+    const contents = page.getByRole("navigation", { name: "On this page" });
+    assert.equal(await contents.count(), 1, "privacy notice has local contents navigation");
+    const links = contents.getByRole("link");
+    const ids = await page.locator("article.prose > h2").evaluateAll(headings => headings.map(h => h.id));
+    assert.ok(ids.length > 0);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.deepEqual(await links.evaluateAll(items => items.map(a => a.hash.slice(1))), ids);
+    for (const [i, id] of ids.entries()) {
+      assert.ok(id, "a chapter has an address");
+      await links.nth(i).focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await page.evaluate(() => document.activeElement.id), id);
+      assert.equal(new URL(page.url()).hash, `#${id}`);
+    }
+    await page.reload();
+    assert.equal(await page.locator(":target").evaluate(el => el.id), ids.at(-1));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  });
+}
