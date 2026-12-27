@@ -4,7 +4,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
   assertNoToastFor,
-  clickToastButton,
+  pasteText,
+  reviewPasteNotice,
   waitForCredentialModal,
   waitForNavSentinelBridge,
   waitForToastText
@@ -190,17 +191,10 @@ test("guided core showcase of merged NavSentinel capabilities @demo @demo-core",
       expectation: "inspect"
     });
     await demoPause(page, 1700);
-    await page.focus("#password");
-    await page.evaluate(() => {
-      const input = document.getElementById("password");
-      if (!(input instanceof HTMLInputElement)) {
-        throw new Error("Missing #password input");
-      }
-      input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, composed: true }));
-    });
+    await pasteText(page, "#password", "dummy-paste");
     await waitForToastText(page, "You pasted into a password field on an untrusted domain", 4000);
     await demoPause(page, 1700);
-    await clickToastButton(page, "Trust 127.0.0.1");
+    await reviewPasteNotice(page, "Password pasted on an untrusted site", "Trust 127.0.0.1");
     await showDemoOverlay(page, {
       step: 8,
       total: totalSteps,

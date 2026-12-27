@@ -9,7 +9,7 @@ import {
 } from "../shared/storage";
 import { computeCredentialRisk, getRegistrableDomain, normalizeHost, recalcSeverity } from "../shared/domain";
 import { showToast } from "./ui_toast";
-import { askInReviewWindow } from "./review_prompt";
+import { askInReviewWindow, noticeWithReview } from "./review_prompt";
 import {
   deriveCredentialPasteState,
   getCredentialPageUrl,
@@ -85,6 +85,8 @@ function consumeAllowNext(form: HTMLFormElement): boolean {
 
 function isPasswordForm(form: HTMLFormElement): boolean {
   try {
+    // A flip and a submit in one page task: the observer has not been told yet (#1228).
+    rememberFlips(typeFlips.takeRecords());
     // #1220: a form whose password field was seen stays a password form after the
     // page flips, swaps, disables or copies that field.
     if (isRememberedPasswordForm(form)) return true;
@@ -745,7 +747,9 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
 }
 
 async function handlePaste(evt: ClipboardEvent): Promise<void> {
-  if (cachedCredMode === "off") return;
+  // A page can dispatch its own paste event, and this notice would then replace a
+  // stronger warning and close its window. Only the person's own paste counts.
+  if (cachedCredMode === "off" || !evt.isTrusted) return;
   try {
     const cfg = await getCredentialSettings();
     if (cfg.mode === "off" || !cfg.warnOnPaste) return;
@@ -760,22 +764,21 @@ async function handlePaste(evt: ClipboardEvent): Promise<void> {
     const pasteState = deriveCredentialPasteState(pageIdentity().href, trusted);
     if (!pasteState.shouldWarn) return;
 
-    showToast({
-      message: `You pasted into a password field on an untrusted domain: ${pasteState.siteLabel}.`,
-      timeoutMs: 10000,
+    noticeWithReview(`You pasted into a password field on an untrusted domain: ${pasteState.siteLabel}.`, 10000, {
+      title: "Password pasted on an untrusted site",
+      subtitle: "The page already has what you pasted. Trust this site only if you know it: Heedline then stops warning you about passwords there.",
+      kv: [{ k: "Page", v: host || pasteState.siteLabel }],
       actions: [
-        {
-          label: reg ? `Trust ${reg}` : "Trust this site",
-          onClick: async () => {
-            try {
-              if (reg) await addTrustedDomain(reg);
-              await appendEvent({ kind: "cred_trust_domain", site: reg || host, url: pageIdentity().href });
-            } catch (e) {
-              console.warn("[NavSentinel] event log append failed (cred_trust_domain/paste):", e);
-            }
-          }
-        }
-      ]
+        { id: "cancel", label: "Cancel", kind: "danger" },
+        { id: "trust_site", label: `Trust ${reg}`, kind: "primary" },
+      ],
+    }, () => {
+      void (async () => {
+        await addTrustedDomain(reg);
+        await appendEvent({ kind: "cred_trust_domain", site: reg, url: pageIdentity().href });
+      })().catch((e: unknown) => {
+        console.warn("[NavSentinel] event log append failed (cred_trust_domain/paste):", e);
+      });
     });
 
     await appendEvent({ kind: "cred_paste_warn", site: pasteState.siteLabel, url: pageIdentity().href });
@@ -804,30 +807,46 @@ addPersistentListener(window, "submit", (e) => {
 const rememberWhenOn = (e: Event): void => { if (cachedCredMode !== "off") rememberPasswordInput(e); };
 addPersistentListener(window, "focusin", rememberWhenOn);
 addPersistentListener(window, "input", rememberWhenOn);
-new MutationObserver((records) => { if (!consentWithdrawn()) rememberFlippedPasswords(records); }).observe(document, {
+const rememberFlips = (records: MutationRecord[]): void => { if (!consentWithdrawn()) rememberFlippedPasswords(records); };
+const typeFlips = new MutationObserver(rememberFlips);
+typeFlips.observe(document, {
   subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true,
 });
 addPersistentListener(document, "paste", (e) => void handlePaste(e as ClipboardEvent));
 // ConsentFix: stop a pasted or dropped loopback sign-in URL that carries an OAuth code.
 // Window capture keeps it out of the field and away from the field's own listeners (a page
 // listener added on window capture before this loader finished still sees a paste). The
-// only way through is the toast's own button, which a page cannot click or hide-and-click.
+// only way through is Heedline's own window, which a page cannot reach (#601).
 let consentFixAllowed: string | null = null;
+let consentFixAllowedAt = 0;
+/** An allowance nobody used must not wait for a later paste (#1217). */
+const CONSENTFIX_ALLOW_MS = 60_000;
 function guardConsentFix(e: Event, text: string): void {
   if (cachedCredMode === "off" || !e.isTrusted) return;
   const host = pageIdentity().hostname;
   if (!isAuthCodePaste(text, host)) return;
-  if (consentFixAllowed === text) {
-    consentFixAllowed = null;
-    return;
-  }
+  const allowed = consentFixAllowed === text && Date.now() - consentFixAllowedAt < CONSENTFIX_ALLOW_MS;
+  consentFixAllowed = null;
+  if (allowed) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  showToast({
-    message: "Heedline stopped this: it is a sign-in code for your account. Whoever asks you to paste or send it is almost certainly trying to take over your account.",
-    timeoutMs: 0,
-    actions: [{ label: "Allow once (I meant to)", onClick: () => { consentFixAllowed = text; } }],
-  });
+  noticeWithReview(
+    "Heedline stopped this: it is a sign-in code for your account. Whoever asks you to paste or send it is almost certainly trying to take over your account.",
+    0,
+    {
+      title: "Sign-in code stopped",
+      subtitle: "You pasted or dropped a code that signs in to your account. Anyone who gets it can use your account without your password. No real check or support person needs it. Allow it only if you are a developer testing your own sign-in: then paste it again within a minute.",
+      kv: [{ k: "Page", v: normalizeHost(host) || "(unknown)" }],
+      actions: [
+        { id: "cancel", label: "Cancel", kind: "danger" },
+        { id: "allow_once", label: "Allow once (I meant to)", kind: "primary" },
+      ],
+    },
+    () => {
+      consentFixAllowed = text;
+      consentFixAllowedAt = Date.now();
+    },
+  );
   void appendEvent({
     kind: "cred_paste_warn",
     site: normalizeHost(host),

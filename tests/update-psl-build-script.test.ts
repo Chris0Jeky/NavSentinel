@@ -184,7 +184,7 @@ describe("update-psl build script: compact text trie round-trips", () => {
     // Browsers report hosts in punycode, so a label outside ASCII would never match.
     expect(encodeTrie(trie)).toMatch(/^[\x21-\x7e]+$/);
     // Every label left after unpacking is one the text form can carry: no pack symbol survives.
-    expect(encodeTrie(trie)).not.toMatch(/[A-Z#%&()./:;<=>?@[\]^_|~]/);
+    expect(encodeTrie(trie)).not.toMatch(/[A-Z#%&()./:;<=>?@[\]^_|~']/);
     expect(Object.getPrototypeOf(trie)).toBeNull();
   });
 
@@ -200,12 +200,23 @@ describe("update-psl build script: compact text trie round-trips", () => {
     expect(unpackAll(packed)).toEqual(trie);
   });
 
+  it("goes on with two-character symbols once the single ones run out", () => {
+    // 60 labels under three suffixes, in another order each time, so each label is a repeated run of its own.
+    const labels = Array.from({ length: 60 }, (_, n) => createHash("sha256").update(`${n}`).digest("hex").slice(0, 12));
+    const rules = ["com", "net", "org"].flatMap((top, t) => labels.map((_, n) => `${labels[(n * [1, 7, 23][t]!) % 60]}.${top}`));
+    const trie = dropDefaultSuffixes(buildTrie(parsePSL(rules.join("\n"))));
+    const packed = packTrie(trie);
+    expect(packed.words.split(" ").filter((word) => word[0] === "'").length).toBeGreaterThan(5);
+    expect(unpackAll(packed)).toEqual(trie);
+  });
+
   it("refuses a rule the per-suffix lookup could not find, and a label holding a pack symbol", () => {
     expect(() => packTrie({ com: 1 })).toThrow(/cannot be packed/);
     expect(() => packTrie({ "*": { a: 1 } })).toThrow(/cannot be packed/);
     expect(() => packTrie({ com: { "a_b": 1 } })).toThrow(/pack symbol _/);
     expect(() => packTrie({ "c_m": { a: 1 } })).toThrow(/pack symbol _/);
     expect(() => packTrie({ com: { "a$b": 1 } })).toThrow(/pack symbol \$/);
+    expect(() => packTrie({ com: { "a'b": 1 } })).toThrow(/pack symbol '/);
     expect(() => packTrie({ com: { a: 1 } })).toThrow(/does not unpack/); // nothing repeats: not the real list
   });
 

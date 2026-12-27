@@ -3,6 +3,6 @@ contact_links:
   - name: Documentation
     url: https://github.com/Chris0Jeky/NavSentinel/tree/main/docs
     about: Browse the project documentation for architecture, scoring, and testing guides.
-  - name: Security Disclosure
-    url: https://github.com/Chris0Jeky/NavSentinel/blob/main/SECURITY.md
-    about: For critical security issues, please follow the responsible disclosure process.
+  - name: Report a suspected vulnerability privately
+    url: https://github.com/Chris0Jeky/NavSentinel/security/advisories/new
+    about: For suspected weaknesses of any severity. Do not file a public issue.

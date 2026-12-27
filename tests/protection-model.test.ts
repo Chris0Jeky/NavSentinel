@@ -22,6 +22,17 @@ describe("deduplicated retained protection activity", () => {
     expect(events.map(event => event.activity)).toEqual(["overlays", "overlays", "overlays", "clicks", "redirects", "redirects", "warnings", "warnings", "warnings", "warnings"]);
   });
 
+  it("says that a stopped sign-in code was kept out, and still counts it as a warning (#1217)", () => {
+    const { events } = projectProtection([
+      row("code", { kind: "cred_paste_warn", reasons: ["CONSENTFIX_PASTE_BLOCKED"] }),
+      row("password", { kind: "cred_paste_warn" }),
+    ]);
+    expect(events.map(({ activity, activityDetail }) => [activity, activityDetail])).toEqual([
+      ["warnings", "The sign-in code was kept out of the page."],
+      ["warnings", "Warning recorded without a block in this record."],
+    ]);
+  });
+
   it("uses the last valid retained row of an existing ID, even when it is a correction", () => {
     const snapshot = projectProtection([
       row("same", { kind: "nav_blank_prompt", extra: { overlayAutoDismissed: true } }), row("same"),
@@ -82,6 +93,24 @@ describe("deduplicated retained protection activity", () => {
     expect(snapshot.excluded).toBe(2);
     expect(snapshot.events[0]?.timestamp).toBe(new Date(2).toISOString());
     expect(summarizeProtection([], "history", now)).toEqual(zeros);
+  });
+
+  it("preserves last-retained tie order at displayed millisecond precision across the full Date range", () => {
+    const entries = [
+      row("future", { ts: 8.64e15 }),
+      row("replaced", { ts: -10 }),
+      row("a", { ts: 3.9 }),
+      row("zero-a", { ts: 0.6 }),
+      row("b", { ts: 3.2 }),
+      row("zero-b", { ts: -0.6 }),
+      row("replaced", { ts: 3.1 }),
+      row("past", { ts: -8.64e15 }),
+    ];
+    const result = projectProtection(entries);
+    expect(result).toMatchObject({ excluded: 0, duplicates: 1 });
+    const ids = result.events.map(event => (JSON.parse(event.record) as EventLogEntry).id);
+    expect(ids).toEqual(["past", "zero-a", "zero-b", "a", "b", "replaced", "future"]);
+    expect(entries[0]?.id).toBe("future"); // A projection must not reorder the caller's log.
   });
 
   it("keeps display categories and correction metadata out of the existing evidence export", () => {

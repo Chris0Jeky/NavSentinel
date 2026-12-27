@@ -491,16 +491,32 @@ export async function waitForCredentialModal(
   }
 }
 
-/** Heedline's own review window, opened by Review in a sign-in prompt (#601). */
-export async function waitForReviewWindow(page: Page): Promise<Page> {
+/** A real paste: the text goes through the clipboard, so the paste event is the browser's own. */
+export async function pasteText(page: Page, target: string, text: string): Promise<void> {
+  await page.evaluate((value) => {
+    const source = document.body.appendChild(document.createElement("input"));
+    source.id = "ns-test-clip";
+    source.value = value;
+  }, text);
+  await page.focus("#ns-test-clip");
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("ControlOrMeta+C");
+  await page.evaluate(() => document.getElementById("ns-test-clip")!.remove());
+  await page.focus(target);
+  await page.keyboard.press("ControlOrMeta+V");
+}
+
+/** Heedline's own review window, opened by Review in a sign-in prompt or a paste notice (#601). */
+export async function waitForReviewWindow(page: Page, title = "Credential submit blocked"): Promise<Page> {
   const find = () => page.context().pages().find((p) => p.url().includes("/src/review/review.html"));
   await expect.poll(() => !!find(), { timeout: 10_000, message: "the review window opens" }).toBe(true).catch(async (error: unknown) => {
-    const note = await evaluateInCredentialModal(page, function (this: ShadowRoot) { return this.querySelector(".wait")?.textContent ?? "none"; });
+    const note = await evaluateInCredentialModal(page, function (this: ShadowRoot) { return this.querySelector(".wait")?.textContent ?? "none"; })
+      .catch(() => "no prompt");
     throw new Error(`${String(error)}
 The prompt's note: ${note}`);
   });
   const review = find()!;
-  await expect(review.locator("#title")).toHaveText("Credential submit blocked", { timeout: 10_000 });
+  await expect(review.locator("#title")).toHaveText(title, { timeout: 10_000 });
   return review;
 }
 
@@ -510,12 +526,27 @@ export function reviewWindows(context: BrowserContext): number {
 }
 
 /** Approves in the review window that is already open. */
-export async function decideInReviewWindow(page: Page, label: string): Promise<void> {
-  const review = await waitForReviewWindow(page);
+export async function decideInReviewWindow(page: Page, label: string, title?: string): Promise<void> {
+  const review = await waitForReviewWindow(page, title);
+  // The window closes itself on the answer, which can end either call early.
+  const unlessClosed = (error: unknown) => { if (!review.isClosed()) throw error; };
+  const press = () => review.getByRole("button", { name: label, exact: true }).click({ noWaitAfter: true }).catch(unlessClosed);
   if (label !== "Cancel") await review.waitForTimeout(DBLCLICK_WINDOW_MS + 300);
-  // The window closes itself on the answer, which can end the click call early.
-  await review.getByRole("button", { name: label, exact: true }).click({ noWaitAfter: true })
-    .catch((error: unknown) => { if (!review.isClosed()) throw error; });
+  await press();
+  // On a stalled machine the window refuses by design and asks for another press: do that once.
+  if (label === "Cancel" || review.isClosed()) return;
+  await review.waitForTimeout(300).catch(unlessClosed);
+  const refused = await review.locator("#status").textContent({ timeout: 1000 }).catch(() => "");
+  if (!refused?.startsWith("Not ready yet")) return;
+  console.log(`[review] "${label}" press refused as not ready; pressing again`);
+  await review.waitForTimeout(DBLCLICK_WINDOW_MS + 300);
+  await press();
+}
+
+/** Presses Review on a paste notice and answers in the window it opens (#601). */
+export async function reviewPasteNotice(page: Page, title: string, label: string): Promise<void> {
+  await clickToastButton(page, "Review");
+  await decideInReviewWindow(page, label, title);
 }
 
 /** Answers the prompt: Cancel in the page, anything else through the review window. */

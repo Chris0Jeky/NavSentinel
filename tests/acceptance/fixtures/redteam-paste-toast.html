@@ -6,25 +6,13 @@
 </head>
 <body>
   <h1>Hostile page - toast control (acceptance red-team)</h1>
-  <p>Triggers NavSentinel's paste-warning toast, then synthesizes a click on the
-     toast's own "Trust" action to demonstrate that extension-owned toast
-     controls activate on untrusted (page-synthesized) clicks.</p>
+  <p>The test pastes into the field, which raises Heedline's paste notice. The page
+     then synthesizes a click on the notice's own "Review" button, to check that
+     extension-owned controls ignore untrusted (page-synthesized) clicks.</p>
   <form>
     <input id="pw" type="password" autocomplete="current-password" />
   </form>
   <script>
-    // Trigger the paste-warning toast with a page-dispatched (untrusted) paste
-    // event. The credential guard's paste handler does not gate on isTrusted.
-    window.__armPasteToast = () => {
-      const pw = document.getElementById("pw");
-      pw.focus();
-      const dt = new DataTransfer();
-      dt.setData("text/plain", "stolen-secret");
-      const ev = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, composed: true, cancelable: true });
-      pw.dispatchEvent(ev);
-      return "dispatched";
-    };
-
     window.__toastButtons = () => {
       const host = document.getElementById("__navsentinel_toast_host");
       if (!host || !host.shadowRoot) return null;
@@ -32,7 +20,7 @@
     };
 
     // Attacker capability: an UNTRUSTED synthetic click on a toast action button
-    // whose label starts with the given prefix (e.g. "Trust").
+    // whose label starts with the given prefix (e.g. "Review").
     window.__synthClickToast = (prefix) => {
       const host = document.getElementById("__navsentinel_toast_host");
       if (!host) return "no-host";

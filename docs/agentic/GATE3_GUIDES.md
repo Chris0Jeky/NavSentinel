@@ -837,8 +837,8 @@ and the 10-second alert limit then absorbed the attack write. It also ran after
 the bridge was verified, so #599's queue was never used. The steps below use
 `gym/clickfix-06-clipboard-pressure.html` instead:
 
-- The page attempts its burst after NavSentinel's MAIN-world clipboard hook is
-  installed. Only the direct diagnostic observer can establish that the
+- NavSentinel's MAIN-world clipboard hook is installed before the page runs. The
+  page attempts its burst as soon as its overlay exists. Only the direct diagnostic observer can establish that the
   receipts reached the queue before its first accepted handshake. That queue
   coalesces to the latest command-like receipt and the latest other receipt.
 - Its overlay has no verification or paste wording, so a benign write alone

@@ -9,8 +9,8 @@ required reading.
 
 Decided in D-2026-12-24-A (`DECISIONS.md`), in this order:
 
-1. Move the two paste warnings to Heedline's review window (#601), and repeat the 500-site
-   false-alarm count on current `main`. These two can run side by side.
+1. The two paste warnings approve in Heedline's review window (#601, built; AI-120). Still to do:
+   repeat the 500-site false-alarm count on current `main`.
 2. Guard levels Off, Watch, Light, Smart and Strict, chosen in the popup for all sites and per site.
 3. The automatic step-up, once the count has zero real false alarms left.
 

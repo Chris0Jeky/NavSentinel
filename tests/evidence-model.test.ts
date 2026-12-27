@@ -162,5 +162,6 @@ describe("eventTitle for the password-focus warning (#1198)", () => {
     expect(eventTitle("cred_paste_warn", ["UNTRUSTED_DOMAIN", "PASSWORD_FOCUS_WARNING"])).toBe("credential password focus warning");
     expect(eventTitle("cred_paste_warn", ["UNTRUSTED_DOMAIN"])).toBe("credential paste warn");
     expect(eventTitle("cred_paste_warn")).toBe("credential paste warn");
+    expect(eventTitle("cred_paste_warn", ["CONSENTFIX_PASTE_BLOCKED"])).toBe("credential sign-in code paste stopped");
   });
 });

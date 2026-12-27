@@ -314,6 +314,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-101 | #1252 meta-refresh credential signal fails closed on overflowing or cut refresh tags (#1241) | merge commit `bcff72dc` (merged 2026-10-30) | OPEN — not run |
 | AI-102 | #1246 and #1255 built pages without indentation, recompressed icons, compact manifest | merge commits `cc1700bc` and `2053f883` (merged 2026-10-30) | OPEN — not run |
 | AI-103 | #1260 loader re-arms its toast input fence and focus recorder after `document.open()` (#1244 item 2) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1260) (candidate until merged) | OPEN — not run |
+| AI-104 | #591 local journal assessments and minimized review export | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1264) (candidate until merged) | OPEN — not run |
 | AI-105 | #1293 popup header shows the real protection state; reasons in plain words | merge commit `e9a07aa4` (merged 2026-12-22) | OPEN — not run |
 | AI-106 | #1294 child-frame forms are judged on the target the browser really uses (#688) | merge commit `08902fdc` (merged 2026-12-22) | OPEN — not run |
 | AI-107 | #455 nothing runs on a page until you accept; one-button screen, badge, withdrawal | merged #1298 | OPEN — not run |
@@ -323,12 +324,15 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-111 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
 | AI-112 | public suffix list of 2026-12-23: two owners under `co.fo` count as two sites, `sinaapp.com` counts as one | branch `chore/psl-refresh-2026-12-23` | OPEN — not run |
 | AI-113 | a password page at `paypal.surge.sh` is called out as a borrowed brand; `paypal.co.uk` is not | branch `fix/brand-on-hosting-suffix` | OPEN — not run |
+| AI-121 | #1134 a page cannot send its own form, or reopen its own window, through the copy of a guarded function inside a frame | branch `fix/1134-foreign-realm-submit` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/main-guard-fallback-frames.spec.ts`, "child realm's" and "top-level form", run by the installed-Chrome job on the PR |
 | AI-114 | #1328, #1329 and the redirect-score fix: three real sites from the 500-site count are left alone | merge commits `545b571f`, `2c2e335d`, `24eb54f6` | WAIVED on agent evidence (D-2026-12-22-A) |
 | AI-115 | #1331 a sign-in sent before the page check has loaded waits for it, then is checked and sent once | merge commit `57e8f539` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "before the guard" |
 | AI-116 | #1221 a full-screen "call this number" scam inside a frame from another site is closed; an honest page there is left alone | merge commit `baf3a01f` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, fullscreen-04 to 07 |
 | AI-117 | typing or bookmarking `outlook.com` while signed out no longer shows an undo; Microsoft's own page opens | merge commit `4e3b2c3d` | WAIVED on agent evidence (D-2026-12-22-A): `outlook.com` and `live.com` opened as typed, bookmark and click in installed Chrome 2026-12-23, no undo; before the fix typed and bookmark were undone. Rule covered by `tests/sw-rollback.test.ts` |
 | AI-119 | #601 a risky sign-in is approved in Heedline's own small window, opened by Review; the page offers only Cancel and Review | branch `feat/601-review-window` | OPEN — the owner judges how the window looks and reads |
+| AI-120 | #601 the two paste warnings are approved in Heedline's own window; the page offers only Review and Dismiss | branch `feat/601-paste-review-window` | OPEN — the owner judges how the window reads |
 | AI-118 | #1234 Win+R instructions behind filler (hidden, see-through, off screen, squeezed flat, blank lines) or in a closed web component raise the warning; the same words far down the page or in a closed section do not | merge commit `ca3d7a90` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, clickfix-10 to 27 |
+| AI-122 | #1228 a prefilled password box that a script turns into a text box and sends in the same step still raises the sign-in warning | branch `fix/1228-same-task-flip` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/masked-password-field.spec.ts`, "in one script", run by the installed-Chrome job on the PR |
 
 Checks, all in branded Chrome on the unpacked build of the merged head:
 
@@ -521,6 +525,12 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   sign-in and the window closes; Cancel in either place stops the sign-in. Automated:
   `credential-review-window.spec.ts`. A failure gets a revert PR for the merge.
 
+- **AI-120 (#601, paste warnings approved in Heedline's window):** nothing real is pasted. With the Gym served, open
+  `http://localhost:5173/level11-credential-guard.html` and paste any word into the password field: a notice offers
+  Review and Dismiss. Review opens Heedline's window with "Password pasted on an untrusted site"; Trust there stops the
+  notice on the next paste. Then follow AI-80 for the sign-in code. Judge how both windows read. Automated:
+  `credential-guard.spec.ts` and `consentfix-paste.spec.ts`. A failure gets a revert PR for the merge.
+
 - **AI-109 (#898, forms in frames):** use a site you know with an embedded form that opens its result in the whole tab,
   such as a booking or search box or a payment frame, and submit it by click and by Enter, one that takes a few seconds
   to answer if you can: the result page opens and
@@ -579,7 +589,7 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
 - **AI-80 (#1216):** nothing typed or pasted here is real. On a public page with a plain text box (for example
   the search box on `https://www.wikipedia.org/`, without pressing Enter) paste
   `http://localhost:8400/?code=0.AXoAexampleexample&state=x`: a warning card appears and the box stays empty;
-  pasting again is still stopped; after clicking the card's "Allow once (I meant to)" the next paste goes in. Then
+  pasting again is still stopped; after Review and "Allow once (I meant to)" in Heedline's window the next paste goes in. Then
   paste `https://insiders.vscode.dev/redirect?code=0.AXoAexample` into the same box: stopped the same way. Pasting
   ordinary text is untouched. A failure gets a revert PR for `f80e3a67` (and for this PR's merge).
 
@@ -611,6 +621,7 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
   uncovered about:blank frame remain open under #1134. A failure gets a revert PR for the merge commit.
 
 - **AI-58 (#1165):** follow the [journal continuity checks](docs/vision-overhaul/PROTECTION_ACTIVITY.md#browser-proof-and-owner-check) in a disposable profile with fictional history. Check retained expansion, keyboard focus and reading position during arrivals; Show latest and explicit navigation; removal after replacement, eviction and clear; and the unchanged frozen export preview. Confirm screen-reader and physical-input behavior. The linked merge receipt identifies the exact merge commit. Automated evidence does not complete this check; a failed owner check gets a revert PR for that commit.
+- **AI-104 (#591):** follow the [assessment checks](docs/vision-overhaul/PROTECTION_ACTIVITY.md#browser-proof-and-owner-check) with fictional history. Verify save/remove, persistence, clear/replacement, unchanged facts and totals, and preview/download minimization. Check screen-reader announcements and physical keyboard/pointer behavior on desktop and narrow layouts. Automated browser evidence does not complete this owner check; no extension loading/reloading is delegated to the agent.
 
 - **AI-57 (#1163):** follow [Protection Center activity](docs/vision-overhaul/PROTECTION_ACTIVITY.md#browser-proof-and-owner-check) in a disposable profile with fictional records. Review the four categories and separate corrections, keyboard drill-down, Today/history, narrow themes and reduced motion; use existing Options backup/import/clear only on that fictional history. Confirm screen-reader and physical-input behavior. Automated receipts do not complete this check. The PR's merge receipt records the exact merge commit; a failed owner check gets a revert PR for that commit.
 

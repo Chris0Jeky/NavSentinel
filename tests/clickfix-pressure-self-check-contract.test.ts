@@ -24,6 +24,8 @@ async function runFixture(evidence: unknown, writeAt = 105, markerAt = 125) {
   const observers: Array<{ connected: boolean; callback: () => void }> = [];
   const root = { dataset, getAttribute: () => ready ? "1" : null };
   const elements = new Map<string, { className: string; textContent: string }>();
+  // The guard patches the prototype before any page script runs (#1219), so the
+  // page can never compare the hook with an unpatched original.
   class Clipboard { writeText() { return Promise.resolve(); } }
   class MutationObserver {
     private readonly entry;
@@ -43,7 +45,7 @@ async function runFixture(evidence: unknown, writeAt = 105, markerAt = 125) {
     window, Clipboard, MutationObserver, MessageChannel, URLSearchParams,
     location: { search: "?mode=benign" },
     performance: { now: () => now },
-    navigator: { clipboard: { writeText: () => Promise.resolve() } },
+    navigator: { clipboard: new Clipboard() },
     document: {
       documentElement: root,
       addEventListener: () => undefined,

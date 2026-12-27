@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Heedline remembers when you choose "Proceed" on a move it undid.** A shop that is slow to open its payment page was interrupted on every order, and again on the way back. Now you are asked once. After "Proceed", moves between those two addresses, such as `shop.example` and `pay.example`, are left alone in both directions. A move to any other address is still undone, another subdomain included. The pair is on the Allowlist in Options, where you can remove it. Pairs already on that list are no longer undone either.
 
+- **You can say what you think of a recorded warning.** Each event in the Protection Center can be marked "Should block", "Should allow" or "Unsure". The mark stays on your device and changes nothing about protection. "Review assessments" saves only the events you marked, without site names, addresses or scores, and shows you the exact file first (#591).
+
 ### Fixed
 
 - **A click that opens a tab no longer also sends the old tab to an ad.** Many sites open what you wanted in a new tab and move the page you came from to an advert. Heedline let that pass, because it was the same click. Now one click pays for one move: the old tab comes back with the usual message, also when the page sends a form. The new tab stays open. Your next click, and moves within the same site, work as before.
@@ -43,9 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A trusted click on a visible, named new-tab link now lets the page open that link's own origin and path once, within one second, in a new window only.
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).
   - Another destination, a `_top`/`_self`/`_parent` or named target, a late open, a replayed or untrusted click, and a click elsewhere all stay gated.
+- **The Protection Center says when a sign-in code was stopped.** A pasted sign-in code that Heedline kept out of a page was listed as a password paste warning "without a block" (#1217).
+- **A page can no longer switch checks off by naming a form field.** A field's name hides the form's own properties, also from Heedline. A hidden field with a name such as `getRootNode` made the check of a click stop with an error, so an invisible link inside that form opened its page unseen. Other names switched off the watch for password boxes and frames added later, hiding an overlay, and the check of full-screen pages. Heedline now reads the browser's own properties.
 
 ### Security
 
+- **A page can no longer borrow a frame's guard to pass its own form.** A frame may submit a form to itself without a prompt. A page could call the frame's copy of `form.submit()`, `form.requestSubmit()` or `window.open()` on its own form or window, where "itself" is the whole tab, and the check let it through. Heedline now holds those, also from a frame that is brand new or already removed. A frame that reopens itself no longer clears a move of the whole tab to the same address (#1134).
 - **A form in a frame can no longer take over the whole tab by changing its target late.** A frame could submit a form to itself and point it at the tab in its own `submit` listener, after the page guard had checked it. Heedline now undoes that move when it leaves the site, and offers to continue. Forms you submit yourself, sign-ins you approve and pages that post their own form are left alone, and so is a frame that posts its form within 5 seconds of your click in it, as slow payment forms do. If your form in a frame waits for a slow server and another frame sends one meanwhile, the move is still undone once, and "Proceed" remembers the pair of sites (#898).
 - **A page can no longer reach the link between the page guard and the rest of Heedline.** The guard hands over its private port before any page script exists, and nothing accepts a port from the page afterwards. Before, a page could offer its own port and switch protection off in its tab (#186).
 - **Automatic approval of a blocked form submit is scoped to its URL.** For an allowlisted destination, the service worker now gets an allowance for that URL only, instead of a tab-wide rollback window (#920).
@@ -55,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A page's own `submit` listener can still change the destination after the check (#898).
 - **The MAIN-world clock is captured before the guard's async import**, so an early inline page script can no longer replace `Date.now` first (#877, #921). Follow-ups are tracked in #942.
 - **Page script can no longer reach the credential prompt's buttons.** The prompt now sits in a closed shadow root, so a page cannot move focus onto Trust or Proceed once just before the user's next Enter or Space (#894). Keyboard use is unchanged, and the prompt stays in the accessibility tree that screen readers read; no screen reader was run. The notice toasts still use an open root (#601).
+- **A page can no longer change a password box into a text box and send the form in one step.** Heedline remembers a password box that changes its type, but heard of the change only after the page's own script had finished. It now checks for changes the moment a form is sent (#1228).
+
+- **Approvals for passwords and sign-in codes moved out of the page.** The page shares its space with anything Heedline draws there, so an approval button in it could be covered or moved. For a risky sign-in, a password pasted on an untrusted site and a stopped sign-in code, the only way to approve is now Review, which opens a small Heedline window that the page cannot reach (#601).
+  - Closing that window approves nothing.
+  - "Allow once" for a sign-in code now ends after a minute, or when another code is stopped. It used to wait until the page was left (#1217).
+  - A page can no longer raise the password notice itself with a made-up paste, which could push a stronger warning off the screen.
 
 ### Changed
 

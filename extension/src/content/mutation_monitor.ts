@@ -27,6 +27,7 @@ import { findClickFixOverlay } from "./clickfix_detector";
 import { queryPasswordInputs } from "./password_field";
 import { isExtensionOwnedOverlayElement } from "./extension_owned_overlay";
 import { composedParentElement } from "./dom_builder";
+import { domAttribute, own } from "./dom_access";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -393,7 +394,8 @@ const OBSERVE_CONFIG: MutationObserverInit = {
 };
 
 function tryGetShadowRoot(el: Element): ShadowRoot | null {
-  if (el.shadowRoot) return el.shadowRoot;
+  const open = own(el, "shadowRoot");
+  if (open) return open;
   try {
     return (globalThis as Record<string, unknown> as {
       chrome?: { dom?: { openOrClosedShadowRoot?: (e: Element) => ShadowRoot | null } }
@@ -404,7 +406,7 @@ function tryGetShadowRoot(el: Element): ShadowRoot | null {
 const SELF_HOST_PATTERN = /^__(?:navsentinel|sentinelsuite)_/;
 
 function isNavSentinelHost(el: Element): boolean {
-  const id = el.id ?? "";
+  const id = own(el, "id") ?? "";
   return SELF_HOST_PATTERN.test(id);
 }
 
@@ -478,13 +480,14 @@ function matchesPatterns(el: Element, patterns: RegExp[], levels = 5): boolean {
   let current: Element | null = el;
   // Walk up to 5 ancestors to check for wrapper elements
   for (let depth = 0; current && depth < levels; depth++) {
-    const id = current.id ?? "";
-    const cls = typeof current.className === "string" ? current.className : "";
+    const id = own(current, "id") ?? "";
+    const names = own(current, "className");
+    const cls = typeof names === "string" ? names : "";
     const haystack = id + " " + cls;
     for (const pat of patterns) {
       if (pat.test(haystack)) return true;
     }
-    current = current.parentElement;
+    current = own(current, "parentElement");
   }
   return false;
 }
@@ -499,10 +502,10 @@ const DIALOG_SELECTOR =
 function hasDialogRole(el: Element): boolean {
   let current: Element | null = el;
   for (let depth = 0; current && depth < 5; depth++) {
-    if (current.matches(DIALOG_SELECTOR)) return true;
-    current = current.parentElement;
+    if (own(current, "matches").call(current, DIALOG_SELECTOR)) return true;
+    current = own(current, "parentElement");
   }
-  return el.querySelector(DIALOG_SELECTOR) !== null;
+  return own(el, "querySelector").call(el, DIALOG_SELECTOR) !== null;
 }
 
 /**
@@ -534,7 +537,7 @@ export function classifyOverlayElement(el: Element): OverlayClassification | nul
   const z = cs.zIndex === "auto" ? 0 : Number.parseInt(cs.zIndex, 10);
   if (!Number.isFinite(z) || z < MIN_OVERLAY_ZINDEX) return null;
 
-  const rect = el.getBoundingClientRect();
+  const rect = own(el, "getBoundingClientRect").call(el);
   if (!rect || rect.width <= 0 || rect.height <= 0) return null;
 
   const vw = Math.max(window.innerWidth, 1);
@@ -630,7 +633,7 @@ function isInsideBenignOrClaimedLayer(el: Element, claimed: readonly Element[]):
     if (
       claimed.includes(node) ||
       restoredOverlayCleanupExclusions.has(node) ||
-      node.matches(DIALOG_SELECTOR) ||
+      own(node, "matches").call(node, DIALOG_SELECTOR) ||
       matchesPatterns(node, [...COOKIE_CONSENT_PATTERNS, ...CHAT_WIDGET_PATTERNS], 1)
     ) return true;
   }
@@ -764,22 +767,22 @@ function snapshotFormActions(doc: Document | ShadowRoot): void {
   for (let i = 0; i < forms.length; i++) {
     const form = forms[i]!;
     if (!originalFormActions.has(form)) {
-      originalFormActions.set(form, form.getAttribute("action") ?? "");
+      originalFormActions.set(form, domAttribute(form, "action") ?? "");
     }
   }
 }
 
 function checkFormActionChange(form: Element): void {
-  if (form.tagName !== "FORM") return;
+  if (own(form, "tagName") !== "FORM") return;
 
   const original = originalFormActions.get(form);
   if (original === undefined) {
     // First time seeing this form -- record its action, don't alert
-    originalFormActions.set(form, (form as HTMLFormElement).getAttribute("action") ?? "");
+    originalFormActions.set(form, domAttribute(form, "action") ?? "");
     return;
   }
 
-  const current = (form as HTMLFormElement).getAttribute("action") ?? "";
+  const current = domAttribute(form, "action") ?? "";
   if (current === original) return;
 
   const crossDomain = current ? isCrossDomain(current) : false;
@@ -854,7 +857,7 @@ function checkSubmitterFormactionChange(submitter: Element): void {
  * otherwise GET. (#812)
  */
 function effectiveSubmitMethod(submitterMethod: string, form: Element | null): string {
-  const raw = submitterMethod || form?.getAttribute("method") || "get";
+  const raw = submitterMethod || (form && domAttribute(form, "method")) || "get";
   return raw.toLowerCase();
 }
 
@@ -1031,7 +1034,7 @@ function discoverShadowRootsInAddedNode(node: Node): void {
 
   checkAndObserveShadowRoot(node);
 
-  const descendants = node.querySelectorAll("*");
+  const descendants = own(node, "querySelectorAll").call(node, "*");
   for (let i = 0; i < descendants.length; i++) {
     checkAndObserveShadowRoot(descendants[i]!);
   }
@@ -1076,7 +1079,7 @@ function processAddedNode(node: Node, scarceOnly = false): void {
     checkPasswordInjection(passwords[i]!);
   }
 
-  const iframes = node.querySelectorAll("iframe");
+  const iframes = own(node, "querySelectorAll").call(node, "iframe");
   for (let i = 0; i < iframes.length; i++) {
     checkSuspiciousIframe(iframes[i]!, !scarceOnly);
   }
@@ -1137,7 +1140,7 @@ function processRemovedNode(node: Node): void {
 
   disconnectShadowObserver(node);
 
-  const descendants = node.querySelectorAll("*");
+  const descendants = own(node, "querySelectorAll").call(node, "*");
   for (let i = 0; i < descendants.length; i++) {
     disconnectShadowObserver(descendants[i]!);
   }

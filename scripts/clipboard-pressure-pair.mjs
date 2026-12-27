@@ -217,6 +217,10 @@ export function runPair(directory, expectedHead) {
       error: result.error?.message ?? null, startedAt, finishedAt: new Date().toISOString() });
     // Both runs are preserved. Exit codes alone do not authorize qualification.
     console.log(`${variant} native exit: ${result.status}; signal: ${result.signal ?? "none"}`);
+    // The regressed run is meant to fail. A failed fixed run needs its reason in the job log.
+    if (variant === "fixed" && result.status !== 0) {
+      console.log(fs.readFileSync(path.join(caseDirectory, "playwright.log"), "utf8").slice(-6000));
+    }
   }
   return loadAndValidatePair(directory, expectedHead);
 }

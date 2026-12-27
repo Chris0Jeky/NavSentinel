@@ -42,13 +42,14 @@ export function buildPr599RegressedBundle(sourceDist: string, outputRoot: string
 
   const assetDirectory = path.join(extensionPath, "assets");
   const matches = fs.readdirSync(assetDirectory)
-    .filter((name) => name.endsWith(".js"))
+    // The MAIN guard is one script with its own copy (#1219); the shared chunk serves the isolated world.
+    .filter((name) => name.startsWith("main_guard.ts-") && name.endsWith(".js"))
     .flatMap((name) => {
       const count = [...fs.readFileSync(path.join(assetDirectory, name), "utf8").matchAll(COALESCING_FUNCTION)].length;
       return count > 0 ? [{ name, count }] : [];
     });
   if (matches.length !== 1 || matches[0]?.count !== 1) {
-    throw new Error(`TEST_INVALID: expected one coalescing function in exactly one built asset, found ${JSON.stringify(matches)}`);
+    throw new Error(`TEST_INVALID: expected one coalescing function in the built MAIN guard, found ${JSON.stringify(matches)}`);
   }
   const patchedAsset = matches[0].name;
   const assetPath = path.join(assetDirectory, patchedAsset);

@@ -5,13 +5,14 @@ import type { PromptOutcomeEntry, SuiteSettings, SuiteSettingsPatch } from "../e
 import { fmtTime } from "../extension/src/options/options_model";
 const state = vi.hoisted(() => ({
   get: vi.fn(), update: vi.fn(), import: vi.fn(), refreshProfiles: vi.fn(), outcomes: vi.fn(),
+  log: vi.fn(), clearLog: vi.fn(),
   changed: (_settings: SuiteSettings): void => {},
 }));
 vi.mock("../extension/src/shared/storage", async (original) => ({
   ...await original<typeof import("../extension/src/shared/storage")>(),
   getSuiteSettings: state.get, updateSuiteSettings: state.update, importAll: state.import,
   onSuiteSettingsChange: (fn: typeof state.changed) => { state.changed = fn; },
-  getEventLog: async () => [], getPromptOutcomes: state.outcomes, getTrustedDomains: async () => [],
+  getEventLog: state.log, clearEventLog: state.clearLog, getPromptOutcomes: state.outcomes, getTrustedDomains: async () => [],
   appendEvent: async () => {},
 }));
 vi.mock("../extension/src/shared/allowlist", async original => ({ ...await original<typeof import("../extension/src/shared/allowlist")>(), getAllowlist: async () => ({}) }));
@@ -40,6 +41,8 @@ describe("wired Options import / autosave boundary (#690)", () => {
     state.get.mockReset().mockImplementation(async () => structuredClone(persisted));
     state.import.mockReset().mockImplementation(async () => {});
     state.outcomes.mockReset().mockResolvedValue([]);
+    state.log.mockReset().mockResolvedValue([]);
+    state.clearLog.mockReset().mockResolvedValue(undefined);
     state.refreshProfiles.mockReset().mockResolvedValue([]);
     state.update.mockReset().mockImplementation(async (patch: SuiteSettingsPatch) => {
       const next = structuredClone(persisted);
@@ -49,6 +52,28 @@ describe("wired Options import / autosave boundary (#690)", () => {
     await import("../extension/src/options/options"); await flush();
   });
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it("reads the whole event log only once when opening Options", () => {
+    expect(state.log).toHaveBeenCalledOnce();
+  });
+
+  it("shows the same local snapshot in the journal and overlay tally after import and clear", async () => {
+    const entry = { id: "sample", ts: 1000, kind: "nav_click_block", site: "demo.test", extra: { overlayAutoDismissed: true } };
+    // A different answer to a second read represents another extension context
+    // appending or clearing a row while this refresh is in progress.
+    state.log.mockClear().mockResolvedValueOnce([entry]).mockResolvedValue([]);
+    chooseFile(async () => "{}"); await flush();
+    expect(el("eventLog").textContent).toContain("demo.test");
+    expect(el("statOverlayTotal").textContent).toBe("1");
+    expect(state.log).toHaveBeenCalledOnce();
+
+    state.log.mockClear().mockResolvedValueOnce([]).mockResolvedValue([entry]);
+    el("clearLog").click(); await flush();
+    expect(state.clearLog).toHaveBeenCalledOnce();
+    expect(el("eventLog").textContent).toContain("No events yet.");
+    expect(el("statOverlayTotal").textContent).toBe("0");
+    expect(state.log).toHaveBeenCalledOnce();
+  });
 
   it("labels the retained choices and refreshes their sample after import", async () => {
     const pane = el("pane-analytics");

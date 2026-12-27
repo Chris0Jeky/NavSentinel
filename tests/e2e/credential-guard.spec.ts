@@ -11,10 +11,11 @@ import {
 } from "../../extension/src/shared/storage";
 import {
   assertNoToastFor,
-  clickToastButton,
   getExtensionId,
   getGymBaseUrl,
   getServiceWorker,
+  pasteText,
+  reviewPasteNotice,
   waitForCredentialModal,
   waitForNavSentinelBridge,
   waitForToastText
@@ -365,15 +366,10 @@ test("credential guard warns on password paste and trust action persists @regres
       });
       await waitForNavSentinelBridge(page);
 
-      await page.focus("#password");
-      await page.evaluate(() => {
-        const input = document.getElementById("password");
-        if (!(input instanceof HTMLInputElement)) return;
-        input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, composed: true }));
-      });
+      await pasteText(page, "#password", "dummy-paste");
 
       await waitForToastText(page, "You pasted into a password field on an untrusted domain", 4000);
-      await clickToastButton(page, "Trust 127.0.0.1");
+      await reviewPasteNotice(page, "Password pasted on an untrusted site", "Trust 127.0.0.1");
 
       const serviceWorker = await getServiceWorker(context);
       await expect
@@ -416,12 +412,7 @@ test("credential guard warns on password paste and trust action persists @regres
         timeout: 20_000
       });
       await waitForNavSentinelBridge(revisited);
-      await revisited.focus("#password");
-      await revisited.evaluate(() => {
-        const input = document.getElementById("password");
-        if (!(input instanceof HTMLInputElement)) return;
-        input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, composed: true }));
-      });
+      await pasteText(revisited, "#password", "dummy-paste");
       await assertNoToastFor(revisited);
     } finally {
       await context.close();

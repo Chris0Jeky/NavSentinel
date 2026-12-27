@@ -6,6 +6,11 @@ import path from "node:path";
  * none: the worker registers this list only after the person has accepted.
  */
 export const PAGE_SCRIPTS_FILE = "page-scripts.json";
+/**
+ * What Vite writes in place of manifest.json. It still holds the page scripts, which Chrome
+ * would run before consent, so a build that stops half way must not leave a loadable folder.
+ */
+export const UNFINISHED_MANIFEST_FILE = "manifest.unfinished.json";
 const NAMES = ["capture_isolated", "main_guard", "credential_guard"];
 
 export function readPageScripts(dist) {
@@ -19,10 +24,10 @@ export function pageScriptFile(dist, name) {
   return file;
 }
 
-/** Move the manifest's content scripts into page-scripts.json, so Chrome injects nothing by itself. */
+/** Write manifest.json without its content scripts, which go into page-scripts.json, so Chrome injects nothing by itself. */
 export function deferPageScripts(dist) {
-  const manifestPath = path.join(dist, "manifest.json");
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const unfinishedPath = path.join(dist, UNFINISHED_MANIFEST_FILE);
+  const manifest = JSON.parse(fs.readFileSync(unfinishedPath, "utf8"));
   const scripts = (manifest.content_scripts ?? []).map((entry, index) => {
     const name = NAMES[index];
     if (entry.js?.length !== 1 || !entry.js[0].includes(name)) {
@@ -44,11 +49,13 @@ export function deferPageScripts(dist) {
   if (scripts.length !== NAMES.length) throw new Error(`Expected ${NAMES.length} content scripts, found ${scripts.length}`);
   delete manifest.content_scripts;
   fs.writeFileSync(path.join(dist, PAGE_SCRIPTS_FILE), JSON.stringify(scripts), "utf8");
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest)}\n`, "utf8");
+  fs.writeFileSync(path.join(dist, "manifest.json"), `${JSON.stringify(manifest)}\n`, "utf8");
+  fs.rmSync(unfinishedPath);
 }
 
 /** Fail if the package could run on a page before consent, or lacks what it needs afterwards. */
 export function assertPageScriptsDeferred(dist) {
+  if (fs.existsSync(path.join(dist, UNFINISHED_MANIFEST_FILE))) throw new Error(`The build left ${UNFINISHED_MANIFEST_FILE} behind`);
   const manifest = JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8"));
   if (manifest.content_scripts?.length) {
     throw new Error("The built manifest declares content scripts, which would run before consent (#455)");

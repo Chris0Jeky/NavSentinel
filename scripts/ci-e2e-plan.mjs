@@ -16,8 +16,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// issue593-hidden-media-layer.spec.ts alone takes about 296 s of 1,450 s, so a
-// sixth shard would not finish any sooner.
+// Keep five serial-runner shards. Refresh the weights before adding runners:
+// another shard repeats dependency/browser setup and increases runner-minute cost.
+// See docs/testing/CI_E2E_SHARD_TIMINGS_2026-12-25.md for the held-out comparison.
 export const SHARD_COUNT = 5;
 const UNKNOWN_SPEC_SECONDS = 30;
 
@@ -42,6 +43,8 @@ const NO_BROWSER_EFFECT = [
   /^scripts\/check-site\.mjs$/,
   /^playwright\.(acceptance|demo|live|maintainer|rollback|stress)\.config\.ts$/,
 ];
+/** The public pages reach one spec only, which loads them without the extension. */
+export const SITE_SPEC = "tests/e2e/public-site.spec.ts";
 const SPEC = /^tests\/e2e\/.+\.spec\.ts$/;
 
 export const hasNoBrowserEffect = (file) => NO_BROWSER_EFFECT.some((pattern) => pattern.test(file));
@@ -61,12 +64,13 @@ export function selectSpecs(changed, specs, smoke, tagged) {
   if (unknown) return { mode: "full", specs, reason: `${unknown} can affect any browser test` };
   const untagged = rest.find((file) => specs.includes(file) && !tagged.includes(file));
   if (untagged) return { mode: "full", specs, reason: `${untagged} has no test in the default projects` };
+  if (specs.includes(SITE_SPEC) && changed.some((file) => file.startsWith("site/"))) rest.push(SITE_SPEC);
   if (!rest.length) return { mode: "none", specs: [], reason: "no changed path reaches the browser tests" };
-  // Only specs changed: a spec cannot affect another one, so run these plus smoke.
+  // Only specs or the public site changed: a spec cannot affect another one, so run these plus smoke.
   const wanted = new Set([...rest, ...smoke]);
   const chosen = specs.filter((spec) => wanted.has(spec));
   if (!chosen.length) return { mode: "full", specs, reason: "no smoke spec left to run" };
-  return { mode: "specs", specs: chosen, reason: "only browser specs changed" };
+  return { mode: "specs", specs: chosen, reason: "only browser specs or the public site changed" };
 }
 
 /** GitHub checks a pull request out as a merge commit whose first parent is the base. */
@@ -84,7 +88,7 @@ function changedPaths() {
 }
 
 /** Longest spec first, each into the currently shortest shard. */
-export function planShards(specs, seconds, count = SHARD_COUNT) {
+function balance(specs, seconds, count) {
   const cost = (spec) => seconds[path.posix.basename(spec)] ?? UNKNOWN_SPEC_SECONDS;
   const shards = Array.from({ length: Math.min(count, specs.length) }, () => ({ total: 0, files: [] }));
   for (const spec of [...specs].sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : 1))) {
@@ -94,7 +98,33 @@ export function planShards(specs, seconds, count = SHARD_COUNT) {
     shortest.files.push(spec);
     shortest.total += cost(spec);
   }
-  return shards.map((shard, index) => ({ shard: index + 1, files: shard.files.sort().join(" ") }));
+  return shards;
+}
+
+const toMatrix = (shards) => shards.map((shard, index) => ({ shard: index + 1, files: shard.files.sort().join(" ") }));
+const longest = (shards) => Math.max(...shards.map((shard) => shard.total));
+
+export function planShards(specs, seconds, count = SHARD_COUNT) {
+  return toMatrix(balance(specs, seconds, count));
+}
+
+// Full/default gates keep their exact assignment. For a measured, spec-only PR,
+// don't start a fresh runner (npm, browser and extension setup) just to move work
+// off a shard that would already finish before the longest one. The durations
+// are estimates: keep at least two runners if available and never compact using
+// missing, zero (not collected), or invalid weights.
+export function planSelectedShards({ mode, specs }, seconds) {
+  const baseline = balance(specs, seconds, SHARD_COUNT);
+  if (mode !== "specs" || baseline.length <= 2 || !specs.every((spec) => {
+    const weight = seconds[path.posix.basename(spec)];
+    return Number.isFinite(weight) && weight > 0;
+  })) return toMatrix(baseline);
+  const budget = longest(baseline);
+  for (let count = 2; count < baseline.length; count++) {
+    const candidate = balance(specs, seconds, count);
+    if (longest(candidate) <= budget) return toMatrix(candidate);
+  }
+  return toMatrix(baseline);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -102,12 +132,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const all = listSpecs();
   const holding = (tag) => all.filter((spec) => tag.test(fs.readFileSync(path.join(root, spec), "utf8")));
   const { mode, specs, reason } = selectSpecs(changedPaths(), all, holding(/@smoke/), holding(/@(smoke|regression|rollback|phase2)/));
-  const shards = planShards(specs, seconds);
+  const shards = planSelectedShards({ mode, specs }, seconds);
   console.log(`${mode}: ${reason}\n${JSON.stringify(shards, null, 2)}`);
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\nshards=${JSON.stringify(shards)}\n`);
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
-    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Browser tests: **${mode}** (${specs.length} of ${all.length} spec files): ${reason}\n`);
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Browser tests: **${mode}** (${specs.length} of ${all.length} spec files, ${shards.length} shards): ${reason}\n`);
   }
 }

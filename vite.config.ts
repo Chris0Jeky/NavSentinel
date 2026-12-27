@@ -5,6 +5,7 @@ import { crx } from "@crxjs/vite-plugin";
 import manifest from "./extension/manifest.json" with { type: "json" };
 // @ts-expect-error Build helpers are plain ESM and intentionally ship without runtime TypeScript.
 import { INLINE_STYLE_OR_XML_SPACE, WHITESPACE_SENSITIVE_HTML } from "./scripts/packaged-html.mjs";
+import { UNFINISHED_MANIFEST_FILE } from "./scripts/page-scripts.mjs";
 import {
   configureManifestForProfile,
   resolveReleaseProfile,
@@ -53,6 +54,32 @@ function stripHtmlIndentation(): Plugin {
   };
 }
 
+/**
+ * Vite alone leaves the page scripts in the manifest, so Chrome would run them on every
+ * page before the person has agreed (#455). Only scripts/build-extension.mjs moves them
+ * out, so Vite writes a manifest under a name that Chrome does not load.
+ */
+function requireBuildScript(): Plugin {
+  return {
+    name: "navsentinel-require-build-script",
+    enforce: "post",
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        const manifest = bundle["manifest.json"];
+        if (manifest?.type !== "asset") throw new Error("The extension manifest is missing from the bundle");
+        delete bundle["manifest.json"];
+        this.emitFile({ type: "asset", fileName: UNFINISHED_MANIFEST_FILE, source: manifest.source });
+      },
+    },
+    config() {
+      if (process.env.NAVSENTINEL_BUILD_SCRIPT !== "1") {
+        throw new Error("Vite alone builds an extension that runs before consent. Use npm run build, or npm run watch.");
+      }
+    },
+  };
+}
+
 export default defineConfig({
   root: "extension",
   resolve: {
@@ -74,7 +101,7 @@ export default defineConfig({
       ),
     },
   },
-  plugins: [profileAssets(profile), crx({ manifest: profiledManifest }), stripHtmlIndentation()],
+  plugins: [profileAssets(profile), crx({ manifest: profiledManifest }), stripHtmlIndentation(), requireBuildScript()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

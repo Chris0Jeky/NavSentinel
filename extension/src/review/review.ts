@@ -75,7 +75,12 @@ window.addEventListener("keydown", (event) => {
 });
 
 const port = chrome.tabs.connect(tabId, { name, documentId });
-port.onMessage.addListener((details: ReviewDetails) => render(details, (id) => port.postMessage(id)));
+// A page whose prompt has gone may keep the port open and never answer it.
+const unanswered = setTimeout(() => window.close(), 5000);
+port.onMessage.addListener((details: ReviewDetails) => {
+  clearTimeout(unanswered);
+  render(details, (id) => port.postMessage(id));
+});
 // The page left, or its prompt was answered there or here.
 port.onDisconnect.addListener(() => window.close());
 void askPip();

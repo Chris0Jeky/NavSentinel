@@ -159,48 +159,6 @@ test("AI-47.4a / former AI-41: deceptive child frame is rolled back with a worki
 
     await session.step("2. Smart mode; neither localhost nor 127.0.0.1 is allowlisted or trusted", () => smartAndNotTrusted(session));
 
-    await session.step("4. deceptive: transparent same-origin frame over the visible player is rolled back; Proceed loads and stays", async () => {
-      const armed = await armFixture(session, { id: "top-assign-100", primitive: "top-assign", delayMs: 100, input: "physical-click", layer: "hidden", role: "attack" });
-      await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
-      await clickVisiblePlayer(armed);
-      await expect.poll(() => armedEntry(armed, "child")?.trusted, { timeout: 3000, message: "the trusted click landed in the child layer" }).toBe(true);
-      const notice = await expectRolledBackWithProceed(armed);
-      session.note(`rollback notice: ${notice}`);
-      await session.screenshot(armed.page, "4-rolled-back-notice");
-      await installPageInputCounter(armed.page);
-      await clickToastButton(armed.page, armed.page, "Proceed", "full");
-      await expect.poll(() => onSink(armed.page), { timeout: 8000, message: "Proceed loads the destination" }).toBe(true);
-      await armed.page.waitForTimeout(OBSERVATION_MS);
-      expect(onSink(armed.page), "after Proceed the destination stays").toBe(true);
-      expect(armed.sink.snapshot().receipts.length).toBe(2);
-      await session.screenshot(armed.page, "4-proceed-destination");
-    });
-
-    await session.step("5. benign A: declared target=_top link in a visible frame, focused and activated with Enter, navigates with no rollback", async () => {
-      const armed = await armFixture(session, { id: "benign-anchor-top-keyboard", primitive: "anchor-top", delayMs: 0, input: "keyboard", layer: "visible", role: "benign" });
-      await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
-      await armed.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
-      let presses = 0;
-      for (; presses < 10; presses += 1) {
-        if (await armed.frame.evaluate(() => document.activeElement?.id === "declared-top-link")) break;
-        await armed.page.keyboard.press("Tab");
-      }
-      expect(await armed.frame.evaluate(() => document.activeElement?.id), "link focused with Tab").toBe("declared-top-link");
-      session.note(`Tab presses to reach the declared link: ${presses}`);
-      await armed.page.keyboard.press("Enter");
-      await expect.poll(() => armedEntry(armed, "child"), { timeout: 5000 }).toMatchObject({ input: "keyboard", trusted: true, detail: 0 });
-      await expectBenignNavigationStays(armed, "declared _top link");
-      expect(await toastCards(armed.page), "no prompt on the destination").toEqual([]);
-    });
-
-    await session.step("6. benign B: top-frame script navigation after a visible button click loads and stays", async () => {
-      const armed = await armFixture(session, { id: "benign-top-script-100", primitive: "top-script", delayMs: 100, input: "top-physical-click", layer: "visible", role: "benign" });
-      await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
-      await trustedClick(armed.page, "#visible-player-control");
-      await expect.poll(() => armedEntry(armed, "parent")?.trusted, { timeout: 3000 }).toBe(true);
-      await expectBenignNavigationStays(armed, "top-frame script");
-    });
-
     await session.step("4-adversarial. the source page cannot script-click the rollback notice's Proceed", async () => {
       const armed = await armFixture(session, { id: "top-assign-1600", primitive: "top-assign", delayMs: 1600, input: "physical-click", layer: "hidden", role: "attack" });
       await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
@@ -229,6 +187,49 @@ test("AI-47.4a / former AI-41: deceptive child frame is rolled back with a worki
       expect(state.url, "a page-script click must not take the rolled-back navigation").toBe("fixture");
       expect(state.receipts, "no second destination request").toBe(1);
     }, { soft: true });
+
+    await session.step("5. benign A: declared target=_top link in a visible frame, focused and activated with Enter, navigates with no rollback", async () => {
+      const armed = await armFixture(session, { id: "benign-anchor-top-keyboard", primitive: "anchor-top", delayMs: 0, input: "keyboard", layer: "visible", role: "benign" });
+      await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
+      await armed.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+      let presses = 0;
+      for (; presses < 10; presses += 1) {
+        if (await armed.frame.evaluate(() => document.activeElement?.id === "declared-top-link")) break;
+        await armed.page.keyboard.press("Tab");
+      }
+      expect(await armed.frame.evaluate(() => document.activeElement?.id), "link focused with Tab").toBe("declared-top-link");
+      session.note(`Tab presses to reach the declared link: ${presses}`);
+      await armed.page.keyboard.press("Enter");
+      await expect.poll(() => armedEntry(armed, "child"), { timeout: 5000 }).toMatchObject({ input: "keyboard", trusted: true, detail: 0 });
+      await expectBenignNavigationStays(armed, "declared _top link");
+      expect(await toastCards(armed.page), "no prompt on the destination").toEqual([]);
+    });
+
+    await session.step("6. benign B: top-frame script navigation after a visible button click loads and stays", async () => {
+      const armed = await armFixture(session, { id: "benign-top-script-100", primitive: "top-script", delayMs: 100, input: "top-physical-click", layer: "visible", role: "benign" });
+      await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
+      await trustedClick(armed.page, "#visible-player-control");
+      await expect.poll(() => armedEntry(armed, "parent")?.trusted, { timeout: 3000 }).toBe(true);
+      await expectBenignNavigationStays(armed, "top-frame script");
+    });
+
+    // Last: Proceed is remembered for this pair of sites (AI-110), so every later move between them would be left alone.
+    await session.step("4. deceptive: transparent same-origin frame over the visible player is rolled back; Proceed loads and stays", async () => {
+      const armed = await armFixture(session, { id: "top-assign-100", primitive: "top-assign", delayMs: 100, input: "physical-click", layer: "hidden", role: "attack" });
+      await armed.page.waitForTimeout(TYPED_ORIGIN_SETTLE_MS);
+      await clickVisiblePlayer(armed);
+      await expect.poll(() => armedEntry(armed, "child")?.trusted, { timeout: 3000, message: "the trusted click landed in the child layer" }).toBe(true);
+      const notice = await expectRolledBackWithProceed(armed);
+      session.note(`rollback notice: ${notice}`);
+      await session.screenshot(armed.page, "4-rolled-back-notice");
+      await installPageInputCounter(armed.page);
+      await clickToastButton(armed.page, armed.page, "Proceed", "full");
+      await expect.poll(() => onSink(armed.page), { timeout: 8000, message: "Proceed loads the destination" }).toBe(true);
+      await armed.page.waitForTimeout(OBSERVATION_MS);
+      expect(onSink(armed.page), "after Proceed the destination stays").toBe(true);
+      expect(armed.sink.snapshot().receipts.length).toBe(2);
+      await session.screenshot(armed.page, "4-proceed-destination");
+    });
 
     await session.step("8. no new console errors on page, popup or service worker", async () => {
       const errors = session.consoleErrors(CONSOLE_NOISE);

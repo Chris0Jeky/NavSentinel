@@ -48,6 +48,8 @@ beforeAll(async () => {
   await installMainWorldNatives();
   const bind = (fn: (...args: never[]) => unknown) => Function.prototype.call.bind(fn);
   vi.stubGlobal("__navsentinelMainGetAttribute", bind(Element.prototype.getAttribute));
+  vi.stubGlobal("__navsentinelMainFormTarget", bind(
+    Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "target")!.get!));
   Object.defineProperty(window, "open", { value: open, writable: true, configurable: true });
   HTMLElement.prototype.click = click;
   HTMLFormElement.prototype.requestSubmit = requestSubmit;
@@ -75,6 +77,28 @@ describe("before the mode is known", () => {
     link("", true).click();
     expect(click).toHaveBeenCalledTimes(1);
     expect(await held()).toEqual([]);
+  });
+
+  it("lets a new frame's guard send that frame's form, not one of the page above (#1134)", async () => {
+    const above = document.implementation.createHTMLDocument("above");
+    const location = {} as Location;
+    Object.defineProperty(above, "location", { value: location });
+    const top = vi.spyOn(window, "top", "get").mockReturnValue({ location } as Window);
+    try {
+      for (const owner of [document, above]) {
+        const element = owner.body.appendChild(owner.createElement("form"));
+        element.setAttribute("action", AD);
+        HTMLFormElement.prototype.requestSubmit.call(element);
+      }
+    } finally {
+      top.mockRestore();
+    }
+    expect(requestSubmit).toHaveBeenCalledTimes(1);
+    expect(requestSubmit.mock.contexts[0]).toBe(document.querySelector("form"));
+    requestSubmit.mockClear();
+    await sync();
+    expect(messages.map((message) => message.type), "a frame's own form clears nothing for the tab").not.toContain("ns-allow-target-nav");
+    expect(await held()).toEqual([expect.objectContaining({ kind: "form_request_submit", url: AD })]);
   });
 
   it("keeps a held popup until the mode arrives, then gives it five seconds", async () => {
