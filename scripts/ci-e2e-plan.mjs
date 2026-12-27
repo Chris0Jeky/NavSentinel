@@ -56,13 +56,33 @@ export const hasNoBrowserEffect = (file) => NO_BROWSER_EFFECT.some((pattern) => 
  *   select; alone on a runner, any other spec fails with "No tests found".
  */
 export function selectSpecs(changed, specs, smoke, tagged) {
+  return selectWithTags(changed, specs, () => ({ smoke, tagged }));
+}
+
+// File names are enough to decide unconditional full and no-browser plans.
+// Only a spec-only diff needs tag evidence. Collect both tag lists in the same
+// pass, using the exact same matching rules as the previous two disk scans.
+export function selectFromSources(changed, specs, readSpec) {
+  return selectWithTags(changed, specs, () => {
+    const smoke = [], tagged = [];
+    for (const spec of specs) {
+      const source = readSpec(spec);
+      if (/@smoke/.test(source)) smoke.push(spec);
+      if (/@(smoke|regression|rollback|phase2)/.test(source)) tagged.push(spec);
+    }
+    return { smoke, tagged };
+  });
+}
+
+function selectWithTags(changed, specs, getTags) {
   if (!changed?.length) return { mode: "full", specs, reason: "no pull-request diff" };
   const rest = changed.filter((file) => !hasNoBrowserEffect(file));
   const unknown = rest.find((file) => !SPEC.test(file));
   if (unknown) return { mode: "full", specs, reason: `${unknown} can affect any browser test` };
+  if (!rest.length) return { mode: "none", specs: [], reason: "no changed path reaches the browser tests" };
+  const { smoke, tagged } = getTags();
   const untagged = rest.find((file) => specs.includes(file) && !tagged.includes(file));
   if (untagged) return { mode: "full", specs, reason: `${untagged} has no test in the default projects` };
-  if (!rest.length) return { mode: "none", specs: [], reason: "no changed path reaches the browser tests" };
   // Only specs changed: a spec cannot affect another one, so run these plus smoke.
   const wanted = new Set([...rest, ...smoke]);
   const chosen = specs.filter((spec) => wanted.has(spec));
@@ -127,8 +147,7 @@ export function planSelectedShards({ mode, specs }, seconds) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const seconds = JSON.parse(fs.readFileSync(path.join(root, "scripts", "ci-e2e-seconds.json"), "utf8"));
   const all = listSpecs();
-  const holding = (tag) => all.filter((spec) => tag.test(fs.readFileSync(path.join(root, spec), "utf8")));
-  const { mode, specs, reason } = selectSpecs(changedPaths(), all, holding(/@smoke/), holding(/@(smoke|regression|rollback|phase2)/));
+  const { mode, specs, reason } = selectFromSources(changedPaths(), all, (spec) => fs.readFileSync(path.join(root, spec), "utf8"));
   const shards = planSelectedShards({ mode, specs }, seconds);
   console.log(`${mode}: ${reason}\n${JSON.stringify(shards, null, 2)}`);
   if (process.env.GITHUB_OUTPUT) {

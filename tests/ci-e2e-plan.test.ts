@@ -2,12 +2,32 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Plain ESM CI helper, intentionally without type declarations.
-import { hasNoBrowserEffect, listSpecs, planSelectedShards, planShards, selectSpecs, SHARD_COUNT } from "../scripts/ci-e2e-plan.mjs";
+import { hasNoBrowserEffect, listSpecs, planSelectedShards, planShards, selectFromSources, selectSpecs, SHARD_COUNT } from "../scripts/ci-e2e-plan.mjs";
 
 type Shard = { shard: number; files: string };
 const specs: string[] = listSpecs();
 const seconds = JSON.parse(readFileSync("scripts/ci-e2e-seconds.json", "utf8")) as Record<string, number>;
 const filesOf = (shards: Shard[]) => shards.flatMap((shard) => shard.files.split(" "));
+
+describe("planner source reads", () => {
+  const files = ["tests/e2e/a.spec.ts", "tests/e2e/b.spec.ts", "tests/e2e/c.spec.ts"];
+  const texts = ["example @smoke", "example @phase2", "untagged example"];
+  const smoke = files.slice(0, 1), tagged = files.slice(0, 2);
+  for (const [changed, reads] of [
+    [null, 0], [[], 0], [["docs/guide.md"], 0], [[files[0]!, "package.json"], 0],
+    [[files[1]!], 3], [[files[2]!], 3], [["tests/e2e/deleted.spec.ts"], 3],
+  ] as const) {
+    it(`reads ${reads} spec bodies and preserves the previous plan for ${JSON.stringify(changed)}`, () => {
+      const seen: string[] = [];
+      const result = selectFromSources(changed, files, (name: string) => {
+        seen.push(name);
+        return texts[files.indexOf(name)]!;
+      });
+      expect(result).toEqual(selectSpecs(changed, files, smoke, tagged));
+      expect(seen).toEqual(reads === 0 ? [] : files);
+    });
+  }
+});
 
 describe("runner use on a narrowed spec-only PR", () => {
   const fixtures = Array.from({ length: 6 }, (_, i) => `tests/e2e/s${i}.spec.ts`);
