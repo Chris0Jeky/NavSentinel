@@ -72,7 +72,8 @@ py -3 -m http.server 8080 --directory site
 `tests/site-entrypoints.test.ts` checks the links and the setup steps. `tests/e2e/public-site.spec.ts` walks both
 pages with the keyboard at phone and desktop widths, without the extension; a pull request that changes `site/` runs it.
 
-Screenshots at 1440 px and 390 px are in `docs/assets/site/`.
+Screenshots at 1440 px and 390 px are in `docs/assets/site/`. They show the page before the demo-first change (#1376),
+so preview it locally before you publish.
 
 ## Publish (owner)
 
