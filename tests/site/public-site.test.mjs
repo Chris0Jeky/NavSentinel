@@ -1,0 +1,68 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { extname } from "node:path";
+import { chromium } from "playwright";
+
+const site = new URL("../../site/", import.meta.url);
+const home = "http://heedline.test/NavSentinel/";
+const types = { ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+const files = new Map();
+let browser;
+
+before(async () => {
+  // Preload only shipped page assets. Every request, including fonts and SVG
+  // references, is fulfilled in memory; there is no web server or extension.
+  for (const dir of ["", "assets/", "fonts/"]) {
+    for (const name of await readdir(new URL(dir, site))) {
+      const type = types[extname(name)];
+      if (!type) continue;
+      files.set(home + dir + name, { contentType: type, body: await readFile(new URL(dir + name, site)) });
+    }
+  }
+  files.set(home, files.get(home + "index.html"));
+  browser = await chromium.launch({ chromiumSandbox: true, ...(process.env.HEEDLINE_SITE_CHROMIUM
+    ? { executablePath: process.env.HEEDLINE_SITE_CHROMIUM } : {}) });
+});
+after(async () => { await browser?.close(); });
+
+async function offlinePage(t, width) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", serviceWorkers: "block" });
+  t.after(() => context.close());
+  const unserved = [];
+  await context.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    url.hash = "";
+    const asset = files.get(url.href);
+    if (asset) return route.fulfill(asset);
+    unserved.push(url.href);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(3000);
+  await page.goto(home);
+  t.after(() => assert.deepEqual(unserved, [], "no external or missing resource or destination"));
+  return page;
+}
+
+for (const width of [320, 390, 1440]) {
+  test(`no-install visitor and developer have distinct paths at ${width}px`, async t => {
+    const page = await offlinePage(t, width);
+    const hero = page.locator(".cover .actions");
+    const demo = hero.getByRole("link", { name: /try the demo/i });
+    assert.equal(await demo.count(), 1, "hero has a named demo link");
+    assert.equal(await hero.getByRole("link").first().getAttribute("href"), "#demo");
+    await demo.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(new URL(page.url()).hash, "#demo");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.getByRole("radio", { name: "Open my ticket" }).evaluate(el => el === document.activeElement), true);
+    await page.goto(home);
+    await hero.getByRole("link", { name: "Developer setup (Chrome)" }).click();
+    assert.equal(new URL(page.url()).hash, "#install");
+    const setup = await page.locator("#install").innerText();
+    for (const detail of ["Chrome 119", "Git", "Node.js", "npm ci", "npm run build", "extension/dist", "Load unpacked", "Heedline card", "Remove"])
+      assert.ok(setup.includes(detail), `developer setup identifies ${detail}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  });
+}

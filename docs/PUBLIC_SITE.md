@@ -68,6 +68,13 @@ Chrome leaves the cover drawing and the seal out:
 py -3 -m http.server 8080 --directory site
 ```
 
+With the project dependencies and Playwright Chromium already installed, run
+`node --test tests/site/public-site.test.mjs` to check the no-install demo and
+developer setup journeys on phone and desktop widths. An existing compatible
+Chromium executable can be selected with `HEEDLINE_SITE_CHROMIUM`. The test
+uses a fresh browser context and serves only tracked page assets from memory;
+it does not install the extension, visit live pages or verify an actual install.
+
 Screenshots at 1440 px and 390 px are in `docs/assets/site/`.
 
 ## Publish (owner)
