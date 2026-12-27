@@ -213,6 +213,30 @@ const budgets = [
   },
 ];
 
+// One invocation measures one completed build. Reuse directory entries and file
+// sizes across overlapping chunk and total budgets; never persist them across runs.
+// The total itself needs no new cache entries for unrelated files or directories.
+const listings = new Map();
+function entriesIn(dir, retain = false) {
+  if (listings.has(dir)) return listings.get(dir);
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+  catch { entries = []; }
+  if (retain) listings.set(dir, entries);
+  return entries;
+}
+
+const sizes = new Map();
+function measuredBytes(file, retain = false) {
+  if (sizes.has(file)) return sizes.get(file);
+  let bytes;
+  // A watcher may have deleted the file between listing and stat (C-04).
+  try { bytes = fs.statSync(file).size; }
+  catch { bytes = 0; }
+  if (retain) sizes.set(file, bytes);
+  return bytes;
+}
+
 /**
  * Find files in `dir` matching a glob-style `pattern`.
  * Excludes Vite loader stubs (filenames containing "-loader-") so only the
@@ -226,14 +250,9 @@ function findFiles(dir, pattern, entryScript = false) {
         .replace(/\*/g, ".*") +
       "$"
   );
-  try {
-    return fs
-      .readdirSync(dir)
-      .filter((f) => regex.test(f) && (entryScript || !f.includes("-loader-")))
-      .map((f) => path.join(dir, f));
-  } catch {
-    return [];
-  }
+  return entriesIn(dir, true)
+    .filter(({ name }) => regex.test(name) && (entryScript || !name.includes("-loader-")))
+    .map(({ name }) => path.join(dir, name));
 }
 
 /**
@@ -243,23 +262,9 @@ function findFiles(dir, pattern, entryScript = false) {
  */
 function dirSizeRecursive(dir) {
   let total = 0;
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  for (const entry of entries) {
+  for (const entry of entriesIn(dir)) {
     const full = path.join(dir, entry.name);
-    try {
-      if (entry.isDirectory()) {
-        total += dirSizeRecursive(full);
-      } else {
-        total += fs.statSync(full).size;
-      }
-    } catch {
-      // File deleted between readdir and stat — skip gracefully. (C-04)
-    }
+    total += entry.isDirectory() ? dirSizeRecursive(full) : measuredBytes(full);
   }
   return total;
 }
@@ -311,9 +316,7 @@ for (const budget of budgets) {
       continue;
     }
 
-    sizeBytes = files.reduce((sum, f) => {
-      try { return sum + fs.statSync(f).size; } catch { return sum; }
-    }, 0);
+    sizeBytes = files.reduce((sum, f) => sum + measuredBytes(f, true), 0);
     matchInfo = files.map((f) => path.relative(distDir, f)).join(", ");
   }
 
