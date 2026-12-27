@@ -98,7 +98,13 @@ describe("browser-test selection", () => {
   });
 
   it("skips the suite only when every path is known to be harmless", () => {
-    expect(mode("README.md", "docs/a/b.md", "site/index.html", "tests/nrs.test.ts", ".github/workflows/stress.yml")).toBe("none");
+    expect(mode("README.md", "docs/a/b.md", "tests/nrs.test.ts", ".github/workflows/stress.yml")).toBe("none");
+  });
+
+  it("runs the public site's own spec, plus smoke, when only the site changes", () => {
+    expect(selectSpecs(["site/index.html", "docs/a.md"], specs, smoke, tagged))
+      .toMatchObject({ mode: "specs", specs: ["tests/e2e/navsentinel.spec.ts", "tests/e2e/public-site.spec.ts"] });
+    expect(mode("site/index.html", "extension/manifest.json")).toBe("full");
   });
 
   it("runs changed specs plus smoke, and drops deleted ones", () => {

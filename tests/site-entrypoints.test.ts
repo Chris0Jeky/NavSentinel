@@ -26,7 +26,7 @@ it("names the install a developer setup, and says what it needs, how to tell it 
 });
 
 it("points every menu and button link at a section that exists", () => {
-  const links = [landing, privacy].flatMap((doc) => [...doc.querySelectorAll('a[href^="#"], a[href^="./#"]')]);
+  const links = [landing, privacy].flatMap((doc) => Array.from(doc.querySelectorAll('a[href^="#"], a[href^="./#"]')));
   expect(links.length).toBeGreaterThan(8);
   for (const link of links) {
     const id = link.getAttribute("href")!.replace(/^(\.\/)?#/, "");
