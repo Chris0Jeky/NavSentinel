@@ -542,7 +542,12 @@ export function computeCredentialRisk(params: {
   // An IP-literal form destination is as unusual as an IP-literal page, so
   // it carries the same weight. Skipped when the page host is already an IP
   // literal: that case already scored IP_HOST above and must not change.
-  if (actionHost && isIPAddress(actionHost) && !(pageHost && isIPAddress(pageHost))) {
+  // Skipped too when the user trusts both the page and that address: this
+  // signal alone would then warn at every sign-in, with nothing left to trust.
+  if (
+    actionHost && isIPAddress(actionHost) && !(pageHost && isIPAddress(pageHost)) &&
+    !(pageTrusted && actionTrusted)
+  ) {
     score += 35;
     reasons.push({
       code: "IP_ACTION_HOST",
