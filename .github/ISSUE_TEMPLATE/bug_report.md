@@ -4,6 +4,9 @@ about: Report a bug or unexpected behavior
 labels: bug
 ---
 
+**Public report.** Use a fictional example or public demo. If the problem might
+weaken a protection, [use private reporting instead](https://github.com/Chris0Jeky/NavSentinel/security/advisories/new).
+
 ## Description
 
 A clear and concise description of the bug.
@@ -32,10 +35,10 @@ What actually happened.
 
 ## Screenshots
 
-If applicable, add screenshots to help explain the problem.
-Include the debug overlay or popup status panel if relevant.
+Optional: crop to the affected control. Remove account details, tabs, private
+addresses and form contents. An error label and version are enough to start.
 
 ## Additional context
 
-Any other context about the problem, including console errors from
-the browser DevTools or the extension service worker console.
+If useful, quote the relevant error label. Do not paste full console logs,
+browsing history or diagnostic exports.
