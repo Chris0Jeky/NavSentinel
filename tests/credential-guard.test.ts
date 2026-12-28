@@ -2171,7 +2171,8 @@ describe("credential_guard", () => {
     // #1113: after document.open(), a written script's window capture listener is
     // added before the guard is re-added and can stop the submit unseen. The guard's
     // Navigation API listener is not erased, so it still runs first.
-    describe("navigate backstop (#1113)", () => {
+    // In order: the guard remembers for the page's whole life that it was rewritten.
+    describe("navigate backstop (#1113)", { shuffle: false }, () => {
       function navigate(sourceElement: Element, url: string, userInitiated: boolean): Event {
         const ev = new Event("navigate", { cancelable: true });
         Object.defineProperties(ev, {
