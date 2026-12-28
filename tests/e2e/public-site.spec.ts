@@ -5,13 +5,18 @@ import path from "node:path";
 
 const HOME = "http://heedline.test/NavSentinel/";
 const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
-const files = new Map<string, { contentType: string; body: Buffer }>();
-for (const entry of readdirSync("site", { recursive: true })) {
-  const name = String(entry).replaceAll("\\", "/");
-  const contentType = TYPES[path.extname(name)];
-  if (contentType) files.set(HOME + name, { contentType, body: readFileSync(`site/${name}`) });
-}
-files.set(HOME, files.get(`${HOME}index.html`)!);
+const files = new Map<string, { contentType: string; file: string; body?: Buffer }>();
+
+// Playwright imports this spec even to list tests. Index assets only in a worker
+// that runs it, then load each requested file once (including the index alias).
+test.beforeAll(() => {
+  for (const entry of readdirSync("site", { recursive: true })) {
+    const name = String(entry).replaceAll("\\", "/");
+    const contentType = TYPES[path.extname(name)];
+    if (contentType) files.set(HOME + name, { contentType, file: `site/${name}` });
+  }
+  files.set(HOME, files.get(`${HOME}index.html`)!);
+});
 
 const missing = new WeakMap<Page, string[]>();
 
@@ -22,7 +27,10 @@ test.beforeEach(async ({ page }) => {
   missing.set(page, unserved);
   await page.context().route("**/*", async (route) => {
     const asset = files.get(route.request().url().replace(/#.*$/, ""));
-    if (asset) return route.fulfill(asset);
+    if (asset) {
+      asset.body ??= readFileSync(asset.file);
+      return route.fulfill({ contentType: asset.contentType, body: asset.body });
+    }
     unserved.push(route.request().url());
     return route.abort();
   });
