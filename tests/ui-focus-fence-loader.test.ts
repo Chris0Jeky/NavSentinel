@@ -15,6 +15,7 @@ type FenceRecord = { h: boolean; u: number; a: boolean };
 describe("document_start focus/PiP fence", () => {
   let deliver: (message: unknown, sender: unknown, respond: (open: unknown) => void) => void = () => {};
   let record: FenceRecord;
+  let published: FenceRecord;
   const imports: string[] = [];
   const documentPip: { window: object | null } = { window: null };
   const ask = (message: unknown = { type: "ns-pip" }) => {
@@ -37,10 +38,11 @@ describe("document_start focus/PiP fence", () => {
     vi.stubGlobal("__import", async (url: string) => { imports.push(url); return {}; });
     new Function(loader)();
     record = (globalThis as unknown as { [key: string]: FenceRecord })[UI_FENCE_STATE]!;
+    published = { ...record };
   });
 
   it("publishes a record and still imports the module", () => {
-    expect(record).toMatchObject({ u: -Infinity, a: false });
+    expect(published).toMatchObject({ u: -Infinity, a: false });
     expect(imports).toEqual(["assets/capture.js"]);
   });
 

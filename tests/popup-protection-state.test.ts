@@ -80,7 +80,9 @@ describe("popup header shows the real protection state", () => {
     process.on("unhandledRejection", swallowed);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Node reports a rejection only after the current task, which may be the test's last.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     process.removeListener("unhandledRejection", swallowed);
     vi.unstubAllGlobals();
   });
