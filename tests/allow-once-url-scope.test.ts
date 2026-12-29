@@ -87,7 +87,7 @@ describe("allow-once open allowance is URL-bound (#851)", () => {
     expect(urlAt).toBeGreaterThanOrEqual(0);
     expect(targetAt).toBeGreaterThan(urlAt);
     expect(featuresAt).toBeGreaterThan(targetAt);
-    expect(featuresAt).toBeLessThan(region.indexOf("isSubframeSelfTarget(target)"));
+    expect(featuresAt).toBeLessThan(region.indexOf("isFormSelfTarget(target)"));
     expect(featuresAt).toBeLessThan(region.indexOf("consumeOpenAllowance(url)"));
     const afterCoercion = region.slice(region.indexOf("\n", featuresAt));
     expect(afterCoercion).not.toMatch(/\braw(Url|Target|Features)\b/);

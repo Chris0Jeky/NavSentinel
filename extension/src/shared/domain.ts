@@ -1,4 +1,5 @@
 import type { CredentialSettings } from "./storage";
+import { isSameCompany } from "./company_sites";
 import { PSL_TRIE, PSL_WORDS } from "./psl_trie";
 
 /** 1: a rule from the list's ICANN section (co.uk). 2: from its PRIVATE section (vercel.app). */
@@ -41,12 +42,14 @@ export function decodePslTrie(text: string): TrieNode {
 
 /** Expand one line written by packTrie (scripts/update-psl.mjs) to text decodePslTrie reads. */
 export function unpackPslLine(line: string, words: string): string {
-  // A word may use the symbols of earlier words, so the last one is expanded first.
-  for (const word of words.split(" ").reverse()) {
-    const size = word[0] === "'" ? 2 : 1; // the symbol: one character, or "'" and one character
-    line = line.replaceAll(word.slice(0, size), word.slice(size));
+  // A symbol is one character, or one of ' ~ ^ _ | @ and one character. A word may use earlier words.
+  const runs = new Map<string, string>();
+  const unpack = (text: string) => text.replace(/['~^_|@][^]|[^a-z0-9,{}*!+-]/g, (symbol) => runs.get(symbol) ?? symbol);
+  for (const word of words.split(" ")) {
+    const size = /^['~^_|@]/.test(word) ? 2 : 1;
+    runs.set(word.slice(0, size), unpack(word.slice(size)));
   }
-  return `${line}}`;
+  return `${unpack(line)}}`;
 }
 
 const NO_RULES: TrieNode = Object.create(null);
@@ -414,12 +417,30 @@ export function levenshtein(a: string, b: string): number {
   return prev[m] ?? m;
 }
 
+/** Whether a trusted domain at this edit distance is close enough to count as a look-alike's target. */
+type IsNear = (target: string, distance: number) => boolean;
+
+/** A name without what a misspelling adds: other characters, hyphens, digits, doubled or swapped letters. */
+const spelling = (label: string): string =>
+  [...normalizeHomoglyphs(label).replaceAll("l", "i").replace(/[-\d]/g, "").replace(/(.)\1+/g, "$1")].sort().join("");
+
+/**
+ * Short names sit close to each other by chance (ebay/etsy, ikea/nike, ups/usps): no edit counts
+ * up to 3 letters and one at 4, unless one name is a misspelling of the other.
+ */
+function editsAllowed(host: string, target: string): number {
+  const [a, b] = [host, target].map((name) => name.split(".")[0]!) as [string, string];
+  const key = spelling(a);
+  return a === b || (key.length > 1 && key === spelling(b)) ? Infinity : [0, 0, 0, 0, 1][Math.min(a.length, b.length)] ?? Infinity;
+}
+
 export function findClosestLookalike(
   currentRegDomain: string,
   trustedRegDomains: string[],
   // The host as the user's browser sees it when currentRegDomain is its IDN
   // skeleton; only an exact match with this one is "the trusted domain itself".
-  selfRegDomain: string = currentRegDomain
+  selfRegDomain: string = currentRegDomain,
+  near?: IsNear
 ): { target: string; distance: number } | null {
   const cur = normalizeHost(currentRegDomain);
   if (!cur) return null;
@@ -434,7 +455,7 @@ export function findClosestLookalike(
     const distance = self && self !== cur
       ? Math.min(levenshtein(cur, target), levenshtein(self, target))
       : levenshtein(cur, target);
-    if (!best || distance < best.distance) {
+    if ((!best || distance < best.distance) && (!near || near(target, distance))) {
       best = { target, distance };
     }
   }
@@ -453,6 +474,8 @@ export function safeUrlParse(url: string, base?: string): URL | null {
 export interface RiskReason {
   code: string;
   label: string;
+  /** The whole site name is a brand's, spelled with look-alike characters. */
+  spoof?: true;
 }
 
 export interface RiskResult {
@@ -599,15 +622,17 @@ export function computeCredentialRisk(params: {
   const maxDistance = Number.isFinite(cfg.similarity.maxDistance)
     ? cfg.similarity.maxDistance
     : 2;
+  const isNear: IsNear = (target, distance) =>
+    distance <= Math.min(maxDistance, editsAllowed(lookReg, target)) && !isSameCompany(pageReg, target);
   // Lookalike checks run on the decoded IDN skeleton, so xn--pypal-4ve.com is
   // compared as "paypal.com"; any other host is its own skeleton.
   const lookReg = pageHost ? getRegistrableDomain(idnSkeletonHost(pageHost)) : "";
   const lookalike = cfg.similarity.enabled && pageReg
-    ? findClosestLookalike(lookReg, trusted, pageReg)
+    ? findClosestLookalike(lookReg, trusted, pageReg, isNear)
     : null;
 
   if (cfg.similarity.enabled) {
-    if (lookalike && lookalike.distance <= maxDistance) {
+    if (lookalike) {
       score += 45;
       reasons.push({
         code: "LOOKALIKE_DOMAIN",
@@ -618,12 +643,10 @@ export function computeCredentialRisk(params: {
 
   // Enhanced lookalike checks (P1-03)
   if (cfg.similarity.enabled && pageHost) {
-    const enhanced = detectLookalike(pageHost, trusted, lookalike);
+    const enhanced = detectLookalike(pageHost, trusted, lookalike, isNear);
 
     // Homoglyph-normalized Levenshtein (catches paypa1.com -> paypal.com)
-    if (enhanced.homoglyphLevenshtein &&
-        enhanced.homoglyphLevenshtein.distance <= maxDistance &&
-        !(lookalike && lookalike.distance <= maxDistance)) {
+    if (enhanced.homoglyphLevenshtein && !lookalike) {
       // Only add if raw Levenshtein didn't already catch it
       score += 45;
       reasons.push({
@@ -641,7 +664,8 @@ export function computeCredentialRisk(params: {
         code: "BRAND_KEYWORD_DOMAIN",
         label: bk.exact
           ? `Look-alike domain spoofing brand "${bk.brand}" (impersonating ${bk.canonicalDomain}).`
-          : `Domain contains brand keyword "${bk.brand}" with extra characters (impersonating ${bk.canonicalDomain}).`
+          : `Domain contains brand keyword "${bk.brand}" with extra characters (impersonating ${bk.canonicalDomain}).`,
+        ...(bk.exact && { spoof: true })
       });
     }
 
@@ -1100,15 +1124,23 @@ export function detectBrandInDomain(
  * Returns the matched brand info or null.
  */
 export function detectSubdomainStuffing(
-  fullHost: string
+  fullHost: string,
+  /** The host was spelled in other letters, which were folded to these. */
+  folded = false
 ): BrandMatch | null {
   const h = normalizeHost(fullHost);
   if (!h || isIPAddress(h)) return null;
 
   const reg = getRegistrableDomain(h);
   const labels = splitLabels(h);
-  const subCount = labels.length - splitLabels(reg).length;
   const [, hosting] = pslSuffix(labels);
+  // gitlab.company.com and github.company.com are how companies run their own server.
+  // Not github.com-login.net or github.c0m.evil.top, nor a name in look-alike letters. Nor where the
+  // rest of the address talks of signing in, or is a free host that the public list doesn't have: there
+  // the warning at the password box may be the only one, because a script can send it without a form.
+  if (!hosting && !folded && /^git(?:lab|hub)$/.test(labels[0]!) && !/^(?:c[o0](?:m|n|rn)?|i[o0]|net|org)(?:-|$)/.test(labels[1]!) &&
+    !/(?:l[o0]g|sign)-?[io]n|verify|account(?!an)|password|2fa|\b(?:auth|sso)\b|\b(?:wordpress|weebly|glitch|wixsite|webnode|jimdofree|godaddysites|infinityfreeapp|000webhostapp)\.\w+$/.test(labels.slice(1).join("."))) labels.shift();
+  const subCount = labels.length - splitLabels(reg).length;
   // Labels before subCount are subdomains; the rest are the customer's name on a hosting service.
   const names = labels
     .slice(0, hosting ? labels.length - hosting : subCount)
@@ -1143,7 +1175,8 @@ export function detectSubdomainStuffing(
 export function detectLookalike(
   fullHost: string,
   trustedDomains: string[],
-  rawLookalike?: { target: string; distance: number } | null
+  rawLookalike?: { target: string; distance: number } | null,
+  near?: IsNear
 ): {
   levenshtein: { target: string; distance: number } | null;
   homoglyphLevenshtein: { target: string; distance: number } | null;
@@ -1176,13 +1209,13 @@ export function detectLookalike(
       const target = normalizeHost(t);
       if (!target || target === reg) continue;
       const normalizedTarget = normalizeHomoglyphs(target);
-      if (forms.includes(normalizedTarget)) {
+      if (forms.includes(normalizedTarget) && (!near || near(target, 0))) {
         // Perfect match after normalization -- distance 0
         best = { target, distance: 0 };
         break;
       }
       const dist = Math.min(...forms.map((form) => levenshtein(form, normalizedTarget)));
-      if (!best || dist < best.distance) {
+      if ((!best || dist < best.distance) && (!near || near(target, dist))) {
         best = { target, distance: dist };
       }
     }
@@ -1195,7 +1228,7 @@ export function detectLookalike(
   const brandKeyword = reg ? detectBrandInDomain(skelReg, idnFolded) : null;
   // Both forms, so decoding can only add a stuffing hit, never hide one.
   const subStuffing =
-    detectSubdomainStuffing(rawHost) ?? (h !== rawHost ? detectSubdomainStuffing(h) : null);
+    detectSubdomainStuffing(rawHost) ?? (h !== rawHost ? detectSubdomainStuffing(h, true) : null);
 
   return {
     levenshtein: lev,

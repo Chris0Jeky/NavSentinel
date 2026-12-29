@@ -297,6 +297,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-84 | #1240 device-code phishing, lure side: warning when a page copies a code next to a device sign-in address | merge commit `51f9a302` (merged 2026-10-30) | OPEN — not run |
 | AI-97 | #1245 late ClickFix detection neutralizes the clipboard only when no newer copy happened | merge commit `3d53539d` (merged 2026-10-30) | WAIVED on agent evidence (D-2026-12-22-A) |
 | AI-98 | #1247 warning when Microsoft's sign-in form is served by a non-Microsoft host (AiTM relays and clones) | merge commit `fcc92793` (merged 2026-10-30) | OPEN — not run |
+| AI-133 | a page that says "Click Allow to prove you are not a robot" is named while Chrome asks about notifications; a page that offers order updates is not | branch `claude/fix/notification-lure` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/notification-lure.spec.ts`, run by the installed-Chrome job on the PR |
 | AI-99 | #1256 device-code warning on the gov and China cloud device pages (login.microsoftonline.us, login.partner.microsoftonline.cn, login.chinacloudapi.cn) | merge commit `e82fb9e0` (merged 2026-10-30) | OPEN — not run |
 | AI-85 | #1202 protection toast in a closed shadow root (#1142 item 4) | merge commit `737bcdb6` (merged 2026-10-30) | OPEN — not run |
 | AI-86 | #1206 lazy-loaded overlay cleanup and credential content analyzer | merge commit `7f48c229` (merged 2026-10-30) | OPEN — not run |
@@ -310,18 +311,26 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-94 | #1238 approvals refused under PiP and after short blurs; per-load subframe focus latch (#1236) | merge commit `8a866350` (merged 2026-10-30) | OPEN — not run |
 | AI-95 | #1243 loader-level blur/focus fence and tab-wide PiP relay (#1242) | merge commit `a6fff55d` (merged 2026-10-30) | OPEN — not run |
 | AI-96 | #1141 MAIN-world bridge and guards use natives captured at document start | merge commit `4d0b1dc4` (merged 2026-10-30) | WAIVED on agent evidence (D-2026-12-22-A) |
+| AI-132 | a search button in the same form as an untouched, empty password box asks nothing | branch `claude/fix/empty-password-box` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "empty password box" |
 | AI-100 | #1249 every frame asked for Picture-in-Picture state (hostile frames, blob and sandboxed frames, removed frames; #1244) | merge commit `ba17e96c` (merged 2026-10-30) | OPEN — not run |
+| AI-131 | a sign-in pop-up accepts messages from the page that opened it | branch `claude/fix/popup-opener-identity` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/popup-opener-messages.spec.ts` |
 | AI-101 | #1252 meta-refresh credential signal fails closed on overflowing or cut refresh tags (#1241) | merge commit `bcff72dc` (merged 2026-10-30) | OPEN — not run |
+| AI-130 | `gitlab.company.com` raises no brand warning | branch `claude/fix/self-hosted-code-sites` | WAIVED on agent evidence (D-2026-12-22-A): `tests/credential-domain.test.ts`, "own GitLab" |
 | AI-102 | #1246 and #1255 built pages without indentation, recompressed icons, compact manifest | merge commits `cc1700bc` and `2053f883` (merged 2026-10-30) | OPEN — not run |
+| AI-129 | a page that moves the tab again right after an undo is named in a message | branch `claude/fix/second-move-after-undo` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/ordinary-redirects.spec.ts`, "again right after an undo" |
 | AI-103 | #1260 loader re-arms its toast input fence and focus recorder after `document.open()` (#1244 item 2) | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1260) (candidate until merged) | OPEN — not run |
 | AI-104 | #591 local journal assessments and minimized review export | [PR merge receipt](https://github.com/Chris0Jeky/NavSentinel/pull/1264) (candidate until merged) | OPEN — not run |
+| AI-128 | hidden frames and forms, analytics addresses and short names raise no phishing reason on ordinary sign-in pages | branch `claude/fix/quieter-page-analysis` | WAIVED on agent evidence (D-2026-12-22-A): `tests/content-analyzer.test.ts`, "a phishing kit"; `tests/credential-domain.test.ts`, "short name" |
 | AI-105 | #1293 popup header shows the real protection state; reasons in plain words | merge commit `e9a07aa4` (merged 2026-12-22) | OPEN — not run |
+| AI-127 | a double-clicked sign-in is sent once and leaves the warning open; `paypa1.com` warns at the password box | branch `claude/fix/credential-double-submit` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "double" |
 | AI-106 | #1294 child-frame forms are judged on the target the browser really uses (#688) | merge commit `08902fdc` (merged 2026-12-22) | OPEN — not run |
 | AI-107 | #455 nothing runs on a page until you accept; one-button screen, badge, withdrawal | merged #1298 | OPEN — not run |
 | AI-108 | a site's own late move after a click is left alone; the hop off the site is still undone | branch `fix/same-site-late-move` | OPEN — not run |
 | AI-109 | #898 a form in a frame that takes the tab late is undone; ordinary embedded forms still work | branch `fix/898-child-form-rollback` | OPEN — not run |
+| AI-126 | company sign-ins opened from a link or a redirected address, and a bank's return after phone approval, are not undone; a later move to a stranger's site still is | branch `claude/fix/signin-redirects` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/ordinary-redirects.spec.ts`. Real payment sites stay with AI-109 |
 | AI-110 | "Proceed" on an undone move is remembered for that pair of sites, both ways | branch `feat/remember-proceed` | OPEN — not run |
 | AI-111 | two owners under a non-English suffix such as `公司.cn` count as two sites | branch `fix/psl-idn-punycode` | OPEN — not run |
+| AI-125 | copying a coupon, a link or a docs command raises no fake-check warning; current fake-check wording does | branch `claude/fix/clickfix-wording` | WAIVED on agent evidence (D-2026-12-22-A): `tests/clickfix-real-pages.test.ts` and `tests/e2e/phase2-detections.spec.ts`, "clickfix-10" |
 | AI-112 | public suffix list of 2026-12-23: two owners under `co.fo` count as two sites, `sinaapp.com` counts as one | branch `chore/psl-refresh-2026-12-23` | OPEN — not run |
 | AI-113 | a password page at `paypal.surge.sh` is called out as a borrowed brand; `paypal.co.uk` is not | branch `fix/brand-on-hosting-suffix` | OPEN — not run |
 | AI-121 | #1134 a page cannot send its own form, or reopen its own window, through the copy of a guarded function inside a frame | branch `fix/1134-foreign-realm-submit` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/main-guard-fallback-frames.spec.ts`, "child realm's" and "top-level form", run by the installed-Chrome job on the PR |
@@ -329,6 +338,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-115 | #1331 a sign-in sent before the page check has loaded waits for it, then is checked and sent once | merge commit `57e8f539` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/credential-resubmit-retarget.spec.ts`, "before the guard" |
 | AI-116 | #1221 a full-screen "call this number" scam inside a frame from another site is closed; an honest page there is left alone | merge commit `baf3a01f` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, fullscreen-04 to 07 |
 | AI-117 | typing or bookmarking `outlook.com` while signed out no longer shows an undo; Microsoft's own page opens | merge commit `4e3b2c3d` | WAIVED on agent evidence (D-2026-12-22-A): `outlook.com` and `live.com` opened as typed, bookmark and click in installed Chrome 2026-12-23, no undo; before the fix typed and bookmark were undone. Rule covered by `tests/sw-rollback.test.ts` |
+| AI-124 | #1228 a password form inside a web component is held for the sign-in prompt also when it opens a new tab or its box turns into text; one that stays on its own site is sent once | branch `claude/1228-shadow-password-forms` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/shadow-password-form.spec.ts`, run by the installed-Chrome job on the PR |
 | AI-119 | #601 a risky sign-in is approved in Heedline's own small window, opened by Review; the page offers only Cancel and Review | branch `feat/601-review-window` | OPEN — the owner judges how the window looks and reads |
 | AI-120 | #601 the two paste warnings are approved in Heedline's own window; the page offers only Review and Dismiss | branch `feat/601-paste-review-window` | OPEN — the owner judges how the window reads |
 | AI-118 | #1234 Win+R instructions behind filler (hidden, see-through, off screen, squeezed flat, blank lines) or in a closed web component raise the warning; the same words far down the page or in a closed section do not | merge commit `ca3d7a90` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/phase2-detections.spec.ts`, clickfix-10 to 27 |
@@ -593,7 +603,8 @@ Checks, all in branded Chrome on the unpacked build of the merged head:
 - **AI-98 (#1247):** dummy credentials only. On any https page you control (or a local page mapped to a public-looking
   host), add `<input type="password" id="i0118" name="passwd">` and click into it: a warning says Microsoft's sign-in
   form is served by that host. The same field on `https://login.microsoftonline.com/` (the real sign-in, password
-  step) shows nothing, and an ordinary site's password field shows nothing. A failure gets a revert PR for `fcc92793`.
+  step) shows nothing, and an ordinary site's password field shows nothing. `<input type="password" name="Passwd" jsname="YPqjbf">` warns the same way about Google's
+  form, and `https://accounts.google.com/` shows nothing. A failure gets a revert PR for `fcc92793`.
 
 - **AI-99 (#1256):** from a page you control (any non-Microsoft host), click a link to `https://microsoft.com/deviceloginus`: after the redirect to `login.microsoftonline.us/.../deviceauth`, a warning says that host sent you to a device sign-in page. Typing `microsoft.com/deviceloginus` in the address bar shows nothing. A failure gets a revert PR for `e82fb9e0`.
 

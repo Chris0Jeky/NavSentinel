@@ -207,6 +207,45 @@ describe("native navigation dispatch through real main_guard", () => {
     });
   });
 
+  it("lets a page open an address in its own tab, and holds one that opens a window", async () => {
+    const count = async (target: string | undefined, receiver?: Window, features?: string): Promise<[opened: number, blocked: number]> => {
+      open.mockClear();
+      const start = messages.length;
+      if (receiver) window.open.call(receiver, "https://example.test/pay", target);
+      else window.open("https://example.test/pay", target, features);
+      await send("ns-config", { mode: "smart" });
+      const types = messages.slice(start).map((message) => message.type);
+      // The worker judges the move, as it does for location.href.
+      expect(types).not.toContain("ns-allow-target-nav");
+      // Nor does it count as a window for the double-click guard.
+      expect(types).not.toContain("ns-dblclick-window-open");
+      return [open.mock.calls.length, types.filter((type) => type === "ns-nav-blocked").length];
+    };
+    for (const target of ["_self", "_SELF", "_top", "_parent"]) expect(await count(target), target).toEqual([1, 0]);
+    for (const target of [undefined, "", "_blank", "other"]) expect(await count(target), `${target}`).toEqual([0, 1]);
+    expect(await count("_self", { closed: false } as unknown as Window)).toEqual([0, 1]);
+
+    // This window's own name is no reserved one: with "noopener", or for a blob address of another
+    // site, the browser opens a new window for it.
+    window.name = "checkout";
+    expect(await count("checkout")).toEqual([0, 1]);
+    expect(await count("checkout", undefined, "noopener")).toEqual([0, 1]);
+    expect(await count("_self", undefined, "noopener")).toEqual([1, 0]);
+    window.name = "_other";
+    expect(await count("_other")).toEqual([0, 1]);
+    window.name = "checkout";
+
+    const top = vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+    try {
+      expect(await count("_top"), "from a frame").toEqual([0, 1]);
+      expect(await count("checkout"), "a frame's own name").toEqual([1, 0]);
+      expect(await count("checkout", undefined, "noreferrer"), "a frame's own name").toEqual([0, 1]);
+    } finally {
+      top.mockRestore();
+      window.name = "";
+    }
+  });
+
   it("treats an empty form target with base target=_blank as a popup (#688)", async () => {
     const element = form();
     element.setAttribute("target", "");

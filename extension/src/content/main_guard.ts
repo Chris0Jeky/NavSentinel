@@ -6,12 +6,12 @@ import {
   initJsBehaviorMonitor,
   jsBehaviorInstrumentationEnabled,
 } from "@navsentinel/js-behavior-monitor";
+import { OutboundQueue } from "./bridge_outbound";
 import {
-  OutboundQueue,
   coalesceKeyForMainGuardMessage,
   isMainGuardAlertType,
   isFloodableAlertType,
-} from "./bridge_outbound";
+} from "./main_guard_alerts";
 import { looksLikeCommand } from "./command_keywords";
 import {
   anchorOpenIntentFor,
@@ -70,8 +70,9 @@ const REDIRECT_LIMITS: RedirectAllowanceLimits = {
 // What a click allows lasts longer, for slow sites; Strict keeps the short time.
 const CLICK_REDIRECT_LIMITS: RedirectAllowanceLimits = { ...REDIRECT_LIMITS, ttlMs: 5000 };
 const ALLOW_ONCE_TTL_MS = 1200;
-const BLOCKED_ACTION_TTL_MS = 5000;
-// Hard cap on live blockedActions entries. The TTL-only prune evicts nothing within a 5s
+// As long as "Allow once" can be on screen: the count pill waits 12 s, then opens the card for 4 s more.
+const BLOCKED_ACTION_TTL_MS = 20_000;
+// Hard cap on live blockedActions entries. The TTL-only prune evicts nothing within a
 // burst, so a tight loop of blocked window.open/location/form.submit calls would otherwise
 // grow the Map unbounded (one closure per call). 256 is far above any legitimate count of
 // pending blocked actions awaiting a user decision; over it, the oldest entry is evicted. (#301)
@@ -377,10 +378,9 @@ function looksLikePopupOpen(target?: string, features?: string): boolean {
   const normalizedTarget = natives.lower(natives.trim(target ?? ""));
   const normalizedFeatures = natives.lower(features ?? "");
   if (
-    normalizedTarget === "" ||
-    (normalizedTarget !== "_self" &&
-      normalizedTarget !== "_top" &&
-      normalizedTarget !== "_parent")
+    normalizedTarget !== "_self" &&
+    normalizedTarget !== "_top" &&
+    normalizedTarget !== "_parent"
   ) {
     return true;
   }
@@ -853,18 +853,11 @@ function isSubframe(): boolean {
   return window.top !== window; // Readable in every frame, whatever site the tab shows.
 }
 
-function isSubframeSelfTarget(target: string | undefined): boolean {
-  // Unlike form targets, an absent/empty window.open target means a new tab.
-  return !!target && isFormSelfTarget(target);
-}
-
 function isFormSelfTarget(formTarget: string): boolean {
   if (!formTarget) return true; // empty/missing form target = submit to self
   const t = natives.lower(formTarget);
-  if (t === "_self") return true;
-  if (t === "_top" || t === "_parent" || t === "_blank") return false;
   // Through the getter: a page can put its own `name` on the window.
-  return formTarget === (nativeWindowNameGetter ? nativeApply(nativeWindowNameGetter, window, []) : window.name);
+  return t === "_self" || t !== "_top" && t !== "_parent" && t !== "_blank" && formTarget === (nativeWindowNameGetter ? nativeApply(nativeWindowNameGetter, window, []) : window.name);
 }
 
 interface DirectChildFormTarget {
@@ -1191,13 +1184,23 @@ function patchedOpen(
 
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
-  const childSelf = isSubframe() && receiver === window && isSubframeSelfTarget(target);
-  if (popupGuardOff() || childSelf ||
+  // A target that only moves this frame, or the tab from its top page, opens no window. Unlike
+  // for a form, an empty target means a new tab. This window's own name opens a new one when the
+  // browser cuts the opener ("noopener", or a blob address of another site), so only a frame may
+  // use its own name, as before, and only without features.
+  const ownWindow = receiver === window && target && (natives.lower(target) === "_self" || (isFormSelfTarget(target)
+    ? isSubframe() && !features
+    : !isSubframe() && !opensWindow(target)));
+  if (popupGuardOff() || ownWindow ||
       consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
-    // Like a form (#1155): a frame that moves itself authorizes nothing for the tab.
-    if (!childSelf) notifyAllowedTarget(url);
-    recordWindowOpen();
+    // Like a form (#1155): a frame that moves itself authorizes nothing for the tab. A page that
+    // moves its own tab is judged by the worker, as it is for location.href.
+    // It opens nothing either, so it leaves the double-click guard's evidence alone.
+    if (!ownWindow) {
+      notifyAllowedTarget(url);
+      recordWindowOpen();
+    }
     return callNativeOpen(receiver, url, target, features);
   }
 
@@ -2082,7 +2085,7 @@ function patchOpenerLocation(): void {
 
     // Watch for direct property assignment: window.opener.location = url
     // We proxy the opener object so we can intercept .location sets.
-    let openerProxy = new Proxy(realOpener, {
+    const openerProxy = new Proxy(realOpener, {
       set(_target, prop, value) {
         if (prop === "location") {
           // Forward exactly the observed string; reject Symbol like native.
@@ -2104,8 +2107,11 @@ function patchOpenerLocation(): void {
         }
         try {
           const val = Reflect.get(realOpener, prop);
-          if (typeof val === "function") return val.bind(realOpener);
-          return val;
+          if (val === realOpener) return openerProxy; // opener.window, opener.self
+          // Not bind(): that would hide what a function carries, such as opener.$.ajax.
+          return typeof val !== "function" ? val : new Proxy(val, {
+            apply: (fn, self, args) => Reflect.apply(fn, self === openerProxy || !self ? realOpener : self, args),
+          });
         } catch {
           return undefined;
         }
@@ -2116,18 +2122,32 @@ function patchOpenerLocation(): void {
     // window.opener after the proxy is installed.
     // Preserve setter so pages that intentionally do `window.opener = null`
     // (a common security hardening pattern) still work correctly.
+    let current: typeof realOpener | null = openerProxy;
     Object.defineProperty(window, "opener", {
-      get() { return openerProxy; },
+      get() { return current; },
       set(value) {
         // Allow disowning the opener (security best practice) but do not
         // allow replacing it with an arbitrary object.
         if (value === null || value === undefined) {
-          openerProxy = null;
+          current = null;
         }
         // Silently ignore other assignments; the proxy stays in place.
       },
       configurable: false
     });
+
+    // A sign-in or payment pop-up checks that a message comes from its opener, by
+    // comparing the two: `event.source === window.opener`. In a frame that its own page
+    // opened by name, the opener is the parent, and there the parent must stay equal.
+    if (realOpener !== window.parent && realOpener !== window.top) {
+      const source = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "source")!;
+      const readSource = source.get!;
+      source.get = nativeLooking(source, "get", function (this: MessageEvent) {
+        const from = Reflect.apply(readSource, this, []);
+        return from === realOpener ? openerProxy : from;
+      });
+      Object.defineProperty(MessageEvent.prototype, "source", source);
+    }
   } catch {
     // Some environments (cross-origin) may prevent redefining window.opener.
     // Fall back gracefully -- the SW child-close correlation still works.

@@ -181,6 +181,24 @@ describe("detectBrandInDomain", () => {
     expect(result!.brand).toBe("paypal");
   });
 
+  it("leaves a company's own GitLab or GitHub server alone", () => {
+    for (const host of ["gitlab.northwind.example", "github.northwind.co.uk", "gitlab.int.northwind.example",
+      "github.cobalt.example", "gitlab.comet.example", "github.logistics.example", "github.accountants.example",
+      "github.authors.example", "gitlab.network.example", "github.organic.example"]) {
+      expect(detectSubdomainStuffing(host)).toBeNull();
+    }
+    for (const host of ["gitlab.com.northwind.example", "git1ab.northwind.example", "gitlab-login.northwind.example",
+      "login.github.northwind.example", "gitlab.vercel.app", "github.com-login.example", "github.io.northwind.example", "gitlab.paypal.northwind.example",
+      "github.c0m.northwind.example", "github.corn.northwind.example", "github.co.northwind.example", "github.i0.northwind.example",
+      "github.secure-login.top", "gitlab.my-signin.example", "github.verify-access.example", "github.weebly.com", "gitlab.glitch.me",
+      "github.login.northwind.example", "gitlab.verify.northwind.example", "github.secure-auth.top", "github.sso-portal.top", "github.2fa-reset.top",
+      "github.l0gin.top", "github.net.northwind.example", "github.jimdofree.com", "gitlab.webnode.page"]) {
+      expect(detectSubdomainStuffing(host), host).not.toBeNull();
+    }
+    // "github" with a Cyrillic i.
+    expect(detectLookalike("xn--gthub-n2e.northwind.example", []).subdomainStuffing).toMatchObject({ brand: "github" });
+  });
+
   it("catches brand with hyphens stripped (pay-pal-secure.com)", () => {
     const result = detectBrandInDomain("pay-pal-secure.com");
     expect(result).not.toBeNull();
@@ -589,6 +607,38 @@ describe("computeCredentialRisk enhanced detection", () => {
     });
 
     expect(risk.reasons.map((r) => r.code)).toContain("BRAND_KEYWORD_DOMAIN");
+  });
+
+  const lookalikeCodes = (host: string, trusted: string): string[] => computeCredentialRisk({
+    pageUrl: `https://${host}/login`, actionUrl: `https://${host}/post`, trustedDomains: [trusted], config: baseConfig,
+  }).reasons.map((r) => r.code).filter((c) => c === "LOOKALIKE_DOMAIN" || c === "HOMOGLYPH_LOOKALIKE");
+
+  it.each([
+    ["etsy.com", "ebay.com"], ["nike.com", "ikea.com"], ["usps.com", "ups.com"], ["ing.com", "bing.com"],
+    ["cnn.com", "pnc.com"], ["visa.com", "wise.com"], ["bol.com", "aol.com"],
+  ])("does not take %s for the short name %s", (host, trusted) => {
+    expect(lookalikeCodes(host, trusted)).toEqual([]);
+    expect(lookalikeCodes(trusted, host)).toEqual([]);
+  });
+
+  it.each([
+    ["ebayy.com", "ebay.com"], ["eb4y.com", "ebay.com"], ["ebay.co", "ebay.com"], ["dh1.com", "dhl.com"], ["dhl.co", "dhl.com"],
+    ["ups.cm", "ups.com"], ["cahse.com", "chase.com"], ["gogle.com", "google.com"],
+    ["upss.com", "ups.com"], ["u-ps.com", "ups.com"], ["dhll.com", "dhl.com"], ["hbsc.com", "hsbc.com"], ["v1sa.co", "visa.com"],
+  ])("still flags %s as a look-alike of %s", (host, trusted) => {
+    expect(lookalikeCodes(host, trusted)).toHaveLength(1);
+  });
+
+  it("compares a misspelling with each trusted name, not only the closest one", () => {
+    const risk = computeCredentialRisk({
+      pageUrl: "https://upps.com/login", actionUrl: "https://upps.com/post", trustedDomains: ["usps.com", "ups.com"], config: baseConfig,
+    });
+    expect(risk.reasons.map((r) => r.code)).toContain("LOOKALIKE_DOMAIN");
+  });
+
+  it("does not take a company's own country site for a look-alike", () => {
+    expect(lookalikeCodes("www.amazon.es", "amazon.de")).toEqual([]);
+    expect(lookalikeCodes("amazom.de", "amazon.de")).toHaveLength(1);
   });
 
   it("does not double-count raw and homoglyph Levenshtein", () => {

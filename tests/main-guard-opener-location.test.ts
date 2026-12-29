@@ -156,7 +156,7 @@ type Sandbox = vm.Context & Record<string, unknown>;
  * lastOpenerNavTs and lastOpenerNavUrl (plus vm builtins). `nativeLocation`
  * exposes the same fixture object for inside-vm reflection comparisons only.
  */
-function installPatch(windowOpener: unknown, nativeLocation: unknown): {
+function installPatch(windowOpener: unknown, nativeLocation: unknown, setup = ""): {
   ctx: Sandbox;
   posted: PostedEvent[];
 } {
@@ -168,12 +168,13 @@ function installPatch(windowOpener: unknown, nativeLocation: unknown): {
     postToIsolated: (type: string, payload?: Record<string, unknown>) => {
       posted.push({ type, json: JSON.stringify(payload ?? null) });
     },
+    nativeLooking: (_owner: object, _prop: string, handler: unknown) => handler,
     debug: false,
     lastOpenerNavTs: 0,
     lastOpenerNavUrl: "",
   };
   const ctx = vm.createContext(sandbox) as Sandbox;
-  vm.runInContext(`${COMPILED}\n;patchOpenerLocation();`, ctx);
+  vm.runInContext(`${setup}\n${COMPILED}\n;patchOpenerLocation();`, ctx);
   return { ctx, posted };
 }
 
@@ -336,6 +337,50 @@ describe("same-origin opener.location writes (#1016)", () => {
     // A later replacement after disowning stays ignored.
     ev(ctx, `window.opener = { evil: 2 };`);
     expect(ev(ctx, "window.opener")).toBe(null);
+  });
+
+  const MESSAGES = "globalThis.MessageEvent = class { constructor(source) { this.from = source; } get source() { return this.from; } };";
+  const messageFixture = (setup = "") => {
+    const { loc } = makeRealLocation("https://opener.example/home");
+    const realOpener: Record<string, unknown> = { location: loc };
+    realOpener["window"] = realOpener;
+    realOpener["postMessage"] = function (this: unknown, text: string) { return this === realOpener && text; };
+    const { ctx } = installPatch(realOpener, loc, `${MESSAGES}${setup}`);
+    ctx["realOpener"] = realOpener;
+    return ctx;
+  };
+
+  it("is the window that a message from the opener names", () => {
+    const ctx = messageFixture();
+    expect(ev(ctx, "new MessageEvent(realOpener).source === window.opener")).toBe(true);
+    expect(ev(ctx, "window.opener.window === window.opener")).toBe(true);
+    expect(ev(ctx, "const frame = {}; new MessageEvent(frame).source === frame && new MessageEvent(null).source === null")).toBe(true);
+  });
+
+  it("keeps working for a page that saved it before disowning it", () => {
+    const ctx = messageFixture();
+    ev(ctx, "const saved = window.opener; window.opener = null;");
+    expect(ev(ctx, "window.opener")).toBe(null);
+    expect(ev(ctx, `saved.postMessage("hi")`)).toBe("hi");
+    expect(ev(ctx, "saved.window === saved && new MessageEvent(realOpener).source === saved")).toBe(true);
+  });
+
+  it("leaves a frame's messages alone when its parent opened it by name", () => {
+    const ctx = messageFixture("window.parent = window.opener;");
+    expect(ev(ctx, "new MessageEvent(realOpener).source === window.parent")).toBe(true);
+  });
+
+  it("keeps what the opener's functions carry, and calls them on the opener", () => {
+    const { loc } = makeRealLocation("https://opener.example/home");
+    const realOpener: Record<string, unknown> = { location: loc };
+    realOpener["postMessage"] = function (this: unknown, text: string) { return this === realOpener && text; };
+    realOpener["$"] = Object.assign((text: string) => text, { ajax: () => "ajax" });
+    realOpener["Picker"] = class { name = "picker"; };
+    const { ctx } = installPatch(realOpener, loc);
+    expect(ev(ctx, `window.opener.postMessage("hi")`)).toBe("hi");
+    expect(ev(ctx, `const post = window.opener.postMessage; post("hi")`)).toBe("hi");
+    expect(ev(ctx, `window.opener.$("#x") + window.opener.$.ajax()`)).toBe("#xajax");
+    expect(ev(ctx, `new window.opener.Picker().name`)).toBe("picker");
   });
 
   it("no opener is a benign no-op", () => {

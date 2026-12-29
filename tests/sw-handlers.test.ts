@@ -332,6 +332,14 @@ async function dispatchPendingDecision(
   return dispatched.response;
 }
 
+/** Commits a page the person has been on for a while. A tab's first page may move on by itself at first. */
+function commitSettled(
+  mock: ReturnType<typeof createChromeMock>, details: Parameters<ReturnType<typeof createChromeMock>["emitCommitted"]>[0]
+): void {
+  mock.emitCommitted(details);
+  mock.emitCommitted(details);
+}
+
 describe("service worker handlers", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -3440,7 +3448,7 @@ describe("service worker handlers", () => {
 
       // 1. Baseline commit so the next commit has a prevUrl, then a suspicious cross-site
       //    commit: onCommitted installs offer A for evil.com and arms suppressUntil (+6s).
-      mock.emitCommitted({ tabId: 33, frameId: 0, url: "https://start.com/", transitionType: "link" });
+      commitSettled(mock, { tabId: 33, frameId: 0, url: "https://start.com/", transitionType: "link" });
       mock.emitCommitted({ tabId: 33, frameId: 0, url: "https://evil.com/", transitionType: "link" });
       await vi.runAllTimersAsync();
       const afterFirstCommit = (mock.chrome.storage.session._store["ns_sw:pendingForward"] ??
@@ -3456,7 +3464,7 @@ describe("service worker handlers", () => {
       // 3. A genuine new navigation back to start.com. onBeforeNavigate drops the slot AND the
       //    suppress window (disc#1); onCommitted then stores an offer for start.com.
       mock.emitBeforeNavigate({ tabId: 33, frameId: 0, url: "https://start.com/" });
-      mock.emitCommitted({ tabId: 33, frameId: 0, url: "https://start.com/", transitionType: "link" });
+      commitSettled(mock, { tabId: 33, frameId: 0, url: "https://start.com/", transitionType: "link" });
       // 4. The same deceptive redirect fires again. The slot and the suppress window are cleared
       //    once more, so onCommitted installs a GENUINELY NEW offer B for the SAME evil.com url —
       //    a different object than A, with a fresh ts.
@@ -3501,7 +3509,7 @@ describe("service worker handlers", () => {
       await loadSw(mock);
       await vi.runAllTimersAsync();
       // First navigation A then a suspicious B (different reg, no gesture) on tab 14.
-      mock.emitCommitted({ tabId: 14, frameId: 0, url: "https://a.com/", transitionType: "link" });
+      commitSettled(mock, { tabId: 14, frameId: 0, url: "https://a.com/", transitionType: "link" });
       mock.emitBeforeNavigate({ tabId: 14, frameId: 0, url: "https://b.com/" });
       mock.emitCommitted({ tabId: 14, frameId: 0, url: "https://b.com/", transitionType: "link" });
       // Content becomes ready -> ns-ready flushes the queued rollback (send dispatched, callback deferred).
@@ -3580,7 +3588,7 @@ describe("service worker handlers", () => {
       await vi.runAllTimersAsync();
 
       // Establish a prevUrl for tab 11 so the later cross-site commit is suspicious.
-      mock.emitCommitted({ tabId: 11, frameId: 0, url: "https://a.com/", transitionType: "link" });
+      commitSettled(mock, { tabId: 11, frameId: 0, url: "https://a.com/", transitionType: "link" });
       // onUpdated dispatches the seeded (now stale) rollback; its callback is deferred.
       mock.emitTabUpdated(11, { status: "complete" }, { url: "https://a.com/" });
       // During the async send gap a NEWER suspicious commit (tab still not ready) writes a
@@ -3650,7 +3658,7 @@ describe("service worker handlers", () => {
       };
       await loadSw(mock);
       await vi.runAllTimersAsync();
-      mock.emitCommitted({ tabId: 21, frameId: 0, url: "https://a.com/", transitionType: "link" });
+      commitSettled(mock, { tabId: 21, frameId: 0, url: "https://a.com/", transitionType: "link" });
       mock.emitTabUpdated(21, { status: "complete" }, { url: "https://a.com/" });
       // During the gap a newer suspicious commit overwrites the slot.
       mock.emitBeforeNavigate({ tabId: 21, frameId: 0, url: "https://newer-evil.com/" });
@@ -3765,7 +3773,7 @@ describe("service worker handlers", () => {
       await loadSw(mock);
       await vi.runAllTimersAsync();
 
-      mock.emitCommitted({ tabId: 16, frameId: 0, url: "https://a.com/", transitionType: "link" });
+      commitSettled(mock, { tabId: 16, frameId: 0, url: "https://a.com/", transitionType: "link" });
       mock.emitBeforeNavigate({ tabId: 16, frameId: 0, url: "https://evil.com/" });
       mock.emitCommitted({ tabId: 16, frameId: 0, url: "https://evil.com/", transitionType: "link" });
       await vi.runAllTimersAsync();
@@ -3838,7 +3846,7 @@ describe("service worker handlers", () => {
       // A suspicious commit on a NOT-ready tab (onBeforeNavigate cleared readyTabs for the
       // new page) must still PERSIST the rollback so a worker death before the content
       // script announces ns-ready re-delivers it on restart, instead of dropping it.
-      mock.emitCommitted({ tabId: 42, frameId: 0, url: "https://a.com/", transitionType: "link" });
+      commitSettled(mock, { tabId: 42, frameId: 0, url: "https://a.com/", transitionType: "link" });
       mock.emitBeforeNavigate({ tabId: 42, frameId: 0, url: "https://evil.com/" });
       mock.emitCommitted({ tabId: 42, frameId: 0, url: "https://evil.com/", transitionType: "link" });
       await vi.runAllTimersAsync();

@@ -1,12 +1,6 @@
 import { computeCDS } from "../shared/scoring";
-import { consentWithdrawn, appendEvent, appendPromptOutcome, getPromptOutcomes, getNavSettings, onNavSettingsChange, buildNavOutcomeFeatures, type EventLogEntry, type NavSettings, type NavOutcomeFeatures } from "../shared/storage";
+import { consentWithdrawn, appendEvent, appendPromptOutcome, getNavSettings, onNavSettingsChange, buildNavOutcomeFeatures, type EventLogEntry, type NavSettings, type NavOutcomeFeatures } from "../shared/storage";
 import { ADAPTIVE_SCORES_KEY, getEffectiveThresholdAdjustment, resolveThresholdAdjustment } from "../shared/adaptive_scoring";
-import {
-  analyzeOutcomesForPair,
-  isPairOnCooldown,
-  setCooldown,
-  clearCooldown,
-} from "../shared/smart_defaults";
 import { makeToken, setActiveToken } from "../shared/stateMachine";
 import type { Mode } from "../shared/types";
 import {
@@ -55,7 +49,7 @@ import {
 } from "./dom_builder";
 import { own } from "./dom_access";
 import type { DebugInfo } from "./debug_overlay";
-import { clickFixToastPrefix, hasRecentCommandClipboardWrite, scanForClickFix, scannableText } from "./clickfix_detector";
+import { clickFixToastPrefix, hasRecentCommandClipboardWrite, isPlaceOnScreen, scanForClickFix, scannableText } from "./clickfix_detector";
 import { recordClipboardBridgeWrite } from "./clipboard_bridge";
 import { installCopyListener } from "./copy_listener";
 import { OutboundQueue } from "./bridge_outbound";
@@ -103,6 +97,7 @@ import {
   silentNavThrottleAllows,
   type SilentNavThrottleState,
 } from "./silent_decision";
+import { onApprovedSubmit } from "./approved_submit";
 import { formSubmitIntentUrl, grantsTabNavigationAuthority } from "./nav_authority";
 import { isStaleDelivery } from "./rollback_staleness";
 
@@ -280,6 +275,15 @@ function refreshDebug(): void {
   void debugOverlay.then((overlay) => overlay.updateDebugOverlay(info)).catch(() => {});
 }
 
+// "Click Allow to prove you are not a robot" pages hold little else, so larger ones, and those
+// that may not ask any more, cost nothing. The second look is for a page that draws its lure late.
+function lookForNotificationLure(again = true): void {
+  if (again) setTimeout(() => lookForNotificationLure(false), 4000);
+  if (settings.defaultMode === "off" || globalThis.Notification?.permission !== "default" ||
+    document.getElementsByTagName("*").length > 500) return;
+  import("./notification_lure").then((m) => m.checkNotificationLure(scannableText, isPlaceOnScreen), () => {});
+}
+
 /** Safe top-frame check that won't throw in sandboxed iframes without allow-same-origin. */
 function isTopFrame(): boolean {
   try { return window === window.top; } catch { return false; }
@@ -323,10 +327,11 @@ async function initSettings() {
   if (isTopFrame()) {
     sendIconUpdate(settings.defaultMode === "off" ? "gray" : "green");
     try {
-      chrome.runtime.sendMessage({ type: "ns-ready" });
+      chrome.runtime.sendMessage({ type: "ns-ready", opener: !!window.opener });
     } catch {
       // ignore
     }
+    setTimeout(lookForNotificationLure, 1500);
   }
 }
 
@@ -412,6 +417,18 @@ function postToMain(type: string, payload?: Record<string, unknown>): void {
   sendBridgeMessageToMain({ source: NS_SOURCE, type, v: PROTOCOL_VERSION, ...(payload ?? {}) });
 }
 
+/** An approved sign-in counts as a click for its own address, also when the page sends it by script. */
+const pongWaiters: Array<() => void> = [];
+onApprovedSubmit((redirectTarget) => new Promise((resolve) => {
+  postToMain("ns-allow", {
+    allowOpen: false, allowRedirect: true, restrictRedirectTarget: true, redirectTarget, gestureTs: performance.now(),
+  });
+  // The page guard answers in order, so its answer says that it has read the grant.
+  pongWaiters.push(resolve);
+  postToMain("ns-ping");
+  setTimeout(resolve, 300);
+}));
+
 function flushBridgeMessages(): void {
   if (!bridgeReady || !bridgePort) return;
   const { items, dropped } = pendingBridgeMessages.drain();
@@ -479,6 +496,7 @@ function handleBridgeMessage(message: unknown): void {
 
   if (data.type === "ns-pong" || data.type === "ns-config-ack") {
     markMainGuardReady();
+    for (const answered of pongWaiters.splice(0)) answered();
     return;
   }
 
@@ -1575,63 +1593,6 @@ async function allowAlways(
   allowActionOnce(params.actionId ?? null, params.url, params.target, params.features);
 }
 
-/**
- * After an "Allow once" click, check whether the user has now hit the smart
- * default threshold for this domain pair. If so, show a suggestion toast.
- */
-function checkSmartDefaultSuggestion(sourceDomain: string, destDomain: string): void {
-  void (async () => {
-    try {
-      const onCooldown = await isPairOnCooldown(sourceDomain, destDomain);
-      if (onCooldown) return;
-
-      // Don't suggest adding a pair already on the allowlist. After #307 a historical
-      // always_allow outcome keeps counting toward the streak, so a pair the user
-      // already made permanent (or re-allowed in options) could otherwise re-surface
-      // the toast. Read the live allowlist (not the cached module copy) so an
-      // options-page removal correctly re-enables the suggestion. (#315)
-      const currentAllowlist = await getAllowlist();
-      if (isAllowlisted(currentAllowlist, sourceDomain, destDomain)) return;
-
-      const outcomes = await getPromptOutcomes();
-      const suggestion = analyzeOutcomesForPair(outcomes, sourceDomain, destDomain);
-      if (!suggestion) return;
-
-      const displayDomain = getRegistrableDomain(destDomain) || destDomain;
-      showToast({
-        message: `You’ve allowed navigations to ${displayDomain} ${suggestion.allowCount} times. Always allow?`,
-        actions: [
-          {
-            label: "Always Allow",
-            onClick: () => {
-              void (async () => {
-                try {
-                  await clearCooldown(sourceDomain, destDomain);
-                  allowlist = await addAllowlistEntry(sourceDomain, destDomain);
-                  appendEventSafely({
-                    kind: "nav_allowlist_add",
-                    site: sourceDomain,
-                    destHost: destDomain,
-                    url: location.href,
-                  });
-                } catch {
-                  // ignore
-                }
-              })();
-            },
-          },
-        ],
-        onDismiss: () => {
-          void setCooldown(sourceDomain, destDomain).catch(() => {});
-        },
-        timeoutMs: 0,
-      });
-    } catch {
-      // Graceful degradation: don't break the main flow
-    }
-  })();
-}
-
 function showAllowPrompt(params: AllowPromptParams): void {
   if (params.outcomeFeatures && (params.target ?? "_blank") === "_blank") {
     recentLocalBlankPrompt = { params, shownAt: Date.now() };
@@ -1654,7 +1615,8 @@ function showAllowPrompt(params: AllowPromptParams): void {
           ...outcomeFeatures
         }).then(() => {
           if (destDomain) {
-            checkSmartDefaultSuggestion(sourceDomain, destDomain);
+            import("./smart_default_suggestion")
+              .then((m) => m.suggestAlwaysAllow(sourceDomain, destDomain, (list) => { allowlist = list; }), () => {});
           }
         }).catch(() => {});
       }

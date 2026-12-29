@@ -34,32 +34,35 @@ import {
 import { derivePopupCurrentPageRisk } from "./popup_current_page_risk";
 import { deriveProtectionState, probePage } from "./protection_state";
 
-const logoSlot = document.getElementById("logoSlot") as HTMLDivElement;
-const versionEl = document.getElementById("version") as HTMLSpanElement;
-const protectionEl = document.getElementById("protectionStatus") as HTMLSpanElement;
-const protectionDot = document.getElementById("protectionDot") as HTMLSpanElement;
-const siteEl = document.getElementById("site") as HTMLSpanElement;
-const trustDot = document.getElementById("trustDot") as HTMLSpanElement;
-const trustStatusEl = document.getElementById("trustStatus") as HTMLSpanElement;
-const trustBtn = document.getElementById("trustBtn") as HTMLButtonElement;
-const untrustBtn = document.getElementById("untrustBtn") as HTMLButtonElement;
-const navSeg = document.getElementById("navSeg") as HTMLDivElement;
-const credSeg = document.getElementById("credSeg") as HTMLDivElement;
-const autoDismiss = document.getElementById("autoDismiss") as HTMLInputElement;
-const eventsEl = document.getElementById("events") as HTMLDivElement;
-const eventCountEl = document.getElementById("eventCount") as HTMLSpanElement;
-const signalsEl = document.getElementById("signals") as HTMLDivElement;
-const shieldArcEl = document.getElementById("shieldArc") as HTMLDivElement;
-const gaugeNoteEl = document.getElementById("gaugeNote") as HTMLDivElement;
-const refreshBtn = document.getElementById("refreshBtn") as HTMLButtonElement;
-const openOptions = document.getElementById("openOptions") as HTMLButtonElement;
+/** Ships smaller than the full call at every use. */
+const byId = (id: string): HTMLElement | null => document.getElementById(id);
+
+const logoSlot = byId("logoSlot") as HTMLDivElement;
+const versionEl = byId("version") as HTMLSpanElement;
+const protectionEl = byId("protectionStatus") as HTMLSpanElement;
+const protectionDot = byId("protectionDot") as HTMLSpanElement;
+const siteEl = byId("site") as HTMLSpanElement;
+const trustDot = byId("trustDot") as HTMLSpanElement;
+const trustStatusEl = byId("trustStatus") as HTMLSpanElement;
+const trustBtn = byId("trustBtn") as HTMLButtonElement;
+const untrustBtn = byId("untrustBtn") as HTMLButtonElement;
+const navSeg = byId("navSeg") as HTMLDivElement;
+const credSeg = byId("credSeg") as HTMLDivElement;
+const autoDismiss = byId("autoDismiss") as HTMLInputElement;
+const eventsEl = byId("events") as HTMLDivElement;
+const eventCountEl = byId("eventCount") as HTMLSpanElement;
+const signalsEl = byId("signals") as HTMLDivElement;
+const shieldArcEl = byId("shieldArc") as HTMLDivElement;
+const gaugeNoteEl = byId("gaugeNote") as HTMLDivElement;
+const refreshBtn = byId("refreshBtn") as HTMLButtonElement;
+const openOptions = byId("openOptions") as HTMLButtonElement;
 
 logoSlot.innerHTML = logoSentinel(32, false);
-document.getElementById("gearIcon")!.innerHTML = icon("gear", 14);
-document.getElementById("navIcon")!.innerHTML = icon("shield", 11, "var(--ns-cyan)");
-document.getElementById("credIcon")!.innerHTML = icon("key", 11, "var(--ns-green)");
-document.getElementById("lockIcon")!.innerHTML = icon("lock", 11, "var(--ns-green)");
-document.getElementById("chevronIcon")!.innerHTML = icon("chevron", 10, "var(--ns-cyan)");
+byId("gearIcon")!.innerHTML = icon("gear", 14);
+byId("navIcon")!.innerHTML = icon("shield", 11, "var(--ns-cyan)");
+byId("credIcon")!.innerHTML = icon("key", 11, "var(--ns-green)");
+byId("lockIcon")!.innerHTML = icon("lock", 11, "var(--ns-green)");
+byId("chevronIcon")!.innerHTML = icon("chevron", 10, "var(--ns-cyan)");
 
 /**
  * The gauge ring, shared by both gauge states: a dim full-circle track plus one
@@ -231,7 +234,7 @@ async function refreshUi(): Promise<void> {
   setSegValue(navSeg, settings.nav.defaultMode);
   setSegValue(credSeg, settings.credential.mode);
   autoDismiss.checked = settings.nav.autoDismissOverlays;
-  renderCleanupStatus(document.getElementById("cleanupStatus")!, settings.nav);
+  renderCleanupStatus(byId("cleanupStatus")!, settings.nav);
 
   const tab = await getActiveTab();
   void renderProtection(render, settings, tab?.id);

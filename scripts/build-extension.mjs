@@ -13,7 +13,7 @@ import {
   finalizeUiGuardLoader,
   uiGuardLoaderTemplate,
 } from "./content-loader-contract.mjs";
-import { compactKnownOptionsHtml } from "./packaged-html.mjs";
+import { compactKnownOptionsHtml, dropNeedlessQuotes } from "./packaged-html.mjs";
 import { deferPageScripts, UNFINISHED_MANIFEST_FILE } from "./page-scripts.mjs";
 import { RELEASE_PROFILE_ENV, resolveReleaseProfile } from "./release-profile.mjs";
 
@@ -74,11 +74,11 @@ function compactPackagedHtml() {
     const normalized = html
       .replace(/\r\n?/g, "\n")
       .replace(/<!--(?!\[if\b)[\s\S]*?-->/gi, "");
-    const compacted = compactKnownOptionsHtml(
+    const compacted = dropNeedlessQuotes(compactKnownOptionsHtml(
       relative.split(path.sep).join("/"),
       normalized,
       stylesheetsByHref,
-    );
+    ));
     if (compacted !== html) fs.writeFileSync(file, compacted, "utf8");
   }
 }
