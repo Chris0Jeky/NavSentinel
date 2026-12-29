@@ -378,10 +378,9 @@ function looksLikePopupOpen(target?: string, features?: string): boolean {
   const normalizedTarget = natives.lower(natives.trim(target ?? ""));
   const normalizedFeatures = natives.lower(features ?? "");
   if (
-    normalizedTarget === "" ||
-    (normalizedTarget !== "_self" &&
-      normalizedTarget !== "_top" &&
-      normalizedTarget !== "_parent")
+    normalizedTarget !== "_self" &&
+    normalizedTarget !== "_top" &&
+    normalizedTarget !== "_parent"
   ) {
     return true;
   }
@@ -1188,8 +1187,11 @@ function patchedOpen(
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
   // A target that only moves this frame, or the tab from its top page, opens no window. Unlike
-  // for a form, an empty target means a new tab.
-  const ownWindow = receiver === window && target && (isSubframe() ? isFormSelfTarget(target) : !opensWindow(target));
+  // for a form, an empty target means a new tab. With "noopener" this window's own name also opens
+  // a new one, so features leave only the reserved names.
+  const ownWindow = receiver === window && target && (isFormSelfTarget(target)
+    ? !features || natives.lower(target) === "_self"
+    : !isSubframe() && !opensWindow(target));
   if (popupGuardOff() || ownWindow ||
       consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
