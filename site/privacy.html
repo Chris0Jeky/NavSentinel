@@ -22,8 +22,9 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="assets/heedline.svg" alt="" width="30" height="30">Heedline</a>
       <nav class="site-nav" aria-label="Primary">
+        <a href="./#demo">Demo</a>
         <a href="./#watches" class="hide-sm">What it watches</a>
-        <a href="./#install">Install</a>
+        <a href="./#install">Developer setup</a>
         <a href="privacy.html" aria-current="page">Privacy</a>
         <a href="https://github.com/Chris0Jeky/NavSentinel">Source</a>
       </nav>
@@ -48,15 +49,27 @@
     </div>
 
     <div class="wrap">
+      <nav class="privacy-contents" aria-labelledby="contents-title">
+        <h2 id="contents-title">On this page</h2>
+        <ul>
+          <li><a href="#while-browsing">What it looks at while you browse</a></li>
+          <li><a href="#local-data">What it keeps on your computer</a></li>
+          <li><a href="#never">What it never does</a></li>
+          <li><a href="#your-controls">Your controls</a></li>
+          <li><a href="#permissions">Permissions</a></li>
+          <li><a href="#website">This website</a></li>
+          <li><a href="#questions">Changes and questions</a></li>
+        </ul>
+      </nav>
       <article class="prose">
-        <h2>What it looks at while you browse</h2>
+        <h2 id="while-browsing">What it looks at while you browse</h2>
         <p>To judge a risky moment, Heedline briefly examines parts of the page you are on: bounded page text and markup, the page title, form and image signals, and properties of the element you clicked. This happens inside the page, at the moment it matters, and the raw content is <strong>not stored, exported or transmitted</strong>.</p>
         <h3>The clipboard</h3>
         <p>When a page writes to your clipboard, Heedline looks at that text inside the page only long enough to work out two things: how long it is and whether it looks like a command. Only those two facts are passed on. If a page swaps out what you selected during a copy (a trick called pastejacking), the extension reads the swapped-in text for the same two facts and drops it at once. Ordinary copies, where the page leaves your selection alone, are not read at all.</p>
         <p>Pasting and dropping text is different. Heedline reads the text of each paste or drop into a page, and while password protection is on it checks whether that text is a sign-in authorization code being handed to the wrong site, a known account-takeover trick. It examines at most the first 4,096 characters, in memory, and never stores or sends the text. If it blocks a paste, the journal records the page address, not the text; if you then choose to allow that paste once, the text stays in the page's memory until you paste it again or leave the page.</p>
         <p>On a high-confidence fake-CAPTCHA detection in Smart or Strict mode, Heedline tries to overwrite the clipboard with a fixed warning sentence so that pasting runs nothing. It does not read the clipboard to do this.</p>
 
-        <h2>What it keeps on your computer</h2>
+        <h2 id="local-data">What it keeps on your computer</h2>
         <p>Everything below lives in Chrome's own storage for the extension, on your device. None of it is sent to the developer or anyone else.</p>
         <div class="table-scroll">
           <table>
@@ -75,7 +88,7 @@
         <p>Journal entries can include times, site names, the outcome, risk scores, reason codes and simple details about the element you clicked. Where an entry records a page address, it keeps only the site and path: the query string and anything after <code>#</code> are dropped, and path segments that look like secrets are redacted. A path can still show which page you were on.</p>
         <p><strong>Note on the v0.5.0 zip.</strong> The older pre-built release from September 2026 predates some of this. Its page-change alerts could still keep full form-submission and cross-site frame addresses, query strings included, and it has no clipboard replacement. A build of the current code does not have that gap.</p>
 
-        <h2>What it never does</h2>
+        <h2 id="never">What it never does</h2>
         <ul>
           <li>Send anything over the network: no telemetry, sync, cloud scoring, or remote allow- or block-list lookups.</li>
           <li>Store, export or transmit what you type into a password field.</li>
@@ -84,7 +97,7 @@
         </ul>
         <p>The release build bundles one read-only data file, a snapshot of the Public Suffix List used to tell a site's registrable domain. It is never updated over the network.</p>
 
-        <h2>Your controls</h2>
+        <h2 id="your-controls">Your controls</h2>
         <ul>
           <li><strong>Clear behavioural data</strong> (Options → Analytics) erases the journal, prompt outcomes, per-site scores and site profiles in one step. It keeps your settings, trusted sites and allowlist, because erasing choices you made on purpose would be data loss.</li>
           <li>Narrower controls clear just the journal, just the statistics, or just the site profiles.</li>
@@ -94,13 +107,13 @@
         <h3>Known gaps</h3>
         <p>We would rather tell you than have you find out. The short-term navigation-category counts and 24-hour cooldowns are not covered by <strong>Clear behavioural data</strong> and have no clear button of their own yet; removing the extension clears them. A site-profile write that is already in progress when you press the reset can survive it; pressing it again clears that.</p>
 
-        <h2>Permissions</h2>
+        <h2 id="permissions">Permissions</h2>
         <p>Heedline asks Chrome for access to all sites (its checks run inside every page and frame), <code>tabs</code> (to relate a pop-up to the page that opened it), <code>webNavigation</code> (to notice redirects and roll the main tab back) and <code>storage</code> (for the data above). It uses them only for the protection described on this site.</p>
 
-        <h2>This website</h2>
+        <h2 id="website">This website</h2>
         <p>This site is a few static pages. It sets no cookies, runs no scripts and loads nothing from any other server: no outside fonts, analytics or embeds. It is served by GitHub Pages, which, like any web host, may record technical details of requests such as your IP address; see <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
 
-        <h2>Changes and questions</h2>
+        <h2 id="questions">Changes and questions</h2>
         <p>This page summarises the full, more technical <a href="https://github.com/Chris0Jeky/NavSentinel/blob/main/PRIVACY.md">privacy document in the source repository</a>, which is the reference if the two ever differ. If a future version ever adds a network service, both will be updated before it ships. Questions are welcome as <a href="https://github.com/Chris0Jeky/NavSentinel/issues">GitHub issues</a>; report security problems privately through <a href="https://github.com/Chris0Jeky/NavSentinel/security/advisories/new">a vulnerability report</a>.</p>
       </article>
     </div>

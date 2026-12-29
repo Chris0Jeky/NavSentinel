@@ -307,6 +307,24 @@ describe("ClickFix on real page text", () => {
     expect(scan(page, POWERSHELL)).toEqual({ warns: true, replaces: true });
   });
 
+  it.each([
+    "powershell (Get-CimInstance Win32_BIOS).SerialNumber",
+    "powershell.exe .\\setup.ps1",
+    "powershell ..\\tools\\setup.ps1",
+    "powershell C:\\tools\\backup.ps1",
+    "powershell [Environment]::OSVersion",
+  ])("knows that a guide shows its command: %s", (command) => {
+    for (const step of ["Open a terminal and paste this line. Leave a comment. Confirm that you're human.", "Hold the Windows key and press R, then paste this line:"]) {
+      _resetClipboardEvents();
+      expect(scan(`<main><p>${step}</p><pre>${command}</pre></main>`, command)).toEqual({ warns: false, replaces: false });
+    }
+  });
+
+  it("does not count a command in a hidden field as shown", () => {
+    const page = lure("Verify that you're human", "<li>Hold the Windows key and press R</li><li>Press Ctrl + V</li>");
+    expect(scan(`${page}<input type="hidden" value="${INSTALL}">`, POWERSHELL)).toEqual({ warns: true, replaces: true });
+  });
+
   it("only warns when the page has people type a shell first, and shows no command", () => {
     expect(scan(`<main><p>${GUIDES[0]}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
   });

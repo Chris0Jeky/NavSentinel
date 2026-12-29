@@ -42,7 +42,8 @@ beforeAll(async () => {
 
 afterAll(() => port.close());
 
-describe("main_guard bridge (real guard)", () => {
+// One handshake, step by step: the port opens once and keeps its first session.
+describe("main_guard bridge (real guard)", { shuffle: false }, () => {
   it("offers the port once, during its own synchronous start", () => {
     expect(handovers).toHaveLength(1);
   });
