@@ -897,12 +897,76 @@ describe("service worker rollback gating", () => {
         expect(move(120, SCAM, "link", SCRIPT)).toBe(true);
       });
 
-    it("judges a move through an empty page from the page before it", async () => {
+    it.each(["about:blank", "about:blank#x"])("judges a move through an empty page (%s) from the page before it", async (empty) => {
       const { move, click } = await boot();
       move(0, SHOP, "typed", ["from_address_bar"]);
       click(20, SHOP);
-      move(20.1, "about:blank");
+      move(20.1, empty);
       expect(move(40, "https://scam.test/", "link", SCRIPT)).toBe(true);
+    });
+
+    it("drops a site the person left with Back", async () => {
+      const { move, click } = await boot();
+      const NEWS = "https://news.test/";
+      const AD = "https://ad.test/";
+      move(0, NEWS, "typed", ["from_address_bar"]);
+      click(10, NEWS);
+      expect(move(10.2, AD)).toBe(false);
+      expect(move(10.5, "https://landing.test/", "link", SCRIPT)).toBe(false);
+      move(20, NEWS, "link", ["forward_back"]);
+      expect(move(140, AD, "link", SCRIPT)).toBe(true);
+    });
+
+    it("keeps the sites before the one that Back returned to", async () => {
+      const { move, click } = await boot();
+      move(0, SHOP, "typed", ["from_address_bar"]);
+      click(10, SHOP);
+      move(10.2, "https://pay.test/choose");
+      click(20, "https://pay.test/choose");
+      move(20.2, BANK);
+      move(30, "https://pay.test/choose", "form_submit", ["forward_back"]);
+      expect(move(90, "https://shop.test/thanks", "link", SCRIPT)).toBe(false);
+    });
+
+    it("drops what came after when the page itself goes back", async () => {
+      const { move, click } = await boot();
+      const [a, b, c] = ["https://a.test/", "https://b.test/", "https://c.test/"];
+      move(0, a, "typed", ["from_address_bar"]);
+      click(10, a);
+      move(10.2, b);
+      click(20, b);
+      move(20.2, c);
+      expect(move(60, a, "link", SCRIPT)).toBe(false);
+      expect(move(120, b, "link", SCRIPT)).toBe(true);
+    });
+
+    it("does not let a page bounce its way in while a window it opened is still loading", async () => {
+      const { mock, move, click } = await boot();
+      const NEWS = "https://news.test/";
+      const SCAM = "https://scam.test/win";
+      move(0, NEWS, "typed", ["from_address_bar"]);
+      mock.chrome.webNavigation.onCreatedNavigationTarget
+        .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "https://help.test/" });
+      click(10, NEWS);
+      move(10.2, SCAM, "link", SCRIPT);
+      move(10.4, NEWS, "link", SCRIPT);
+      mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 9 } });
+      expect(move(120, SCAM, "link", SCRIPT)).toBe(true);
+    });
+
+    it("does not send the old tab back to a site for a click that opened a new tab", async () => {
+      const { mock, move, click } = await boot();
+      const AD = "https://ad.test/";
+      move(0, AD, "typed", ["from_address_bar"]);
+      click(10, AD);
+      move(10.2, SHOP);
+      vi.setSystemTime(T0 + 60_000);
+      mock.dispatchRuntimeMessage({ type: "ns-nav-gesture", ttlMs: 1500, ts: T0 + 60_000 }, { tab: { id: 5, url: SHOP } });
+      click(60, SHOP);
+      mock.chrome.webNavigation.onCreatedNavigationTarget
+        .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "https://shop.test/film", ...{ timeStamp: T0 + 60_020 } });
+      mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 9 } });
+      expect(move(60.1, AD, "link", SCRIPT)).toBe(true);
     });
 
     it("still knows the way back after a sign-in that went through two companies", async () => {
