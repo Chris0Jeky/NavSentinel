@@ -31,7 +31,9 @@ away: the cover is drawn in ruled lines, and the one amber line is the click tha
 somewhere else. In the drawings, amber marks the path an action takes. Both colour schemes follow
 the visitor's system setting.
 
-- `site/styles.css` holds the palette, layout and page parts. `site/kit.css` holds shared
+- `site/styles.css` holds the shared page palette and layout. The landing page alone loads
+  `site/landing.css` for the exhibit, illustrated gap, and interactive demo; keep
+  their narrow-screen overrides there too. `site/kit.css` holds shared
   colour roles, type and button rules; it is a copy from the maintainer's own design
   toolkit, so change it there first.
 - `site/assets/click.svg`, `landed.svg` and `seal.svg` are generated line art from the same
