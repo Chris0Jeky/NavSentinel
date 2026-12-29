@@ -41,13 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - In a child frame, a same-task submit stays gated: a page handler could rewrite the declared action before NavSentinel reads it.
   - A keyboard-only selection that auto-submits stays gated.
   - Posts into the page's own named iframe are still blocked (#865).
-- **A button that opens its page in the same tab works.** Some sites move on with `window.open(address, "_self")`. Heedline held that as a pop-up, on every click. It opens no window, so it now counts as an ordinary move: one that no click asked for is still undone.
-- **"Allow once" works for as long as it is shown.** After three blocked windows the notes shrink to a small count that waits 12 seconds. "Allow once" there did nothing, because Heedline had already forgotten the window after 5.
 - **A logo made of two stacked pictures no longer counts as a hidden trap.** Some sites fade between a white and a coloured logo inside one labelled link. Clicking it landed on the invisible one, and Heedline blocked the click.
 - **YouTube's embedded "Watch on YouTube" link opens.** The player cancels the click on its `target="_blank"` link and calls `window.open()` itself, and that open was blocked (#943).
   - A trusted click on a visible, named new-tab link now lets the page open that link's own origin and path once, within one second, in a new window only.
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).
   - Another destination, a `_top`/`_self`/`_parent` or named target, a late open, a replayed or untrusted click, and a click elsewhere all stay gated.
+- **A button that opens its page in the same tab works.** Some sites move on with `window.open(address, "_self")`. Heedline held that as a pop-up, on every click. It opens no window, so it now counts as an ordinary move: one that no click asked for is still undone.
+- **"Allow once" works for as long as it is shown.** After three blocked windows the notes shrink to a small count that waits 12 seconds. "Allow once" there did nothing, because Heedline had already forgotten the window after 5.
 - **The Protection Center says when a sign-in code was stopped.** A pasted sign-in code that Heedline kept out of a page was listed as a password paste warning "without a block" (#1217).
 - **A page can no longer switch checks off by naming a form field.** A field's name hides the form's own properties, also from Heedline. A hidden field with a name such as `getRootNode` made the check of a click stop with an error, so an invisible link inside that form opened its page unseen. Other names switched off the watch for password boxes and frames added later, hiding an overlay, and the check of full-screen pages. Heedline now reads the browser's own properties.
 
