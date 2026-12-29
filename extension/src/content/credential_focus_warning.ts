@@ -14,8 +14,9 @@ import { showToast } from "./ui_toast";
  * fresh install trusts nothing, so "untrusted" alone would fire everywhere.
  * PUNYCODE_HOST is deliberately absent: an IDN alone (müller.de) is an
  * ordinary non-English name. Punycode warns only through the lookalike or
- * mixed-script codes the model raises alongside it. BRAND_KEYWORD_DOMAIN is
- * absent too: it is a prefix match, so applebees.com reads as "apple".
+ * mixed-script codes the model raises alongside it. BRAND_KEYWORD_DOMAIN
+ * counts only for a whole name in look-alike characters (paypa1.com): it is also a
+ * prefix match, so applebees.com reads as "apple".
  */
 const STRONG_PAGE_SIGNALS = [
   "LOOKALIKE_DOMAIN",
@@ -74,7 +75,7 @@ export function focusWarningReason(
     const reason = risk.reasons.find((r) => r.code === code);
     if (reason) return reason;
   }
-  return null;
+  return risk.reasons.find((r) => r.spoof) ?? null;
 }
 
 export function focusWarningMessage(code: string): string {
