@@ -166,3 +166,36 @@ export function compactKnownOptionsHtml(relativePath, html, stylesheetsByHref) {
   if (!linkedStylesheetsAreSafe(html, stylesheetsByHref)) return html;
   return stripIndentBeforeTags(html);
 }
+
+const PAGE_TOKEN =
+  /<!doctype html>|<\/[a-z][a-z0-9-]*>|[^<]+|<([a-z][a-z0-9-]*)(?:[ \t\n]+[a-z_:][a-z0-9_.:-]*(?:="[^"]*")?)*[ \t\n]*\/?>/giy;
+const ATTRIBUTE = /([ \t\n][a-z_:][a-z0-9_.:-]*=)"([^"]*)"(\/?)/gi;
+// The parser reads what these hold as text, so a tag in there is not one.
+const RAW_TEXT_ELEMENT = /^(?:script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)$/i;
+
+/**
+ * Drop the quotes around attribute values that HTML reads the same without them.
+ * Values that are empty, or hold white space, a quote, an ampersand or one of = < > `,
+ * keep theirs, and so does a value right before "/>", where the slash would join it.
+ * A page with anything other than plain text and plainly written tags (a comment, a
+ * single-quoted value, a tag inside a script or a textarea) is returned as it is.
+ */
+export function dropNeedlessQuotes(html) {
+  let out = "";
+  let rawText = "";
+  PAGE_TOKEN.lastIndex = 0;
+  while (PAGE_TOKEN.lastIndex < html.length) {
+    const match = PAGE_TOKEN.exec(html);
+    if (!match) return html;
+    const [token, name] = match;
+    if (rawText && token[0] === "<") {
+      if (token.toLowerCase() !== `</${rawText}>`) return html;
+      rawText = "";
+    }
+    if (name && RAW_TEXT_ELEMENT.test(name)) rawText = name.toLowerCase();
+    out += name
+      ? token.replace(ATTRIBUTE, (whole, start, value, slash) => (value && !slash && !/[\s"'=<>`&]/.test(value) ? start + value : whole))
+      : token;
+  }
+  return out;
+}
