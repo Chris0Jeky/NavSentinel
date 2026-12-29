@@ -159,6 +159,19 @@ jobs:
       - name: Check performance budget
         run: npm run check:perf-budget
 
+      - name: Resolve exact Chromium browser cache key
+        id: chromium-cache
+        run: node scripts/ci-chromium-cache-key.mjs >> "$GITHUB_OUTPUT"
+
+      # Use only the pinned browser bundle. Dependencies, build, guards and OS
+      # packages are still installed/checked in each isolated shard.
+      - name: Cache pinned Playwright Chromium
+        if: ${{ steps.chromium-cache.outputs.key != '' }}
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.chromium-cache.outputs.key }}
+
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 

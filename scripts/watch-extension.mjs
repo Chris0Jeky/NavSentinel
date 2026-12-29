@@ -38,6 +38,9 @@ export function rebuildOnChange(build, settleMs = SETTLE_MS) {
   };
   return () => {
     clearTimeout(timer);
+    // The new timer owns the next build, including any older edit that had
+    // already settled while building. Do not start both follow-ups.
+    again = false;
     timer = setTimeout(run, settleMs);
   };
 }

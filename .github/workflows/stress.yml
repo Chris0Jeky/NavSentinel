@@ -9,6 +9,30 @@ permissions:
   contents: read
 
 jobs:
+  unit-order:
+    name: Unit tests in random order
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # A test that needs state left by an earlier one passes in CI's fixed order.
+      # Repeat a failure with the seed Vitest prints: --sequence.seed=<seed>
+      - name: Run unit tests in random order
+        run: npm test -- --sequence.shuffle
+
   stress:
     name: Stress Lane
     runs-on: ubuntu-24.04

@@ -8,6 +8,7 @@
  */
 import type { Mode } from "../shared/types";
 import { isArrivalOnlyScore } from "../shared/nrs";
+import { own } from "./dom_access";
 
 /** A larger link area than this share of the window is a cover, not a link. */
 const MAX_COVER = 0.1;
@@ -32,21 +33,21 @@ export function isHonestLinkClick(click: {
   if (!anchor || !(target instanceof Element) || !anchor.contains(target)) return false;
 
   // The person must have had something to see: text, or the picture they clicked.
-  const picture = PICTURE_TAGS.has(target.tagName.toUpperCase()) || target.closest("svg") !== null;
+  const picture = PICTURE_TAGS.has(own(target, "tagName").toUpperCase()) || own(target, "closest").call(target, "svg") !== null;
   if (!(anchor as HTMLElement).innerText?.trim() && !picture) return false;
 
   // Outside its own box the click hit a pseudo-element or an overflowing cover.
-  const box = target.getBoundingClientRect();
+  const box = own(target, "getBoundingClientRect").call(target);
   const { at } = click;
   if (at && (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom)) return false;
 
   // A see-through link lies on top of what the person meant to click. An ordinary one sits in
   // the page: under the pointer there is only the link and what contains it.
-  if (at && document.elementsFromPoint(at.x, at.y).some((el) => !anchor.contains(el) && !el.contains(anchor))) return false;
+  if (at && document.elementsFromPoint(at.x, at.y).some((el) => !anchor.contains(el) && !own(el, "contains").call(el, anchor))) return false;
 
   const limit = window.innerWidth * window.innerHeight * MAX_COVER;
-  for (let el: Element | null = target; el; el = el === anchor ? null : el.parentElement) {
-    const { width, height } = el.getBoundingClientRect();
+  for (let el: Element | null = target; el; el = el === anchor ? null : own(el, "parentElement")) {
+    const { width, height } = own(el, "getBoundingClientRect").call(el);
     if (width * height > limit) return false;
   }
   return true;

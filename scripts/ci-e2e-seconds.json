@@ -71,6 +71,7 @@
   "proceed-destination-contract.spec.ts": 1,
   "prompt-history-import.spec.ts": 2,
   "proving-ground-overlay-sink.spec.ts": 14,
+  "public-site.spec.ts": 5,
   "relayed-microsoft-login.spec.ts": 6,
   "reverse-tabnabbing.spec.ts": 4,
   "rollback-proceed-remembers.spec.ts": 66,

@@ -1358,7 +1358,7 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   const last = lastUrlByTab.get(details.tabId);
   const prevUrl = /^(?:https?|blob):/i.test(last ?? "") ? last : undefined;
   // Passing through an empty page doesn't make a stranger's page the tab's first.
-  if (details.url !== "about:blank" || !prevUrl) lastUrlByTab.set(details.tabId, details.url);
+  if (!details.url.startsWith("about:blank") || !prevUrl) lastUrlByTab.set(details.tabId, details.url);
 
   // Reset tab icon for fresh top-frame navigation; the content script will escalate to
   // yellow/red as threats are detected. The green/gray color needs cachedDefaultMode (the
@@ -1419,6 +1419,19 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
     );
   }
 
+  const { tabId } = details;
+  // A bank or sign-in page can send the tab back long after the last click, for example once
+  // the person approves on a phone. That is no more than Back, so it is never undone.
+  if (isUserTyped && !isHistoryTraversal) trailByTab.delete(tabId);
+  const trail = trailByTab.get(tabId) ?? [];
+  const site = trailSite(details.url);
+  const marks = trail.filter((s) => s[0] === "#");
+  const returns = !!site && trail.includes(site);
+  // Going back, by the page or by the person, drops what came after.
+  const dropLater = (): void => {
+    if (returns) trailByTab.set(tabId, trail.slice(0, trail.indexOf(site)));
+  };
+
   // Back/Forward is explicit browser UI intent. The transitionType describes how the
   // history entry was originally created (often "link"), so evaluating it as a fresh
   // link can queue a rollback after Chrome has already moved the history index. The
@@ -1427,29 +1440,24 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   // user-initiated history navigation; a later page-initiated redirect arrives as its
   // own commit and is still evaluated normally. Do not mint navigation allowance here.
   if (isHistoryTraversal) {
-    allowStartedByTab.delete(details.tabId);
-    typedOriginByTab.delete(details.tabId);
-    moveStartByTab.delete(details.tabId);
-    lastCommittedByTab.delete(details.tabId);
+    dropLater();
+    allowStartedByTab.delete(tabId);
+    typedOriginByTab.delete(tabId);
+    moveStartByTab.delete(tabId);
+    lastCommittedByTab.delete(tabId);
     swState.persistAll();
     return;
   }
 
-  const { tabId } = details;
-  // A bank or sign-in page can send the tab back long after the last click, for example once
-  // the person approves on a phone. That is no more than Back, so it is never undone.
-  if (isUserTyped) trailByTab.delete(tabId);
-  const trail = trailByTab.get(tabId) ?? [];
-  const site = trailSite(details.url);
-  const marks = trail.filter((s) => s[0] === "#");
-  const goesBack = !!site && !marks.length && trail.includes(site);
+  // A click that already opened another tab doesn't also pay for a way back.
+  const goesBack = returns && !marks.length && !isSpentMove(tabId);
   const wentOn = (): void => {
     const left = trailSite(prevUrl);
     // A page can't earn its place by bouncing the tab: going back drops what came after, and
     // a site whose own arrival is about to be undone never counts.
     const arrival = moveStartByTab.get(tabId);
-    if (goesBack) trailByTab.set(tabId, trail.slice(0, trail.indexOf(site)));
-    if (goesBack || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
+    dropLater();
+    if (returns || !left || left === site || wasUndone || isUserTyped || (arrival && !arrival.at)) return;
     trailByTab.set(tabId, [...marks, ...[...trail.slice(marks.length).filter((s) => s !== left), left].slice(-5)]);
   };
 
@@ -1557,6 +1565,8 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   }
 
   lastCommittedByTab.set(tabId, entry);
+  // A site that is undone loses its place.
+  dropLater();
 
   const suppressUntil = suppressUntilByTab.get(tabId) ?? 0;
   if (now <= suppressUntil) { swState.persistAll(); return; }
