@@ -101,17 +101,18 @@ describe("the guard before and after the mode arrives", { shuffle: false }, () =
     expect(await held()).toEqual([expect.objectContaining({ kind: "form_request_submit", url: AD })]);
   });
 
-  it("keeps a held popup until the mode arrives, then gives it five seconds", async () => {
+  it("keeps a held popup until the mode arrives, then for as long as \"Allow once\" can be on screen", async () => {
     window.open(`${AD}?1`);
     window.open(`${AD}?2`);
     const [first, second] = await held();
     expect(open).not.toHaveBeenCalled();
     clock += 60_000;
     await send("ns-config", { mode: "smart" });
-    clock += 4_000;
+    // The count pill waits 12 seconds, and the card it opens stays for 4.
+    clock += 17_000;
     await send("ns-allow-action", { id: first!.id });
     expect(open).toHaveBeenCalledTimes(1);
-    clock += 2_000;
+    clock += 4_000;
     await send("ns-allow-action", { id: second!.id });
     expect(open).toHaveBeenCalledTimes(1);
   });
