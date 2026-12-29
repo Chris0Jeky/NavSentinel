@@ -19,7 +19,7 @@ import {
 } from "./credential_guard_model";
 import { checkSRI } from "./sri_checker";
 import {
-  isCredentialField, isPasswordTypeInput, isRememberedPasswordForm, isVisiblePasswordField, queryPasswordInputs,
+  isCredentialField, isPasswordTypeInput, isAnyPasswordRemembered, isRememberedPasswordForm, isVisiblePasswordField, queryPasswordInputs,
   rememberFlippedPasswords, rememberPasswordInput,
 } from "./password_field";
 import { addPersistentListener, documentRewritten } from "./persistent_listener";
@@ -90,32 +90,51 @@ function isPasswordForm(form: HTMLFormElement): boolean {
     // #1220: a form whose password field was seen stays a password form after the
     // page flips, swaps, disables or copies that field.
     if (isRememberedPasswordForm(form)) return true;
-    // Consider every password input the form can actually submit, not just the
-    // first descendant. `form.querySelector` returns the first match in document
-    // order, so a disabled-first decoy ("<input type=password disabled>" before a
-    // real enabled field) made this return false and skipped the guard entirely.
-    // We also include inputs associated via the `form=` attribute (declared
-    // outside the form element) which `form.elements` exposes but a descendant
-    // query misses. Union both sources for resilience across DOM implementations,
-    // then require at least one ENABLED password field (#227.2).
-    const seen = new Set<Element>();
-    const collection = domProperty(HTMLFormElement.prototype, form, "elements");
-    if (collection) {
-      for (let i = 0; i < domProperty(HTMLCollection.prototype, collection, "length"); i++) {
-        const el = HTMLCollection.prototype.item.call(collection, i);
-        if (el) seen.add(el);
-      }
-    }
-    queryPasswordInputs(form).forEach((el) => seen.add(el));
-    return Array.from(seen).some(
-      (el) => el instanceof HTMLInputElement &&
-        isCredentialField(el) &&
-        !domProperty(HTMLInputElement.prototype, el, "disabled")
-    );
+    return credentialFields(form).length > 0;
   } catch {
     // Classification failure must not discard a password seen in form.elements.
     return true;
   }
+}
+
+/**
+ * Whether the form may have a secret to send. An empty box does not, as long as nobody was in
+ * a password box on this page: some sites put the whole page in one form, so a search button
+ * sends the login box too. A page that rewrote its document may have kept that from the guard.
+ */
+function holdsPassword(form: HTMLFormElement): boolean {
+  try {
+    rememberFlips(typeFlips.takeRecords());
+    return documentRewritten() || isAnyPasswordRemembered() || credentialFields(form).some((el) =>
+      domProperty(HTMLInputElement.prototype, el, "value") !== "" || domAttribute(el, "value"));
+  } catch {
+    return true;
+  }
+}
+
+function credentialFields(form: HTMLFormElement): HTMLInputElement[] {
+  // Consider every password input the form can actually submit, not just the
+  // first descendant. `form.querySelector` returns the first match in document
+  // order, so a disabled-first decoy ("<input type=password disabled>" before a
+  // real enabled field) made this return false and skipped the guard entirely.
+  // We also include inputs associated via the `form=` attribute (declared
+  // outside the form element) which `form.elements` exposes but a descendant
+  // query misses. Union both sources for resilience across DOM implementations,
+  // then require at least one ENABLED password field (#227.2).
+  const seen = new Set<Element>();
+  const collection = domProperty(HTMLFormElement.prototype, form, "elements");
+  if (collection) {
+    for (let i = 0; i < domProperty(HTMLCollection.prototype, collection, "length"); i++) {
+      const el = HTMLCollection.prototype.item.call(collection, i);
+      if (el) seen.add(el);
+    }
+  }
+  queryPasswordInputs(form).forEach((el) => seen.add(el));
+  return Array.from(seen).filter((el): el is HTMLInputElement =>
+    el instanceof HTMLInputElement &&
+    isCredentialField(el) &&
+    !domProperty(HTMLInputElement.prototype, el, "disabled")
+  );
 }
 
 /**
@@ -245,6 +264,8 @@ type ResumeBinding = {
   /** The resumed submit event; handleSubmit records it ahead of every page listener. */
   event?: Event;
   moved?: boolean;
+  /** It was let through because it had no password to send. */
+  empty?: boolean;
 };
 
 let resumeBinding: ResumeBinding | null = null;
@@ -271,7 +292,7 @@ function handleFormData(evt: Event): void {
   const e = b.event;
   if (!e || e.eventPhase || e.defaultPrevented) return;
   const [action, rest] = resolveDestination(b.form, b.submitter);
-  b.moved ||= actionMoved(b.approved[0], action) || rest !== b.approved[1];
+  b.moved ||= actionMoved(b.approved[0], action) || rest !== b.approved[1] || (!!b.empty && holdsPassword(b.form));
   // #1099: window.stop() cannot cancel a POST aimed at another browsing context
   // (a new window, _top, _parent). Empty the entry list the browser is about to
   // send: measured in Chromium, that POST then carries no form data.
@@ -320,7 +341,7 @@ function settleResumeBinding(b: ResumeBinding): void {
 function resumeSubmit(
   form: HTMLFormElement,
   submitter: HTMLElement | null,
-  opts?: { allowUnsafeFallback?: boolean }
+  opts?: { allowUnsafeFallback?: boolean; empty?: boolean }
 ): void {
   // requestSubmit re-dispatches the submit event SYNCHRONOUSLY; mark a one-shot
   // bypass so our own handler lets that re-entrant event through (and consumes it
@@ -329,12 +350,14 @@ function resumeSubmit(
   const binding: ResumeBinding = {
     form,
     submitter,
-    approved: resolveDestination(form, submitter)
+    approved: resolveDestination(form, submitter),
+    ...(opts?.empty && { empty: true })
   };
   resumeBinding = binding;
   resumedTo.set(form, binding.approved[0]);
   // The page has its submit now, so its next one is new.
   inCheck.delete(form);
+  buttonHeldAt.delete(form);
 
   try {
     HTMLFormElement.prototype.requestSubmit.call(form, submitter);
@@ -376,6 +399,10 @@ function resumeSubmit(
     allowNextSubmit.delete(form);
     resumeBinding = null;
     settleResumeBinding(binding);
+    // A page that cancels the button's submit counts on its script's own, which was stopped.
+    if (scriptStopped.delete(form) && !binding.moved && binding.event?.defaultPrevented) {
+      HTMLFormElement.prototype.submit.call(form);
+    }
   }
 }
 
@@ -423,6 +450,11 @@ async function blockIfActionMutated(
 
 /** Forms whose held submit is being checked: the button pressed, and when. */
 const inCheck = new WeakMap<HTMLFormElement, { by: HTMLElement | null; at: number }>();
+/** When the submit of a form's button was held. The form is not sent yet. */
+const buttonHeldAt = new WeakMap<HTMLFormElement, number>();
+const SAME_CLICK_MS = 1000;
+/** Forms whose own script's submit was stopped meanwhile. */
+const scriptStopped = new WeakSet<HTMLFormElement>();
 /** A check that hangs must not lock the form. */
 const CHECK_HOLDS_MS = 5000;
 
@@ -441,19 +473,23 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
   if (cachedCredMode === "off") return;
 
   const submitter = evt.submitter;
+  const empty = !holdsPassword(form);
 
   evt.preventDefault();
   evt.stopImmediatePropagation();
   // The page can't disable its button while its submit is held, so the second press of a
   // double click arrives too. Sending both would sign in or pay twice. Another button is a
-  // new choice and goes on.
+  // new choice and goes on. A submit without one is the page's own (`onclick="form.submit()"`
+  // on the button itself) and must not cost the form the button's value.
   const at = Date.now();
   const earlier = inCheck.get(form);
-  if (earlier && !recheck && earlier.by === submitter && at - earlier.at < CHECK_HOLDS_MS) return;
+  if (earlier && !recheck && (!submitter || earlier.by === submitter) && at - earlier.at < CHECK_HOLDS_MS) return;
   if (recheck) rechecking.add(form);
   else rechecking.delete(form);
   const held = { by: submitter, at };
   inCheck.set(form, held);
+  if (submitter) buttonHeldAt.set(form, at);
+  scriptStopped.delete(form);
 
   // #227.4: once the native submit is cancelled, an unexpected error before a
   // decision must fail OPEN (resume) rather than silently brick a legitimate
@@ -534,10 +570,10 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     const isHttpsOk = risk.page.isHttps && risk.action.isHttps;
     const pageSite = risk.page.registrableDomain || risk.page.host;
 
-    if (
+    const asks =
       // An opaque page has no trusted identity; enabled guards must prompt.
-      risk.page.host &&
-      !shouldPromptCredentialSubmit({
+      !risk.page.host ||
+      shouldPromptCredentialSubmit({
         mode: cfg.mode,
         riskScore: risk.score,
         pageTrusted: risk.page.isTrusted,
@@ -545,8 +581,14 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
         isHttpsOk,
         crossSite,
         config: cfg
-      })
-    ) {
+      });
+    // Strict still asks, and so do an address and a page that imitate another: what goes out
+    // beside the empty box, such as a name or a code, may be what such a page is after. A brand
+    // in the page's text or pictures is not enough, because many shops show those.
+    const spares = empty && risk.page.host && cfg.mode !== "strict" &&
+      !risk.reasons.some(({ code, label }) =>
+        /LOOKALIKE|BRAND_KEYWORD|STUFFING|MIXED_SCRIPT|^CONTENT_FP(?:Page references .* \(title|Phishing kit)/.test(code + label));
+    if (!asks || spares) {
       // P5-B1 (#236): record the silently-passed credential form so the journal
       // and tuning corpus capture safe-form ground truth, not just blocked
       // submits. Await the SW-backed append before resubmitting so the normal
@@ -559,7 +601,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
         destHost: risk.action.registrableDomain || risk.action.host,
         score: risk.score,
         reasons: risk.reasons.map((r) => r.code),
-        extra: { severity: risk.severity, crossSite, threshold: cfg.mediumRiskThreshold }
+        extra: { severity: risk.severity, crossSite, threshold: cfg.mediumRiskThreshold, ...(empty && { empty }) }
       }).catch((err) => {
         console.warn("[NavSentinel] event log append failed (cred_form_evaluated):", err);
       });
@@ -568,8 +610,16 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       if (await blockIfActionMutated(form, submitter, assessedActionUrl, pageSite, risk.page.url)) {
         return;
       }
-      resumeSubmit(form, submitter);
-      return;
+      // A later press took over while this check hung: that one sends the form.
+      if (inCheck.get(form) !== held) return;
+      // Unless someone typed a password in the meantime: then the question comes after all.
+      if (!(asks && holdsPassword(form))) {
+        // Where nothing is asked anyway, a box that fills up now is no reason to stop the form:
+        // the page's own code would run twice, and could scramble a password it already took.
+        resumeSubmit(form, submitter, { empty: asks && empty });
+        return;
+      }
+      decided = false;
     }
 
     // #227.4: guard the pre-modal log so a storage hiccup here cannot throw the
@@ -588,6 +638,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       console.warn("[NavSentinel] event log append failed (cred_submit_prompt):", err);
     });
 
+    // A later press that took over sends the form or asks for itself.
+    if (inCheck.get(form) !== held) return;
     // From here a new submit replaces the prompt.
     inCheck.delete(form);
     const choice = await askInReviewWindow({
@@ -920,6 +972,13 @@ type FormNavigateEvent = Event & { sourceElement?: Element | null; userInitiated
   const owner = s instanceof HTMLFormElement ? s : (s as HTMLButtonElement | null | undefined)?.form;
   if (owner === undefined || cachedCredMode === "off") return;
   const form = owner instanceof HTMLFormElement ? owner : null;
+  // `onclick="form.submit()"` on a button sends the form before the button does, and the button's
+  // own submit would replace it. That one is held now, so this one must not go out in its place,
+  // without the button's value.
+  if (form && s === form && Date.now() - (buttonHeldAt.get(form) ?? 0) < SAME_CLICK_MS) {
+    scriptStopped.add(form);
+    return void n.preventDefault();
+  }
   const approved = form ? resumedTo.get(form) : undefined;
   const seen = (!!form && submitSeen.has(form)) || (!!s && submitSeen.has(s));
   if (form) {
