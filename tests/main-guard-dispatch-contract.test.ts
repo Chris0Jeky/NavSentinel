@@ -208,11 +208,11 @@ describe("native navigation dispatch through real main_guard", () => {
   });
 
   it("lets a page open an address in its own tab, and holds one that opens a window", async () => {
-    const count = async (target: string | undefined, receiver?: Window): Promise<[opened: number, blocked: number]> => {
+    const count = async (target: string | undefined, receiver?: Window, features?: string): Promise<[opened: number, blocked: number]> => {
       open.mockClear();
       const start = messages.length;
       if (receiver) window.open.call(receiver, "https://example.test/pay", target);
-      else window.open("https://example.test/pay", target);
+      else window.open("https://example.test/pay", target, features);
       await send("ns-config", { mode: "smart" });
       const types = messages.slice(start).map((message) => message.type);
       // The worker judges the move, as it does for location.href.
@@ -225,11 +225,20 @@ describe("native navigation dispatch through real main_guard", () => {
     for (const target of [undefined, "", "_blank", "other"]) expect(await count(target), `${target}`).toEqual([0, 1]);
     expect(await count("_self", { closed: false } as unknown as Window)).toEqual([0, 1]);
 
+    // This window's own name, too, unless "noopener" makes the browser open a new window instead.
+    window.name = "checkout";
+    expect(await count("checkout")).toEqual([1, 0]);
+    expect(await count("checkout", undefined, "noopener")).toEqual([0, 1]);
+    expect(await count("_self", undefined, "noopener")).toEqual([1, 0]);
+
     const top = vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
     try {
       expect(await count("_top"), "from a frame").toEqual([0, 1]);
+      expect(await count("checkout"), "a frame's own name").toEqual([1, 0]);
+      expect(await count("checkout", undefined, "noreferrer"), "a frame's own name").toEqual([0, 1]);
     } finally {
       top.mockRestore();
+      window.name = "";
     }
   });
 
