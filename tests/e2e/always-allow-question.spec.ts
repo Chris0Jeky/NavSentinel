@@ -41,6 +41,8 @@ test("the third Allow once asks whether to always allow, and a yes is kept @regr
     await waitForNavSentinelBridge(page);
     for (let round = 1; round <= 3; round++) {
       await test.step(`Allow once, time ${round}`, async () => {
+        // A third block within 8 seconds of the last one shows as a count, not as a card.
+        if (round === 3) await page.waitForTimeout(9_000);
         await page.click("#open");
         await waitForToastText(page, "tickets.test", 10_000);
         const opened = context!.waitForEvent("page", { timeout: 10_000 });
