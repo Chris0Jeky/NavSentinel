@@ -70,8 +70,9 @@ const REDIRECT_LIMITS: RedirectAllowanceLimits = {
 // What a click allows lasts longer, for slow sites; Strict keeps the short time.
 const CLICK_REDIRECT_LIMITS: RedirectAllowanceLimits = { ...REDIRECT_LIMITS, ttlMs: 5000 };
 const ALLOW_ONCE_TTL_MS = 1200;
-const BLOCKED_ACTION_TTL_MS = 5000;
-// Hard cap on live blockedActions entries. The TTL-only prune evicts nothing within a 5s
+// As long as "Allow once" can be on screen: the count pill waits 12 s, then opens the card for 4 s more.
+const BLOCKED_ACTION_TTL_MS = 20_000;
+// Hard cap on live blockedActions entries. The TTL-only prune evicts nothing within a
 // burst, so a tight loop of blocked window.open/location/form.submit calls would otherwise
 // grow the Map unbounded (one closure per call). 256 is far above any legitimate count of
 // pending blocked actions awaiting a user decision; over it, the oldest entry is evicted. (#301)
@@ -853,11 +854,6 @@ function isSubframe(): boolean {
   return window.top !== window; // Readable in every frame, whatever site the tab shows.
 }
 
-function isSubframeSelfTarget(target: string | undefined): boolean {
-  // Unlike form targets, an absent/empty window.open target means a new tab.
-  return !!target && isFormSelfTarget(target);
-}
-
 function isFormSelfTarget(formTarget: string): boolean {
   if (!formTarget) return true; // empty/missing form target = submit to self
   const t = natives.lower(formTarget);
@@ -1191,13 +1187,19 @@ function patchedOpen(
 
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
-  const childSelf = isSubframe() && receiver === window && isSubframeSelfTarget(target);
-  if (popupGuardOff() || childSelf ||
+  // A target that only moves this frame, or the tab from its top page, opens no window. Unlike
+  // for a form, an empty target means a new tab.
+  const ownWindow = receiver === window && target && (isSubframe() ? isFormSelfTarget(target) : !opensWindow(target));
+  if (popupGuardOff() || ownWindow ||
       consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
-    // Like a form (#1155): a frame that moves itself authorizes nothing for the tab.
-    if (!childSelf) notifyAllowedTarget(url);
-    recordWindowOpen();
+    // Like a form (#1155): a frame that moves itself authorizes nothing for the tab. A page that
+    // moves its own tab is judged by the worker, as it is for location.href.
+    // It opens nothing either, so it leaves the double-click guard's evidence alone.
+    if (!ownWindow) {
+      notifyAllowedTarget(url);
+      recordWindowOpen();
+    }
     return callNativeOpen(receiver, url, target, features);
   }
 
