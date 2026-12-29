@@ -258,6 +258,35 @@ test("silent allow without a retarget still POSTs to the approved destination (c
   });
 });
 
+test("a double-clicked sign-in reaches a page that disables its button once @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await withVictimPage(false, async (page, sinks) => {
+    await page.evaluate((url) => {
+      const form = document.getElementById("login") as HTMLFormElement;
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        (document.getElementById("go") as HTMLButtonElement).disabled = true;
+        void fetch(url, { method: "POST", body: new URLSearchParams(new FormData(form) as never) });
+      });
+    }, APPROVED_URL);
+    await page.dblclick("#go");
+    await expect.poll(() => sinks.approved.length, { timeout: 10_000 }).toBe(1);
+    await page.waitForTimeout(3_000);
+    expect(sinks.approved).toHaveLength(1);
+  });
+});
+
+test("a double click leaves the sign-in prompt open @regression", async () => {
+  test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
+  await withVictimPage(true, async (page, sinks) => {
+    await page.dblclick("#go", { delay: 60 });
+    await waitForCredentialModal(page);
+    await page.waitForTimeout(1_500);
+    await clickModalButton(page, "Cancel");
+    expect(sinks.approved).toEqual([]);
+  });
+});
+
 for (const mode of ["submit-formaction", "submit-action", "submit-base", "window-capture-hidden"] as const) {
   test(`silent allow: a ${mode} retarget in the resumed submit sends nothing to the attacker (#1084) @regression`, async () => {
     test.skip(!fs.existsSync(extensionPath), "Build the extension before running e2e tests.");
