@@ -72,16 +72,16 @@
         <h2 id="local-data">What it keeps on your computer</h2>
         <p>Everything below lives in Chrome's own storage for the extension, on your device. None of it is sent to the developer or anyone else.</p>
         <div class="table-scroll">
-          <table>
+          <table aria-labelledby="local-data">
             <thead><tr><th scope="col">Data</th><th scope="col">How much, how long</th></tr></thead>
             <tbody>
-              <tr><td>Settings</td><td>Until you change them or remove the extension.</td></tr>
-              <tr><td>Trusted sites and allowlist</td><td>Sites you chose to trust for passwords, and navigations you allowed. Kept until you remove them.</td></tr>
-              <tr><td>Event journal</td><td>What Heedline did and why. 300 entries by default (you can set 50 to 5,000); the oldest drop off.</td></tr>
-              <tr><td>Prompt outcomes</td><td>Your answers to its prompts, by site name only. The latest 500.</td></tr>
-              <tr><td>Per-site scores and profiles</td><td>Adaptive scores for up to 200 sites and behaviour profiles for up to 500, which decay over time.</td></tr>
-              <tr><td>Short-term counters</td><td>Navigation-category counts and 24-hour cooldowns that inform its scoring and allowlist suggestions.</td></tr>
-              <tr><td>Session state</td><td>Short-lived per-tab safety state, such as the exact address to roll back to, which can include a sign-in callback address. Cleared when the browser closes.</td></tr>
+              <tr><th scope="row">Settings</th><td>Until you change them or remove the extension.</td></tr>
+              <tr><th scope="row">Trusted sites and allowlist</th><td>Sites you chose to trust for passwords, and navigations you allowed. Kept until you remove them.</td></tr>
+              <tr><th scope="row">Event journal</th><td>What Heedline did and why. 300 entries by default (you can set 50 to 5,000); the oldest drop off.</td></tr>
+              <tr><th scope="row">Prompt outcomes</th><td>Your answers to its prompts, by site name only. The latest 500.</td></tr>
+              <tr><th scope="row">Per-site scores and profiles</th><td>Adaptive scores for up to 200 sites and behaviour profiles for up to 500, which decay over time.</td></tr>
+              <tr><th scope="row">Short-term counters</th><td>Navigation-category counts and 24-hour cooldowns that inform its scoring and allowlist suggestions.</td></tr>
+              <tr><th scope="row">Session state</th><td>Short-lived per-tab safety state, such as the exact address to roll back to, which can include a sign-in callback address. Cleared when the browser closes.</td></tr>
             </tbody>
           </table>
         </div>

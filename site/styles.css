@@ -142,7 +142,7 @@ svg .hand { fill: var(--ink); stroke: var(--ground); stroke-width: 2 }
 .table-scroll { overflow-x: auto; margin-top: 1.4rem }
 table { border-collapse: collapse; width: 100%; line-height: 1.4 }
 th, td { text-align: left; vertical-align: top; padding: .8rem 1.2rem .8rem 0; border-bottom: 1px solid var(--stroke) }
-td:first-child { font-weight: 650; min-width: 7rem }
+tbody th[scope="row"] { font-weight: 650; min-width: 7rem }
 .callout { margin-top: 1.5rem; padding: 1.1rem 1.3rem; background: var(--paper); border-radius: 6px }
 
 .limits-part { background: var(--wash) }

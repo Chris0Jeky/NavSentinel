@@ -184,15 +184,15 @@
 
         <div class="two-col">
           <div>
-            <h3>Three modes, set separately</h3>
+            <h3 id="modes-title">Three modes, set separately</h3>
             <p class="section-intro">Navigation and password protection each have their own mode. Changing one leaves the other alone.</p>
             <div class="table-scroll">
-              <table>
+              <table aria-labelledby="modes-title">
                 <thead><tr><th scope="col">Mode</th><th scope="col">What it does</th></tr></thead>
                 <tbody>
-                  <tr><td>Smart</td><td>The default. Blocks clear deception, leaves ordinary navigation alone.</td></tr>
-                  <tr><td>Strict</td><td>Lower thresholds, so it steps in more often.</td></tr>
-                  <tr><td>Off</td><td>No intervention from that guard, including no clipboard replacement when navigation protection is off.</td></tr>
+                  <tr><th scope="row">Smart</th><td>The default. Blocks clear deception, leaves ordinary navigation alone.</td></tr>
+                  <tr><th scope="row">Strict</th><td>Lower thresholds, so it steps in more often.</td></tr>
+                  <tr><th scope="row">Off</th><td>No intervention from that guard, including no clipboard replacement when navigation protection is off.</td></tr>
                 </tbody>
               </table>
             </div>
