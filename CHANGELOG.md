@@ -69,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A button that opens its page in the same tab works.** Some sites move on with `window.open(address, "_self")`. Heedline held that as a pop-up, on every click. It opens no window, so it now counts as an ordinary move: one that no click asked for is still undone.
 - **"Allow once" works for as long as it is shown.** After three blocked windows the notes shrink to a small count that waits 12 seconds. "Allow once" there did nothing, because Heedline had already forgotten the window after 5.
 
-- **This autumn's full-screen "call Microsoft" scams are closed.** Public reports since 2021 quote the wording of nine such pages. Seven got past Heedline, among them the one spread through adverts from October to December 2026. All nine are recognised now. A page in other words or another language is closed when you press Escape and it won't let you out, or when it fills the screen again within 10 seconds of you leaving. It must still speak of a virus and show a phone number, so an exam that locks the keyboard stays.
+- **This autumn's full-screen "call Microsoft" scams are closed.** Public reports since 2021 quote the wording of nine such pages. Seven got past Heedline, among them the one spread through adverts from October to December 2026. All nine are recognised now. A page in other words or another language is closed when you press Escape and it won't let you out, or when it keeps filling the screen again within seconds of you leaving. It must still speak of a virus and show a phone number, so an exam that locks the keyboard stays. A page can't switch this off any more by naming an image after a part of the browser.
 
 ### Security
 

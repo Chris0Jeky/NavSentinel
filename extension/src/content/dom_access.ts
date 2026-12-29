@@ -22,3 +22,6 @@ export function composedParentElement(el: Element): Element | null {
   const root = own(el, "getRootNode").call(el);
   return root instanceof ShadowRoot ? root.host : null;
 }
+
+/** What this document shows full screen. An image named "fullscreenElement" hides the plain property. */
+export const fullscreenElement = (): Element | null => domProperty(Document.prototype, document, "fullscreenElement");

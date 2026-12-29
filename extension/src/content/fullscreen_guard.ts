@@ -13,7 +13,7 @@
 
 import { appendEvent, getNavSettings } from "../shared/storage";
 import { showToast } from "./ui_toast";
-import { domAttribute, own } from "./dom_access";
+import { domAttribute, fullscreenElement, own } from "./dom_access";
 
 const MAX_TEXT = 5000;
 const MAX_NODES = 2000;
@@ -55,9 +55,10 @@ const PHONE: readonly RegExp[] = [
 
 /**
  * How the page holds the person, beyond being full screen.
- * 1: it hides the pointer at once, or an alarm loops. Kiosks and wallboards do that too.
- * 2: the person tried to leave: Escape changed nothing (the page locked the keyboard), or the page
- *    was back in full screen seconds after they had left. Closing it is what they asked for.
+ * 1: it hides the pointer at once, an alarm loops, or it is back in full screen seconds after the
+ *    person left. Kiosks and wallboards do that too, and people change their mind.
+ * 2: it doesn't let go: Escape changed nothing (the page locked the keyboard), or it keeps coming
+ *    back. Closing it is what the person asked for.
  */
 type Hold = 0 | 1 | 2;
 
@@ -66,10 +67,12 @@ const THREAT = /\b(?:trojan|spyware|malware|ransomware|virus|hack(?:er|ed|ing)|i
 const CLAIM = /\b(?:microsoft|windows|apple|mac ?os|defender|mcafee|norton|gesperrt|blockiert|bloqu[ée]|verrouill|bloquead|bloccat|vergrendeld|geblokkeerd|zablokowan)|заблок|\b(?:computer|pc|device|system)\b[^.!?]{0,40}\b(?:locked|blocked|disabled)|マイクロソフト|ロック|锁定|鎖定|封[锁鎖]|차단|잠[겼금]/i;
 /** An order or a verdict about the reader's own computer: a wallboard counts, it does not say this. */
 const TOLD = /\b(?:this|your|the)\s{1,3}(?:windows\s{1,3})?(?:computer|pc|mac|device|system)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked)|\bdo\s{1,3}not\s{1,3}(?:close|restart|shut\s?down|turn\s{1,3}off|ignore|operate)[^.!?]{0,30}\b(?:computer|pc|mac|device|window|page)/i;
+/** No date, span of years or round amount: "2026-12-28", "28 12 2026", "2025-2026", "10 000 000". */
+const NO_PHONE = /^\D*(?:(?:19|20)\d\d\D+(?:\d\d\D\d\d|(?:19|20)\d\d)|\d\d?\D\d\d?\D(?:19|20)\d\d|\d{1,3}(?:\s\d{3})*\s000)(?!\d)/;
 /** Any number that its own country might write so: "0805 55 01 44", "(11) 5555-0188", "910 555 014". */
 const ANY_PHONE = /(?<![\d.:/-])\(?\d{1,4}\)?(?:[\s-]\(?\d{2,4}\)?){1,5}(?![\d.:/-])/g;
 const showsPhone = (text: string): boolean =>
-  (text.match(ANY_PHONE) ?? []).some((number) => /^\D*\d(?:\D*\d){7,11}\D*$/.test(number));
+  (text.match(ANY_PHONE) ?? []).some((number) => !NO_PHONE.test(number) && /^\D*\d(?:\D*\d){7,11}\D*$/.test(number));
 
 export interface FullscreenVerdict {
   scare: boolean;
@@ -160,46 +163,68 @@ let recheckTimer: ReturnType<typeof setTimeout> | undefined;
 const BACK_WITHIN_MS = 10_000;
 /** Without a keyboard lock, the browser has left full screen long before this. */
 const ESCAPE_MS = 500;
-let stopWatching: (() => void) | undefined;
+let escapeTimer: ReturnType<typeof setTimeout> | undefined;
+let watching = false;
+/** When full screen last ended, until the next one begins. */
 let leftAt = -Infinity;
-/** The full-screen element that the person tried to leave. */
-let triedToLeave: Element | null = null;
+/** How often in a row full screen began again within seconds of its end. */
+let returns = 0;
+/** Heedline ended the last full screen, not the person. */
+let closed = false;
+let held: { el: Element; hold: Hold } | null = null;
 
-/** From the first full screen of this page on, notice the person trying to leave. */
-function watchLeaving(markRed: () => void): void {
-  if (stopWatching) return;
-  const left = (): void => {
-    if (document.fullscreenElement) return;
-    leftAt = Date.now();
-    triedToLeave = null;
-  };
-  const escape = (event: KeyboardEvent): void => {
-    const el = document.fullscreenElement;
-    if (!event.isTrusted || event.key !== "Escape" || !el || triedToLeave === el) return;
-    setTimeout(() => {
-      if (document.fullscreenElement !== el) return;
-      // Heedline may have been switched off since the page went full screen.
-      void getNavSettings().then((settings) => {
-        if (settings.defaultMode === "off" || document.fullscreenElement !== el) return;
-        triedToLeave = el;
-        onFullscreenChange(markRed);
-      }).catch(() => {});
-    }, ESCAPE_MS);
-  };
-  document.addEventListener("fullscreenchange", left, true);
-  window.addEventListener("keydown", escape, true);
-  stopWatching = () => {
-    document.removeEventListener("fullscreenchange", left, true);
-    window.removeEventListener("keydown", escape, true);
-  };
+function onLeft(): void {
+  if (fullscreenElement()) return;
+  leftAt = Date.now();
+  held = null;
+}
+
+/**
+ * Full screen begins. Back once within seconds, the person may have pressed the button again. Back
+ * after Heedline closed it, or time after time, it is the page that doesn't let go.
+ */
+function onBegin(el: Element): void {
+  if (!watching) window.addEventListener("fullscreenchange", onLeft, true);
+  watching = true;
+  if (leftAt === -Infinity) return;
+  returns = Date.now() - leftAt < BACK_WITHIN_MS ? returns + 1 : 0;
+  if (returns) held = { el, hold: closed || returns > 1 ? 2 : 1 };
+  leftAt = -Infinity;
+  closed = false;
+}
+
+/** The person pressed Escape in full screen: every press that changes nothing is a reason to look again. */
+export function onEscape(markRed: () => void): void {
+  const el = fullscreenElement();
+  if (!el || escapeTimer !== undefined) return;
+  escapeTimer = setTimeout(() => {
+    escapeTimer = undefined;
+    if (fullscreenElement() !== el) return;
+    // Heedline may have been switched off since the page went full screen.
+    void getNavSettings().then((settings) => {
+      if (settings.defaultMode === "off" || fullscreenElement() !== el) return;
+      held = { el, hold: 2 };
+      onFullscreenChange(markRed);
+    }).catch(() => {});
+  }, ESCAPE_MS);
 }
 
 /** `entering`: within a second or two, before a slide deck puts an idle pointer away. */
 function holdOn(el: Element, entering: boolean): Hold {
-  if (triedToLeave === el) return 2;
-  const middle = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
-  const hidden = entering && [el, middle].some((e) => e && getComputedStyle(e).cursor === "none");
-  return hidden || Array.from(document.querySelectorAll("audio")).some((a) => a.loop && !a.paused && !a.muted) ? 1 : 0;
+  if (held?.el === el) return held.hold;
+  try {
+    const middle = Document.prototype.elementFromPoint.call(document, innerWidth / 2, innerHeight / 2);
+    const hidden = entering && [el, middle].some((e) => e && getComputedStyle(e).cursor === "none");
+    return hidden || Array.from(Document.prototype.querySelectorAll.call(document, "audio")).some((a) =>
+      a instanceof HTMLAudioElement && a.loop && !a.paused && !a.muted) ? 1 : 0;
+  } catch {
+    return 0; // the wording still counts
+  }
+}
+
+function frameBody(frame: HTMLIFrameElement): Element | null {
+  const inner = frame.contentDocument;
+  return inner && Document.prototype.querySelector.call(inner, "body");
 }
 
 /**
@@ -208,11 +233,11 @@ function holdOn(el: Element, entering: boolean): Hold {
  * caller should surface a notice (at most once per 10 s). Null = left alone.
  */
 export function guardFullscreen(now = Date.now(), entering = true): { reasons: string[]; notify: boolean } | null {
-  const el = document.fullscreenElement;
+  const el = fullscreenElement();
   if (!el || exits >= MAX_EXITS_PER_PAGE) return null;
   // A same-origin (e.g. srcdoc) iframe made fullscreen is classified by its own page; a
   // cross-origin one has no readable document and is asked by onFullscreenChange (#1221).
-  const shown = el.tagName === "IFRAME" ? (el as HTMLIFrameElement).contentDocument?.body : el;
+  const shown = el.tagName === "IFRAME" ? frameBody(el as HTMLIFrameElement) : el;
   if (!shown) return null;
   const verdict = isScarewareFullscreen(shown, holdOn(el, entering));
   return verdict.scare ? closeLocker(verdict.reasons, now) : null;
@@ -221,8 +246,9 @@ export function guardFullscreen(now = Date.now(), entering = true): { reasons: s
 function closeLocker(reasons: string[], now = Date.now()): { reasons: string[]; notify: boolean } | null {
   if (exits >= MAX_EXITS_PER_PAGE) return null;
   exits++;
+  closed = true;
   try {
-    void document.exitFullscreen().catch(() => {});
+    void Document.prototype.exitFullscreen.call(document).catch(() => {});
   } catch {
     // exitFullscreen unavailable or threw synchronously; nothing more to do
   }
@@ -236,15 +262,14 @@ function closeLocker(reasons: string[], now = Date.now()): { reasons: string[]; 
  * through capture_isolated's own risk state so it is never downgraded later.
  */
 export function onFullscreenChange(markRed: () => void, recheckMs = 1500): void {
-  watchLeaving(markRed);
-  const el = document.fullscreenElement;
-  if (el && Date.now() - leftAt < BACK_WITHIN_MS) triedToLeave = el;
+  const el = fullscreenElement();
+  if (el) onBegin(el);
   const entering = recheckMs <= 3000;
   const verdict = guardFullscreen(Date.now(), entering);
   if (!verdict) askFrames(markRed, entering);
   // Scare text written, or a frame loaded, after entering fullscreen: look again after about
   // 1.5, 4.5 and 10.5 s while it persists.
-  if (!verdict && recheckMs <= 6000 && document.fullscreenElement) {
+  if (!verdict && recheckMs <= 6000 && fullscreenElement()) {
     clearTimeout(recheckTimer);
     recheckTimer = setTimeout(() => onFullscreenChange(markRed, recheckMs * 2), recheckMs);
   }
@@ -272,12 +297,12 @@ function showsFrame(root: Element | ShadowRoot): boolean {
  * knows only its own size, so a hidden one behind the shown one could still answer.
  */
 function askFrames(markRed: () => void, entering: boolean): void {
-  const el = document.fullscreenElement;
+  const el = fullscreenElement();
   try {
     if (!el || !showsFrame(el)) return;
     const hold = holdOn(el, entering);
     chrome.runtime.sendMessage({ type: "ns-fullscreen", w: innerWidth, h: innerHeight, hold }).then((reasons?: string[]) => {
-      if (!reasons || document.fullscreenElement !== el) return;
+      if (!reasons || fullscreenElement() !== el) return;
       if (closeLocker(reasons)?.notify) report(reasons, markRed);
     }).catch(() => {});
   } catch {
@@ -303,8 +328,11 @@ function report(reasons: string[], markRed: () => void): void {
 export function _resetFullscreenGuard(): void {
   exits = 0;
   notifiedAt = -Infinity;
-  stopWatching?.();
-  stopWatching = undefined;
+  window.removeEventListener("fullscreenchange", onLeft, true);
+  clearTimeout(escapeTimer);
+  escapeTimer = undefined;
+  watching = closed = false;
   leftAt = -Infinity;
-  triedToLeave = null;
+  returns = 0;
+  held = null;
 }
