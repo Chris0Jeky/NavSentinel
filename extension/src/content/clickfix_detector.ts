@@ -107,8 +107,17 @@ const SHARED_CLAIM_PATTERNS: RegExp[] = [
  * "the robot" doesn't count, and "not" or "no" only right after "I am" or "you are".
  */
 const HUMAN = String.raw`(?<![a-z])(?<!\b(?:the|your|le|du|au|votre|der|den|dem|el|del|al|tu|su|il|lo|de|het|o|do|ao)\s)rob[oô](?:t(?:er|em)?)?(?![a-z])|mensch|mens\b|\bhum(?:ain|an[oa]?)\b|\b[uú]man[oa]\b|cz[łl]owiek|робот|человек|людин|真人|人[类類机機間]|[机機]器人|ロボット|로봇|사람`;
-const HUMAN_CHECK = new RegExp(
-  String.raw`(?:v[eé]rif|confirm|conferma|\bprove|best[äa]tig|beweis|pr[üu]f|prouve|compr[uo]e?b|demuestr|dimostr|bevestig|bewijs|controle|potwierd|zweryfik|udowod|подтверд|докаж|провер|підтверд|довед|перевір|[验驗認][证證]?|确认|検証|証明)[^.。]{0,40}?(?:${HUMAN})|(?:\b(?:no )?(?:soy|eres|es)|\b(?:n[ãa]o )?(?:sou|[ée]|seja)|\b(?:non )?(?:sono|sei)|\bkein(?:en?)?|\bpas|\bgeen|\bnie jest(?:em|eś)?|(?<![а-яёіїє])(?:вы|ви|я|ты|ти) не)\s+(?:\S{1,6}\s+)?(?:${HUMAN})|(?:${HUMAN})[^.。]{0,25}?(?:确认|確認|[验驗][证證]|検証|証明|ではありません|확인|인증|증명|아[닙님닌])`, "i");
+/** "You are", "I am": what a check asks about, and a sentence about robots or people rarely says. */
+const BEING = String.raw`(?:\bare|['’]re|\baren['’]?t|\bbeing|\bbin|\bbist|\bsind|êtes|etes|être|\bsuis|\beres|\bes|\bser|\bsou|(?<![a-zà-ÿ])é|\bseja|\bsei|\bsono|\bessere|\bbent|\bben|\bjeste[śm]|(?<![а-яёіїє])(?:вы|ви|я|ты|ти))`;
+const HUMAN_CHECK = new RegExp([
+  // "Confirm that you are human", in the order of most European languages, and in the German and Dutch one.
+  String.raw`(?:v[eé]rif|confirm|conferma|\bprove|best[äa]tig|beweis|pr[üu]f|prouve|compr[uo]e?b|demuestr|dimostr|bevestig|bewijs|controle|potwierd|zweryfik|udowod|подтверд|докаж|провер|підтверд|довед|перевір)[^.]{0,40}?${BEING}(?:\s+\S{1,6}){0,2}\s+(?:${HUMAN})`,
+  String.raw`\b(?:sie|du|ich|u|je|ik)\s+(?:k?eine?|geen|een)\s+(?:${HUMAN})\s+(?:sind|bist|bin|bent|ben)\b`,
+  // "I am not a robot", "I am human".
+  String.raw`(?:\b(?:no )?(?:soy|eres)|\bn[ãa]o (?:sou|[ée]|seja)|\bnon (?:sono|sei)|\b(?:bin|sind|bist) kein|\bpas|\bben(?:t)? geen|\bnie jest(?:em|eś)|(?<![а-яёіїє])(?:вы|ви|я|ты|ти)(?: [—–-])? не)\s+(?:\S{1,6}\s+)?(?:${HUMAN})`,
+  // Chinese, Japanese and Korean.
+  String.raw`不是[机機]器人|人[机機][验驗][证證]|(?:[验驗认認證证][证證明]|确认|確認|検証|証明)[^.。]{0,12}?(?:您|你|是)[^.。]{0,6}?(?:真人|人[类類])|人間である[^.。]{0,25}?(?:確認|検証|証明)|ロボットでは(?:ありません|ない)|사람(?:임|인지|입니다)[^.]{0,20}?(?:확인|인증|증명)|로봇(?:이|은)?\s*아[닙님닌]`,
+].join("|"), "i");
 const SHELL_WORD = /terminal|powershell|терм[иі]нал|终端|終端|ターミナル|터미널/i;
 
 /**
