@@ -1058,7 +1058,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     innerWidth < message.w * 0.9 || innerHeight < message.h * 0.9
   ) return;
   import("./fullscreen_guard").then((guard) => {
-    const { scare, reasons } = guard.isScarewareFullscreen(Document.prototype.querySelector.call(document, "body")!, message.hold);
+    const { scare, reasons } = guard.isScarewareFullscreen(Reflect.get(Document.prototype, "body", document), message.hold);
     if (scare) reply(reasons);
   }).catch(() => {});
   return true;

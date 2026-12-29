@@ -147,7 +147,7 @@ export function isScarewareFullscreen(el: Element, hold: Hold = 0): FullscreenVe
   let scare = strong >= 2 || total >= 3;
   let phone = PHONE.some((re) => re.test(text));
   if (hold && !(scare && phone)) {
-    scare = THREAT.test(text) && CLAIM.test(text) && (hold === 2 || TOLD.test(text));
+    scare ||= THREAT.test(text) && CLAIM.test(text) && (hold === 2 || TOLD.test(text));
     phone ||= hold === 2 && showsPhone(text);
     if (scare && phone) reasons.push("fullscreen_held");
   }
@@ -171,39 +171,39 @@ let leftAt = -Infinity;
 let returns = 0;
 /** Heedline ended the last full screen, not the person. */
 let closed = false;
-let held: { el: Element; hold: Hold } | null = null;
+/** Until full screen ends, whichever element shows it. */
+let held: Hold = 0;
 
 function onLeft(): void {
   if (fullscreenElement()) return;
   leftAt = Date.now();
-  held = null;
+  held = 0;
 }
 
 /**
  * Full screen begins. Back once within seconds, the person may have pressed the button again. Back
  * after Heedline closed it, or time after time, it is the page that doesn't let go.
  */
-function onBegin(el: Element): void {
+function onBegin(): void {
   if (!watching) window.addEventListener("fullscreenchange", onLeft, true);
   watching = true;
   if (leftAt === -Infinity) return;
   returns = Date.now() - leftAt < BACK_WITHIN_MS ? returns + 1 : 0;
-  if (returns) held = { el, hold: closed || returns > 1 ? 2 : 1 };
+  if (returns) held = closed || returns > 1 ? 2 : 1;
   leftAt = -Infinity;
   closed = false;
 }
 
 /** The person pressed Escape in full screen: every press that changes nothing is a reason to look again. */
 export function onEscape(markRed: () => void): void {
-  const el = fullscreenElement();
-  if (!el || escapeTimer !== undefined) return;
+  if (!fullscreenElement() || escapeTimer !== undefined) return;
   escapeTimer = setTimeout(() => {
     escapeTimer = undefined;
-    if (fullscreenElement() !== el) return;
+    if (!fullscreenElement()) return;
     // Heedline may have been switched off since the page went full screen.
     void getNavSettings().then((settings) => {
-      if (settings.defaultMode === "off" || fullscreenElement() !== el) return;
-      held = { el, hold: 2 };
+      if (settings.defaultMode === "off" || !fullscreenElement()) return;
+      held = 2;
       onFullscreenChange(markRed);
     }).catch(() => {});
   }, ESCAPE_MS);
@@ -211,7 +211,7 @@ export function onEscape(markRed: () => void): void {
 
 /** `entering`: within a second or two, before a slide deck puts an idle pointer away. */
 function holdOn(el: Element, entering: boolean): Hold {
-  if (held?.el === el) return held.hold;
+  if (held) return held;
   try {
     const middle = Document.prototype.elementFromPoint.call(document, innerWidth / 2, innerHeight / 2);
     const hidden = entering && [el, middle].some((e) => e && getComputedStyle(e).cursor === "none");
@@ -224,7 +224,7 @@ function holdOn(el: Element, entering: boolean): Hold {
 
 function frameBody(frame: HTMLIFrameElement): Element | null {
   const inner = frame.contentDocument;
-  return inner && Document.prototype.querySelector.call(inner, "body");
+  return inner && Reflect.get(Document.prototype, "body", inner);
 }
 
 /**
@@ -263,7 +263,7 @@ function closeLocker(reasons: string[], now = Date.now()): { reasons: string[]; 
  */
 export function onFullscreenChange(markRed: () => void, recheckMs = 1500): void {
   const el = fullscreenElement();
-  if (el) onBegin(el);
+  if (el) onBegin();
   const entering = recheckMs <= 3000;
   const verdict = guardFullscreen(Date.now(), entering);
   if (!verdict) askFrames(markRed, entering);
@@ -334,5 +334,5 @@ export function _resetFullscreenGuard(): void {
   watching = closed = false;
   leftAt = -Infinity;
   returns = 0;
-  held = null;
+  held = 0;
 }

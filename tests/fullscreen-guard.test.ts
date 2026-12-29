@@ -456,6 +456,25 @@ describe("guardFullscreen", () => {
       expect(await back(el, 1_000)).toHaveBeenCalledTimes(1);
     });
 
+    it("still knows of the Escape when the page shows another element full screen", async () => {
+      const el = div(`<div>${FRENCH}</div>`);
+      fullscreen(el);
+      onFullscreenChange(vi.fn());
+      press();
+      const exit = fullscreen(el.firstElementChild);
+      await later(500);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it("counts the strong wording too when the number is an unusual one", async () => {
+      const exit = fullscreen(div("<p>Your computer has been locked. Do not close this window. Call Microsoft Support: 910 555 014</p>"));
+      onFullscreenChange(vi.fn());
+      expect(exit).not.toHaveBeenCalled();
+      press();
+      await later(500);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
     it("looks again at every Escape: the number may come late", async () => {
       const el = div("<p>Alerte Windows. Votre PC est bloqué. Cheval de Troie détecté.</p>");
       const exit = fullscreen(el);
