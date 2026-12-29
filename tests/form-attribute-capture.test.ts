@@ -131,7 +131,7 @@ describe("document-start getAttribute capture (#1061)", () => {
     expect(loader.indexOf(EARLY_MAIN_FORM_TARGET)).toBeLessThan(loader.indexOf(EARLY_MAIN_GET_ATTRIBUTE));
     expect(loader.indexOf(EARLY_MAIN_GET_ATTRIBUTE)).toBeLessThan(loader.indexOf(BUNDLE));
     expect(EARLY_MAIN_PRELUDE).toContain(`${EARLY_MAIN_GET_ATTRIBUTE}${EARLY_MAIN_CLOSEST}`);
-    expect(EARLY_MAIN_GET_ATTRIBUTE).toContain("value:Function.prototype.call.bind(getAttribute)})");
+    expect(EARLY_MAIN_GET_ATTRIBUTE).toContain("value:Function.prototype.call.bind(f)})");
     expect(() => assertEarlyMainPrelude(loader)).not.toThrow();
   });
 
