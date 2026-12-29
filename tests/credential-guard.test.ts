@@ -2723,6 +2723,7 @@ describe("credential_guard", () => {
         }],
         ["a listener names the target that the form has anyway", (form) =>
           form.addEventListener("submit", () => form.setAttribute("target", "_self"))],
+        ["the browser makes its http address https", (form) => form.setAttribute("action", "http://example.com/session")],
       ])("still sends the script's own form when %s", async (_name, change) => {
         mockShouldPrompt.mockReturnValue(false);
         const page = formWithButton();
