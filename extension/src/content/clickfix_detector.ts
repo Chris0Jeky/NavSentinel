@@ -345,15 +345,16 @@ export function scannableText(root: Element | null | undefined, max: number, pie
 
 /**
  * Whether the page shows a command itself, as a guide does with the one it has people copy: in
- * its text or in a copy field. "PowerShell" as a program's name is no command.
+ * its text or in a copy field. "PowerShell" or "PowerShell (Admin)" as a program's name is no
+ * command, and neither is what a hidden field holds.
  */
 function showsCommand(body: Element | null): boolean {
   try {
     let text = scannableText(body, MAX_LURE_TEXT);
-    for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input,textarea"))) {
+    for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input:not([type=hidden]),textarea"))) {
       if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) text += ` ${field.value}`;
     }
-    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? (?:["'&/$-]|[a-z]+ ?-|irm |iex ))/gi, ""));
+    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? (?:["'&/$[%-]|\((?!ad)[a-z]+-|\.?\.[\\/]|[a-z]:[\\/]|[a-z]+ ?-|irm |iex ))/gi, ""));
   } catch {
     return false;
   }
