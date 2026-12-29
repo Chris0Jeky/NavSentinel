@@ -94,7 +94,7 @@ const CAPTCHA_PATTERNS: RegExp[] = [
  * Wordings that lures and honest guides share: a blog's comment form asks "Confirm that you're
  * human" under an install command, and Microsoft writes "Windows logo key + R". What sets them
  * apart is that a guide shows the command it has people copy and a lure does not. So these, and
- * the Run-box ones below, count only on a page that does not show a command (showsCommand).
+ * the Run-box ones below, count only on a page that does not show the copied command (showsCopiedCommand).
  */
 const SHARED_CLAIM_PATTERNS: RegExp[] = [
   /(?:verify|confirm|prove)\s+(?:that\s+)?you(?:['’]re|\s+are)\s+(?:(?:a\s+)?human|not\s+a\s+(?:ro)?bot)/i,
@@ -348,7 +348,9 @@ export type TextPiece = { node: Node; start: number };
  * component is not invisible (#1218). The walk stops once `max` chars are collected.
  * `pieces` receives the text nodes read, in order.
  */
-export function scannableText(root: Element | null | undefined, max: number, pieces?: TextPiece[]): string {
+export function scannableText(
+  root: Element | null | undefined, max: number, pieces?: TextPiece[], accept?: (node: Element) => boolean,
+): string {
   let text = "";
   // A worklist, not recursion: a page nesting thousands of empty shadow roots must
   // not overflow the stack and make the scan throw (fail open).
@@ -357,7 +359,8 @@ export function scannableText(root: Element | null | undefined, max: number, pie
     // Lazy TreeWalker: siblings are visited only while the budget remains.
     const walker = Document.prototype.createTreeWalker.call(document, roots[i]!, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode: (node) =>
-        SKIPPED_TEXT_ELEMENTS.has((node as Element).localName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+        SKIPPED_TEXT_ELEMENTS.has((node as Element).localName) || (accept && node instanceof Element && !accept(node))
+          ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
     });
     for (let node: Node | null = walker.currentNode; node && text.length < max; node = walker.nextNode()) {
       // Space-join so adjacent blocks ("...Win + R" then "Hello") stay separate words.
@@ -373,22 +376,54 @@ export function scannableText(root: Element | null | undefined, max: number, pie
   return text.slice(0, max);
 }
 
+/** "PowerShell" or "PowerShell (Admin)" is a program's name and no command. */
+const POWERSHELL_NAME = /powershell(?!(?:\.exe)? (?:["'&/$%-]|\[[\w.]+\]::|\((?:get|new|invoke|test|start|set|resolve|select|convert\w*)-|\.?\.[\\/]|[a-z]:[\\/]|[a-z]+ ?-|irm |iex ))/gi;
+
+/** What a lure's command does and a guide's does not: hide its window or its own words. */
+const HIDING_PATTERN = /base64|\bhidden\b|-w(?:in\w*)? h|-e(?:nc?\w*|c)? [\w+/=]{20}|mshta|certutil|\bxattr\b|\[char\]|\\x[0-9a-f]{2}/i;
+
 /**
- * Whether the page shows a command itself, as a guide does with the one it has people copy: in
- * its text or in a copy field. "PowerShell" or "PowerShell (Admin)" as a program's name is no
- * command, and neither is what a hidden field holds.
+ * Whether the page shows the command it had the person copy, as a guide does: in its text or in a
+ * copy field. The copied text is not known here, only its length. So a command of about that length
+ * must be drawn, with room for a prompt or a "Copy" button beside it and for line breaks. One that
+ * is kept hidden, or a harmless one shown in its place, does not count.
  */
-function showsCommand(body: Element | null): boolean {
+function showsCopiedCommand(body: Element | null): boolean {
+  const length = recentClipboardWrites.filter((e) => e.looksLikeCommand).at(-1)?.contentLength ?? 0;
+  const fits = (text: string, el: Element): boolean => {
+    const size = text.trim().length;
+    if (size < length * 0.9 - 3 || size > length + 14 || !looksLikeCommand(text.replace(/\s+/g, " ").replace(POWERSHELL_NAME, "")) || HIDING_PATTERN.test(text)) return false;
+    // "display: contents" has no box of its own: the one around it decides.
+    let box: Element | null = el;
+    while (box && getComputedStyle(box).display === "contents") box = own(box, "parentElement");
+    return !!box && Element.prototype.checkVisibility.call(box, { checkOpacity: true, checkVisibilityCSS: true });
+  };
   try {
-    let text = scannableText(body, MAX_LURE_TEXT);
     for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input:not([type=hidden]),textarea"))) {
-      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) text += ` ${field.value}`;
+      if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && fits(field.value, field)) return true;
     }
-    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? (?:["'&/$%-]|\[[\w.]+\]::|\((?:get|new|invoke|test|start|set|resolve|select|convert\w*)-|\.?\.[\\/]|[a-z]:[\\/]|[a-z]+ ?-|irm |iex ))/gi, ""));
+    const pieces: TextPiece[] = [];
+    scannableText(body, MAX_LURE_TEXT, pieces);
+    const seen = new Set<Node>();
+    for (const { node } of pieces) {
+      const around = node.parentNode;
+      if (around instanceof Element && node.nodeValue!.split("\n").some((line) => fits(line, around))) return true;
+      for (let el = around; el instanceof Element && !seen.has(el); el = own(el, "parentNode")) {
+        seen.add(el);
+        const text = own(el, "textContent") ?? "";
+        if (text.length > length + 200) break;
+        if (fits(text, el)) return true;
+      }
+    }
   } catch {
-    return false;
+    // Not shown, as far as can be told.
   }
+  return false;
 }
+
+/** A comment form asks for a human too. */
+const isCommentForm = (el: Element): boolean =>
+  el instanceof HTMLFormElement && !!Element.prototype.querySelector.call(el, "textarea");
 
 /**
  * The node a node is drawn in: a component's slot for the text it was given, the host for a
@@ -575,6 +610,9 @@ export function findClickFixOverlay(
  * dialog, so it must not claim one (#1167).
  */
 export function clickFixToastPrefix(reasons: readonly string[]): string {
+  if (reasons.includes("clipboard_command_shown_with_steps")) {
+    return "Heedline saw this page copy a command for you to run on your computer. Run it only if you know this site and what the command does";
+  }
   return reasons.includes("clipboard_command_with_lure_text")
     ? "Heedline saw this page copy a command next to fake verification or Run-box steps. Do NOT paste it into Run, Terminal or File Explorer"
     : "Heedline detected a fake verification dialog with clipboard hijack. Do NOT paste into Run or Terminal";
@@ -637,10 +675,11 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   const join = (a: string, b: string): string => `${a}${". ".repeat(120)}${b}`;
   const bothTexts = join(overlayText, bodyText);
 
-  // The shared wordings say little beside a copy that is no known command either. The page is read
-  // only once one of them is there.
+  // The page is read for the command only once some wording is there.
   let shown: boolean | undefined;
-  const lacksCommand = (): boolean => hadCommandWrite && !(shown ??= showsCommand(body));
+  const showsIt = (): boolean => (shown ??= showsCopiedCommand(body));
+  // The shared wordings say little beside a copy that is no known command either.
+  const lacksCommand = (): boolean => hadCommandWrite && !showsIt();
 
   // Without an overlay a copied command needs lure wording beside it, so a longer page is
   // also searched for wording drawn where the person is looking.
@@ -685,9 +724,17 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   const hasLureText =
     hasCaptchaText || runDialogOnScreen || matchesAny(join(rawOverlayText, rawBodyText), RUN_DIALOG_PATTERNS) || POPUP_LURE_PATTERN.test(overlayText) ||
     ((matchesAny(overlayText, SHARED_RUN_PATTERNS) || POPUP_STEPS_PATTERN.test(overlayText) || matchesAny(bothTexts, RUN_DIALOG_PATTERNS)) && lacksCommand()) || humanPaste;
-  if (hadCommandWrite && hasLureText) {
+  // A guide shows the command it has people copy, and lures don't. There it is warned about and not
+  // replaced, unless the page asks for a human anywhere but in its comment form.
+  const guide = (): boolean => !overlay && showsIt() &&
+    !(captchaText && matchesAny(scannableText(body, MAX_LURE_TEXT, undefined, (el) => !isCommentForm(el)).normalize("NFKC"),
+      [...CAPTCHA_PATTERNS, ...SHARED_CLAIM_PATTERNS]));
+  if (hadCommandWrite && hasLureText && !guide()) {
     score += overlay ? 35 : 25;
     reasons.push("clipboard_command_with_lure_text");
+  } else if (hadCommandWrite && hasLureText) {
+    score += 25;
+    reasons.push("clipboard_command_shown_with_steps");
   } else if (hadCommandWrite && overlay) {
     score += 35;
     reasons.push("clipboard_command_with_overlay");
@@ -700,7 +747,7 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
     reasons.push("clipboard_write_with_overlay");
   }
 
-  if (hasCaptchaText && hasInstructionText) {
+  if (hasCaptchaText && hasInstructionText && !reasons.includes("clipboard_command_shown_with_steps")) {
     score += 25;
     reasons.push("clickfix_instruction_pattern");
   } else if (hasInstructionText && overlay) {

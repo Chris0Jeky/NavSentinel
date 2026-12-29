@@ -369,6 +369,38 @@ describe("ClickFix on real page text", () => {
     expect(scan(`${page}<input type="hidden" value="${INSTALL}">`, POWERSHELL)).toEqual({ warns: true, replaces: true });
   });
 
+  const DNS = "cmd /c ipconfig /flushdns";
+  const RUN_BOX = "<h2>Clear the DNS cache</h2><p>Press Windows key + R, paste the command and press Enter.</p>";
+  const TERMINAL = "<h2>Install it</h2><p>Open a terminal and paste the command.</p>";
+  it.each([
+    ["beside Run-box steps", `${RUN_BOX}<pre>${DNS}</pre>`, DNS],
+    ["with a prompt and a button in the same box", `${RUN_BOX}<pre>C:\\&gt; <span>cmd /c</span> <span>ipconfig /flushdns</span><button>Copy</button></pre>`, DNS],
+    ["in a copy field", `${RUN_BOX}<input value="${DNS}" readonly>`, DNS],
+    ["on a line of plain text", `<pre>Press Windows key + R and paste:\n${DNS}\nThen press Enter.</pre>`, DNS],
+    ["above a comment form that asks for a human", `${TERMINAL}<pre>${INSTALL}</pre><form><textarea></textarea><label>I'm not a robot</label></form>`, INSTALL],
+  ])("only warns about a guide's own command %s", (_name, html, copied) => {
+    expect(scan(html, copied)).toEqual({ warns: true, replaces: false });
+  });
+
+  it.each([
+    ["is not the one copied", `${RUN_BOX}<pre>${DNS}</pre>`, POWERSHELL],
+    ["is hidden", `${RUN_BOX}<div style="display:none"><pre>${POWERSHELL.replace("-w hidden ", "")}</pre></div>`, POWERSHELL.replace("-w hidden ", "")],
+    ["is hidden around a box of no size", `${RUN_BOX}<div style="display:none"><pre style="display:contents">${DNS}</pre></div>`, DNS],
+    ["hides its window", `${RUN_BOX}<pre>${POWERSHELL}</pre>`, POWERSHELL],
+    ["is beside a human check", `<h2>Verify you are human</h2>${RUN_BOX}<pre>${DNS}</pre>`, DNS],
+    ["is beside a human check in a form of its own", `<form><h2>Verify you are human</h2>${TERMINAL}<pre>${INSTALL}</pre></form>`, INSTALL],
+  ])("still replaces a command when the one shown %s", (_name, html, copied) => {
+    expect(scan(html, copied)).toEqual({ warns: true, replaces: true });
+  });
+
+  // Before, any command anywhere on the page made these count for nothing.
+  it("knows a lure by the shared wordings though a harmless command is shown", () => {
+    const steps = "<li>Hold the Windows key and press R</li><li>Press Ctrl + V</li>";
+    const page = lure("Confirm that you're human", steps);
+    expect(scan(page, POWERSHELL)).toEqual({ warns: true, replaces: true });
+    expect(scan(`${page}<pre>${DNS}</pre>`, POWERSHELL)).toEqual({ warns: true, replaces: true });
+  });
+
   it("only warns when the page has people type a shell first, and shows no command", () => {
     expect(scan(`<main><p>${GUIDES[0]}</p></main>`, POWERSHELL)).toEqual({ warns: true, replaces: false });
   });

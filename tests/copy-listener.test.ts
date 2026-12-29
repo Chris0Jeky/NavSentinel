@@ -158,6 +158,11 @@ describe("clickFixToastPrefix", () => {
     expect(clickFixToastPrefix(["clipboard_command_with_lure_text"])).not.toMatch(/dialog/);
   });
 
+  it("does not call a guide that shows its command a fake", () => {
+    expect(clickFixToastPrefix(["clipboard_command_shown_with_steps"])).toMatch(/only if you know/);
+    expect(clickFixToastPrefix(["clipboard_command_shown_with_steps"])).not.toMatch(/fake/);
+  });
+
   it("keeps the dialog wording for overlay detections", () => {
     expect(clickFixToastPrefix(["clipboard_command_with_overlay", "clickfix_instruction_pattern"])).toMatch(/fake verification dialog/);
   });
