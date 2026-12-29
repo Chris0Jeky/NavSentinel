@@ -115,7 +115,7 @@ describe("stored reason vocabulary (#867)", () => {
     expect(VOCABULARY.clickfix).toEqual(expect.arrayContaining(["clipboard_command_with_overlay", "legit_captcha_present"]));
     expect(VOCABULARY.mutation).toEqual(["overlay_detected", "overlay_injected", "form_action_changed", "password_injected", "suspicious_iframe"]);
     expect(VOCABULARY.pushstate).toEqual(["rapid_pushstate", "domain_like_path_after_gesture"]);
-    expect(VOCABULARY.fullscreen).toEqual(["fullscreen_scare_text", "fullscreen_phone_number"]);
+    expect(VOCABULARY.fullscreen).toEqual(["fullscreen_held", "fullscreen_scare_text", "fullscreen_phone_number"]);
     expect(VOCABULARY.credential).toEqual(expect.arrayContaining(["NON_HTTPS_PAGE", "IP_HOST", "UNTRUSTED_DOMAIN", "CONTENT_FP", "SRI_MISSING_ON_CREDENTIAL_PAGE"]));
     expect(literalCodes()).toEqual(expect.arrayContaining(["overlay_cleanup_setting_off", "overlay_cleanup_undo", "late_async_child_frame", "nrs_double_click_hijack"]));
     expect(EVENT_WRITERS.map((path) => relative(SRC, path).replaceAll("\\", "/")).sort()).toEqual(expect.arrayContaining([

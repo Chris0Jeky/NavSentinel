@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A button that opens its page in the same tab works.** Some sites move on with `window.open(address, "_self")`. Heedline held that as a pop-up, on every click. It opens no window, so it now counts as an ordinary move: one that no click asked for is still undone.
 - **"Allow once" works for as long as it is shown.** After three blocked windows the notes shrink to a small count that waits 12 seconds. "Allow once" there did nothing, because Heedline had already forgotten the window after 5.
 
+- **This autumn's full-screen "call Microsoft" scams are closed.** Public reports since 2021 quote the wording of nine such pages. Seven got past Heedline, among them the one spread through adverts from October to December 2026. All nine are recognised now. A page in other words or another language is closed when you press Escape and it won't let you out, or when it fills the screen again within 10 seconds of you leaving. It must still speak of a virus and show a phone number, so an exam that locks the keyboard stays.
+
 ### Security
 
 - **A page can no longer borrow a frame's guard to pass its own form.** A frame may submit a form to itself without a prompt. A page could call the frame's copy of `form.submit()`, `form.requestSubmit()` or `window.open()` on its own form or window, where "itself" is the whole tab, and the check let it through. Heedline now holds those, also from a frame that is brand new or already removed. A frame that reopens itself no longer clears a move of the whole tab to the same address (#1134).

@@ -10,7 +10,11 @@ import {
 import { appendEvent } from "../extension/src/shared/storage";
 import { showToast } from "../extension/src/content/ui_toast";
 
-vi.mock("../extension/src/shared/storage", () => ({ appendEvent: vi.fn(() => Promise.resolve()) }));
+const mode = vi.hoisted(() => ({ defaultMode: "smart" }));
+vi.mock("../extension/src/shared/storage", () => ({
+  appendEvent: vi.fn(() => Promise.resolve()),
+  getNavSettings: vi.fn(() => Promise.resolve(mode)),
+}));
 vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
 
 const SCARE_TEXT =
@@ -70,6 +74,26 @@ describe("isScarewareFullscreen", () => {
   it("combines one specific phrase with one weak word", () => {
     const el = div("<p>Virus detected. Error code 0x80070005. Call 1-800-555-0100</p>");
     expect(isScarewareFullscreen(el).scare).toBe(true);
+  });
+
+  // What public write-ups quote of real pages, with the numbers replaced.
+  it.each([
+    ["2021", "Windows_Firewall_Protection_Alert ! Pornographic_Spyware Alert - Error Code: #0x268d3(00x7) Access to this PC has been blocked for security reasons. Contact Windows Support: +1-866-555-0110 [Quick Support]"],
+    ["2021, a local number", "Windows Defender Security Center. Threat Detected: DOSAttack Spyware. Access to this PC has been blocked for security reasons. Contact Windows Support: 1-865-555-0172 (Toll Free) OK Cancel"],
+    ["2023", "Windows Defender Security Center App: Ads.financetrack(2).dll Threats Detected: Trojan Spyware Access to this PC has been blocked for security reasons. Contact Windows Support: +1-888-555-0137 (Security Toll-Free)"],
+    ["2023, little text", "IP: Location: ISP: Access to this PC has been blocked for security reasons. Contact Windows Support: +1-844-555-0157"],
+    ["September 2026", "Microsoft Defender Security Center. Scan complete. Malware infection found on this PC. Do not restart or operate the computer. Call immediately 1-888-555-0103"],
+    ["December 2026", "Windows Security. Windows blocked unauthorized scripts. A certified Microsoft technician must verify the system. Trojan:Win32/Hive.ZY. Identity theft attempt. Microsoft Support +1 (888) 555-0109"],
+  ])("flags the wording of real pages: %s", (_year, text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
+  });
+
+  it.each([
+    "How to get help from Microsoft. If your device is locked, sign in at account.microsoft.com. If a virus is found, run Defender Offline. You can also contact Microsoft Support by phone: 1-800-555-0176.",
+    "Access to this PC is blocked after 10 pm. Reception: 1-800-555-0100",
+    "Our Microsoft certified technicians remove viruses, spyware and trojans the same day. 1-800-555-0177",
+  ])("leaves honest wording alone: %s", (text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
   });
 
   it("does not flag two weak scare words beside a phone number", () => {
@@ -344,6 +368,108 @@ describe("guardFullscreen", () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  describe("a page that holds the person there", () => {
+    // Too little for the wording alone, in any language.
+    const FRENCH = "Alerte Windows. Votre PC est bloqué. Cheval de Troie détecté. Appelez l'assistance Microsoft : 01 55 50 01 33";
+    const ENGLISH = "Windows: this computer is infected by a virus. Do not turn it off. 1-888-555-0119";
+    const EXAM = "This computer is locked until you submit. Do not close the browser. Error code 14: test centre office (312) 555-0173";
+    const press = (key = "Escape", trusted = true): void => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true });
+      Object.defineProperty(event, "isTrusted", { value: trusted });
+      document.body.dispatchEvent(event);
+    };
+    const later = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mode.defaultMode = "smart";
+      vi.mocked(appendEvent).mockClear();
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("closes when Escape did not get the person out", async () => {
+      const exit = fullscreen(div(`<p>${FRENCH}</p>`));
+      onFullscreenChange(vi.fn());
+      await later(20_000);
+      expect(exit).not.toHaveBeenCalled();
+      press();
+      await later(500);
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(appendEvent).toHaveBeenCalledWith(expect.objectContaining({
+        reasons: ["fullscreen_held", "fullscreen_scare_text", "fullscreen_phone_number"],
+      }));
+    });
+
+    it.each<[string, string, () => void]>([
+      ["an exam that locks the keyboard", EXAM, () => press()],
+      ["another key", FRENCH, () => press("a")],
+      ["a key press that the page made up", FRENCH, () => press("Escape", false)],
+      ["Heedline switched off meanwhile", FRENCH, () => { mode.defaultMode = "off"; press(); }],
+    ])("stays out of it: %s", async (_name, text, act) => {
+      const exit = fullscreen(div(`<p>${text}</p>`));
+      onFullscreenChange(vi.fn());
+      act();
+      await later(20_000);
+      expect(exit).not.toHaveBeenCalled();
+    });
+
+    it("does not count an Escape that worked", async () => {
+      const el = div(`<p>${FRENCH}</p>`);
+      fullscreen(el);
+      onFullscreenChange(vi.fn());
+      press();
+      const exit = fullscreen(null);
+      await later(20_000);
+      fullscreen(el);
+      onFullscreenChange(vi.fn());
+      await later(20_000);
+      expect(exit).not.toHaveBeenCalled();
+    });
+
+    it.each([[5_000, 1], [11_000, 0]])("closes a page that is back %i ms after the person left: %i", async (ms, closed) => {
+      const el = div(`<p>${FRENCH}</p>`);
+      fullscreen(el);
+      onFullscreenChange(vi.fn());
+      fullscreen(null);
+      document.dispatchEvent(new Event("fullscreenchange"));
+      await later(ms);
+      const exit = fullscreen(el);
+      onFullscreenChange(vi.fn());
+      expect(exit).toHaveBeenCalledTimes(closed);
+    });
+
+    it("counts a pointer that is hidden at once, not one that a slide deck puts away later", async () => {
+      const el = div(`<p>${ENGLISH}</p>`);
+      const exit = fullscreen(el);
+      onFullscreenChange(vi.fn());
+      await later(4_000);
+      el.style.cursor = "none";
+      await later(20_000);
+      expect(exit).not.toHaveBeenCalled();
+      _resetFullscreenGuard();
+      onFullscreenChange(vi.fn());
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it("counts an alarm that loops, not a sound that ends", () => {
+      const exit = fullscreen(div(`<p>${ENGLISH}</p>`));
+      const alarm = document.body.appendChild(document.createElement("audio"));
+      Object.defineProperty(alarm, "paused", { value: false });
+      guardFullscreen(1000);
+      expect(exit).not.toHaveBeenCalled();
+      alarm.loop = true;
+      guardFullscreen(2000);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a wallboard with a hidden pointer alone", () => {
+      const el = div("<p>SOC wall. Blocked today: malware 12. Windows servers patched: 98%. On call: +1 512 555 0147</p>");
+      el.style.cursor = "none";
+      const exit = fullscreen(el);
+      guardFullscreen(1000);
+      expect(exit).not.toHaveBeenCalled();
+    });
+  });
+
   describe("a frame the page cannot read (#1221)", () => {
     const reasons = ["fullscreen_scare_text", "fullscreen_phone_number"];
     let answer: (value?: string[]) => void;
@@ -380,7 +506,7 @@ describe("guardFullscreen", () => {
       const exit = fullscreen(embed());
       const markRed = vi.fn();
       onFullscreenChange(markRed, Infinity);
-      expect(send).toHaveBeenCalledWith({ type: "ns-fullscreen", w: innerWidth, h: innerHeight });
+      expect(send).toHaveBeenCalledWith({ type: "ns-fullscreen", w: innerWidth, h: innerHeight, hold: 0 });
       expect(exit).not.toHaveBeenCalled();
       answer(reasons);
       await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
