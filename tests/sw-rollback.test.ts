@@ -954,6 +954,21 @@ describe("service worker rollback gating", () => {
       expect(move(120, SCAM, "link", SCRIPT)).toBe(true);
     });
 
+    it("does not trust a site again that it took the tab back from", async () => {
+      const { mock, move, click } = await boot();
+      const SCAM = "https://scam.test/win";
+      move(0, SCAM, "typed", ["from_address_bar"]);
+      click(10, SCAM);
+      move(10.2, SHOP);
+      mock.chrome.webNavigation.onCreatedNavigationTarget
+        .emit({ tabId: 9, sourceTabId: 5, sourceFrameId: 0, url: "https://help.test/" });
+      expect(move(60, SCAM, "link", SCRIPT)).toBe(true);
+      mock.dispatchRuntimeMessage({ type: "ns-begin-rollback", returnUrl: SHOP }, { tab: { id: 5, url: SCAM } });
+      move(60.2, SHOP, "link", SCRIPT);
+      mock.dispatchRuntimeMessage({ type: "ns-ready", opener: false }, { tab: { id: 9 } });
+      expect(move(120, SCAM, "link", SCRIPT)).toBe(true);
+    });
+
     it("does not send the old tab back to a site for a click that opened a new tab", async () => {
       const { mock, move, click } = await boot();
       const AD = "https://ad.test/";

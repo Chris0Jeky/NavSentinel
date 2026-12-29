@@ -1554,6 +1554,8 @@ function onCommittedHandler(details: chrome.webNavigation.WebNavigationTransitio
   }
 
   lastCommittedByTab.set(tabId, entry);
+  // A site that is undone loses its place.
+  dropLater();
 
   const suppressUntil = suppressUntilByTab.get(tabId) ?? 0;
   if (now <= suppressUntil) { swState.persistAll(); return; }
