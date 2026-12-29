@@ -83,6 +83,7 @@ import {
 } from "../extension/src/content/credential_guard_model";
 import { analyzePageContent } from "../extension/src/content/content_analyzer";
 import { checkSRI } from "../extension/src/content/sri_checker";
+import { onApprovedSubmit } from "../extension/src/content/approved_submit";
 
 const mockGetSettings = vi.mocked(getCredentialSettings);
 const mockGetTrusted = vi.mocked(getTrustedDomains);
@@ -347,6 +348,58 @@ describe("credential_guard", () => {
       Object.defineProperty(password, name, { value: name === "type" ? "text" : true, configurable: true });
       expect((await dispatchSubmit(form)).defaultPrevented).toBe(true);
       expect(mockShowModal).toHaveBeenCalled();
+    });
+
+    it("tells the page guard about an approved address before it sends the form, and only then", async () => {
+      const steps: string[] = [];
+      onApprovedSubmit(async (url) => {
+        steps.push(`grant ${url}`);
+        await Promise.resolve();
+        steps.push("granted");
+      });
+      try {
+        for (const choice of ["cancel", "proceed_once"]) {
+          const form = createPasswordForm("https://evil.com/collect");
+          mockShowModal.mockResolvedValue(choice);
+          stubRequestSubmit(form, () => steps.push("sent"));
+          await dispatchSubmit(form);
+        }
+        expect(steps).toEqual(["grant https://evil.com/collect", "granted", "sent"]);
+      } finally {
+        onApprovedSubmit(async () => {});
+      }
+    });
+
+    it("does not send a form that moved while the page guard was told", async () => {
+      mockGetRegDomain.mockImplementation((host: string) => host);
+      mockNormalizeHost.mockImplementation((host: string) => host);
+      const form = createPasswordForm("https://evil.com/collect");
+      onApprovedSubmit(async () => { form.setAttribute("action", "https://elsewhere.test/"); });
+      try {
+        mockShowModal.mockResolvedValue("proceed_once");
+        const sent = vi.fn();
+        stubRequestSubmit(form, sent);
+        await dispatchSubmit(form);
+        expect(sent).not.toHaveBeenCalled();
+      } finally {
+        onApprovedSubmit(async () => {});
+      }
+    });
+
+    it("sends the pressed button's value when the page switched the button off meanwhile", async () => {
+      const send = async (before: boolean, during: boolean): Promise<[sentOn: boolean, onAfter: boolean]> => {
+        const form = createPasswordForm("https://evil.com/collect");
+        const button = form.appendChild(document.createElement("button"));
+        button.disabled = before;
+        let sentOn = false;
+        stubRequestSubmit(form, () => { sentOn = !button.disabled; });
+        mockShowModal.mockImplementation(async () => { button.disabled = during; return "proceed_once"; });
+        await dispatchSubmit(form, button);
+        return [sentOn, !button.disabled];
+      };
+      expect(await send(false, true), "switched off after the click").toEqual([true, false]);
+      expect(await send(false, false), "left on").toEqual([true, true]);
+      expect(await send(true, true), "off from the start").toEqual([false, false]);
     });
 
     it("reads the real submitter form association when resuming", async () => {

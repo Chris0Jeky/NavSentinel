@@ -22,6 +22,9 @@ const PIP = `<video id="v" muted playsinline width="160" height="90"></video><bu
   c.getContext("2d").fillRect(0, 0, 160, 90);
   v.srcObject = c.captureStream(); v.play(); pip.onclick = () => v.requestPictureInPicture();</script>`;
 
+/** What the fixture received, form by form. */
+const bodies: string[] = [];
+
 async function withPrompt(
   run: (page: Page, posts: () => number, context: BrowserContext) => Promise<void>, body = LOGIN,
 ): Promise<void> {
@@ -42,10 +45,14 @@ async function withPrompt(
       } });
     }, SUITE_SETTINGS_KEY);
     let posts = 0;
+    bodies.length = 0;
     await context.route("http://victim.test/**", (route) => route.fulfill({ contentType: "text/html", body }));
     await context.route("http://player.test/**", (route) => route.fulfill({ contentType: "text/html", body: PIP }));
     await context.route("http://collector.test/**", async (route) => {
-      if (route.request().method() === "POST") posts++;
+      if (route.request().method() === "POST") {
+        posts++;
+        bodies.push(route.request().postData() ?? "");
+      }
       await route.fulfill({ contentType: "text/html", body: "<p>Fixture received</p>" });
     });
     const page = await context.newPage();
@@ -198,6 +205,31 @@ test("a Picture-in-Picture window from the page blocks approval in the window (#
     await decideInReviewWindow(page, "Proceed once");
     await expect.poll(posts).toBe(1);
   }, LOGIN + PIP);
+});
+
+test("a page that checks the form and sends it by script is not held again after a slow approval @regression", async () => {
+  test.setTimeout(90_000);
+  // Usual on pages with a captcha: the submit handler stops the form, checks, and calls form.submit().
+  await withPrompt(async (page, posts) => {
+    await clickModalButton(page, "Review");
+    const review = await waitForReviewWindow(page);
+    await review.waitForTimeout(7_000); // Longer than any click in the page counts.
+    await decideInReviewWindow(page, "Proceed once");
+    await expect.poll(posts, { timeout: 10_000 }).toBe(1);
+    await expect(page).toHaveURL("http://collector.test/collect");
+  }, `${LOGIN}<script>
+    const form = document.forms[0];
+    form.addEventListener("submit", (e) => { e.preventDefault(); setTimeout(() => form.submit(), 800); });</script>`);
+});
+
+test("a sign-in keeps the value of a button that switches itself off after the click @regression", async () => {
+  test.setTimeout(90_000);
+  await withPrompt(async (page, posts) => {
+    await expect(page.locator("#go")).toBeDisabled();
+    await clickModalButton(page, "Proceed once");
+    await expect.poll(posts, { timeout: 10_000 }).toBe(1);
+    expect(bodies[0]).toContain("op=signin");
+  }, LOGIN.replace('id="go"', 'id="go" name="op" value="signin" onclick="setTimeout(() => { this.disabled = true; })"'));
 });
 
 test("a sign-in that opens a new tab is still sent after a slow approval (#601) @regression", async () => {

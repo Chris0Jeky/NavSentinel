@@ -24,9 +24,12 @@ import {
 } from "./password_field";
 import { addPersistentListener, documentRewritten } from "./persistent_listener";
 import { isAuthCodePaste } from "./consentfix";
+import { allowApprovedSubmit } from "./approved_submit";
 import { domAttribute, domProperty } from "./dom_access";
 
 const allowNextSubmit = new WeakSet<HTMLFormElement>();
+/** Buttons that were on when their submit was held. Many pages switch theirs off right after a click. */
+const pressedWhileOn = new WeakSet<HTMLElement>();
 
 // The phishing-content fingerprints are read only after a password submit has
 // been held and the async settings reads are done, so they load lazily and stay
@@ -333,6 +336,10 @@ function resumeSubmit(
   };
   resumeBinding = binding;
   resumedTo.set(form, binding.approved[0]);
+  // The browser leaves a button that is off out of what it sends, and then the server may not
+  // know what was asked. It was on when the person pressed it.
+  const switchedOff = !!submitter && pressedWhileOn.delete(submitter) && domAttribute(submitter, "disabled") !== null;
+  if (switchedOff) Element.prototype.removeAttribute.call(submitter, "disabled");
 
   try {
     HTMLFormElement.prototype.requestSubmit.call(form, submitter);
@@ -374,6 +381,7 @@ function resumeSubmit(
     allowNextSubmit.delete(form);
     resumeBinding = null;
     settleResumeBinding(binding);
+    if (switchedOff) Element.prototype.setAttribute.call(submitter, "disabled", "");
   }
 }
 
@@ -438,6 +446,7 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
 
   evt.preventDefault();
   evt.stopImmediatePropagation();
+  if (submitter && domAttribute(submitter, "disabled") === null) pressedWhileOn.add(submitter);
 
   // #227.4: once the native submit is cancelled, an unexpected error before a
   // decision must fail OPEN (resume) rather than silently brick a legitimate
@@ -664,7 +673,9 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
       }).catch((e) => { console.warn("[NavSentinel] event log append failed (cred_trust_domain/dest):", e); });
     }
 
-    // Required for the trust_site/trust_dest paths: the addTrustedDomain awaits above yield
+    await allowApprovedSubmit(assessedActionUrl).catch(() => {});
+
+    // Required because the grant above, and the addTrustedDomain awaits before it, yield
     // the event loop (chrome.storage), so page JS can swap the form action AFTER the earlier
     // re-check (before the trust writes) but BEFORE this resume — a TOCTOU on the extension's
     // core security boundary. Re-validate one last time: blockIfActionMutated reads the live
@@ -672,9 +683,8 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
     // then runs with no further await — so only microtasks (never page macrotasks / event
     // handlers) can run between the read and the submit, leaving no window to swap the action.
     // The trust write still happens first (an approved domain is persisted before the submit
-    // navigates away); this only gates the resume on the destination the user approved. On
-    // the allow_once/proceed_once paths there is no await between the two gates, so this is a
-    // harmless no-op. A throw here cannot fail open: `decided` is already true, so the catch
+    // navigates away); this only gates the resume on the destination the user approved.
+    // A throw here cannot fail open: `decided` is already true, so the catch
     // below refuses to resume. (#339)
     if (await blockIfActionMutated(form, submitter, assessedActionUrl, pageSite, risk.page.url)) {
       return;
