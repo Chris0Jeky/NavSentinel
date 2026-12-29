@@ -22,11 +22,8 @@ import {
 } from "../extension/src/content/main_guard_constants";
 // The real pre-bridge buffer + its real priority/floodable classifiers, so the #302
 // composed regression below exercises the production queue policy, not a mirror of it.
-import {
-  OutboundQueue,
-  isMainGuardAlertType,
-  isFloodableAlertType,
-} from "../extension/src/content/bridge_outbound";
+import { OutboundQueue } from "../extension/src/content/bridge_outbound";
+import { isMainGuardAlertType, isFloodableAlertType } from "../extension/src/content/main_guard_alerts";
 
 // The two decisions use only these captured invokers.
 const natives = {

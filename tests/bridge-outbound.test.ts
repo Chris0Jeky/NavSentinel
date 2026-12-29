@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { OutboundQueue, type OutboundMessage } from "../extension/src/content/bridge_outbound";
 import {
-  OutboundQueue,
   coalesceKeyForMainGuardMessage,
   isMainGuardAlertType,
   isFloodableAlertType,
-  type OutboundMessage,
-} from "../extension/src/content/bridge_outbound";
+} from "../extension/src/content/main_guard_alerts";
 import {
   MAX_PENDING_OUTBOUND,
   RESERVED_SCARCE_OUTBOUND_SLOTS,

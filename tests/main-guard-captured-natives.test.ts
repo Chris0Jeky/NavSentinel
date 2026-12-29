@@ -202,7 +202,7 @@ describe("document-start natives used by actual MAIN guard functions", () => {
 
   it("keeps shared URL/gesture decisions and buffered bridge messages intact after array tampering", () => {
     const context = realm();
-    for (const file of ["main_guard_helpers", "bridge_outbound"]) {
+    for (const file of ["main_guard_helpers", "bridge_outbound", "main_guard_alerts"]) {
       const code = ts.transpileModule(readFileSync(`extension/src/content/${file}.ts`, "utf8"), {
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
       }).outputText;
@@ -220,14 +220,15 @@ describe("document-start natives used by actual MAIN guard functions", () => {
               '/sink', '_top', location.href, natives) === false &&
             exports.pruneTimestampWindow([1, 2, 99, 100], 100, 10, 1, natives)[0] === 100;
         `, context)).toBe(true);
+      } else if (file === "main_guard_alerts") {
+        expect(vm.runInContext("exports.isMainGuardAlertType('ns-allow-target-nav', natives)", context)).toBe(true);
       } else {
         expect(vm.runInContext(`
           const queue = new exports.OutboundQueue(4, 1, natives.define);
           queue.enqueue({ type: 'ns-nav-blocked' }, true);
           queue.enqueue({ type: 'ns-pong' });
           const drained = queue.drain().items;
-          drained.length === 2 && drained[0].type === 'ns-nav-blocked' && drained[1].type === 'ns-pong' &&
-            exports.isMainGuardAlertType('ns-allow-target-nav', natives);
+          drained.length === 2 && drained[0].type === 'ns-nav-blocked' && drained[1].type === 'ns-pong';
         `, context)).toBe(true);
       }
     }

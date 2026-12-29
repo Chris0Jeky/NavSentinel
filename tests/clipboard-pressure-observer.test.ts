@@ -4,9 +4,10 @@ import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { OutboundQueue } from "../extension/src/content/bridge_outbound";
 import {
-  OutboundQueue, coalesceKeyForMainGuardMessage, isMainGuardAlertType, isFloodableAlertType,
-} from "../extension/src/content/bridge_outbound";
+  coalesceKeyForMainGuardMessage, isMainGuardAlertType, isFloodableAlertType,
+} from "../extension/src/content/main_guard_alerts";
 import { looksLikeCommand } from "../extension/src/content/command_keywords";
 import {
   buildClipboardPressureObservedBundle, instrumentClipboardQueue,

@@ -80,6 +80,37 @@ function requireBuildScript(): Plugin {
   };
 }
 
+const PRELOAD_HELPER_ID = "\0vite/preload-helper.js";
+
+/**
+ * Vite wraps every import() in a helper that preloads the chunk's dependencies. With
+ * `modulePreload: false` there are none to preload, so the helper only costs bytes and
+ * dispatches a `vite:preloadError` event on the page when an import fails. Ship a plain
+ * call instead, and stop the build if a wrapped import ever does have dependencies.
+ */
+function plainDynamicImports(): Plugin {
+  return {
+    name: "navsentinel-plain-dynamic-imports",
+    apply: "build",
+    enforce: "pre",
+    load(id) {
+      return id === PRELOAD_HELPER_ID ? "export const __vitePreload = (load) => load();" : null;
+    },
+    writeBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        // The table of files an import() must load first, stylesheets included.
+        if (chunk.code.includes("__vite__mapDeps")) {
+          throw new Error(`${chunk.fileName}: an import() needs Vite's preload helper, which this build leaves out`);
+        }
+        if (chunk.code.includes("vite:preloadError")) {
+          throw new Error(`${chunk.fileName}: Vite's preload helper is back; update PRELOAD_HELPER_ID`);
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   root: "extension",
   resolve: {
@@ -101,7 +132,7 @@ export default defineConfig({
       ),
     },
   },
-  plugins: [profileAssets(profile), crx({ manifest: profiledManifest }), stripHtmlIndentation(), requireBuildScript()],
+  plugins: [plainDynamicImports(), profileAssets(profile), crx({ manifest: profiledManifest }), stripHtmlIndentation(), requireBuildScript()],
   build: {
     outDir: "dist",
     emptyOutDir: true,
