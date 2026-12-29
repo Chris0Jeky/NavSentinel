@@ -334,12 +334,18 @@ function resumeSubmit(
     submitter,
     approved: resolveDestination(form, submitter)
   };
+  // The browser leaves a button that is off out of what it sends, and then the server may not
+  // know what was asked. It was on when the person pressed it, so it is on again for this task.
+  // Only now: a page can notice this at once, and the approved destination is on record.
+  if (submitter && pressedWhileOn.delete(submitter) && domAttribute(submitter, "disabled") !== null) {
+    Element.prototype.removeAttribute.call(submitter, "disabled");
+    queueMicrotask(() => {
+      // A page that stopped the form may have switched the button on for another try: leave it on.
+      if (!binding.event?.defaultPrevented) Element.prototype.setAttribute.call(submitter, "disabled", "");
+    });
+  }
   resumeBinding = binding;
   resumedTo.set(form, binding.approved[0]);
-  // The browser leaves a button that is off out of what it sends, and then the server may not
-  // know what was asked. It was on when the person pressed it.
-  const switchedOff = !!submitter && pressedWhileOn.delete(submitter) && domAttribute(submitter, "disabled") !== null;
-  if (switchedOff) Element.prototype.removeAttribute.call(submitter, "disabled");
 
   try {
     HTMLFormElement.prototype.requestSubmit.call(form, submitter);
@@ -381,8 +387,6 @@ function resumeSubmit(
     allowNextSubmit.delete(form);
     resumeBinding = null;
     settleResumeBinding(binding);
-    // A page that stopped the form may have switched the button on for another try: leave it on.
-    if (switchedOff && !binding.event?.defaultPrevented) Element.prototype.setAttribute.call(submitter, "disabled", "");
   }
 }
 
@@ -444,10 +448,10 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
   if (cachedCredMode === "off") return;
 
   const submitter = evt.submitter;
+  if (submitter && domAttribute(submitter, "disabled") === null) pressedWhileOn.add(submitter);
 
   evt.preventDefault();
   evt.stopImmediatePropagation();
-  if (submitter && domAttribute(submitter, "disabled") === null) pressedWhileOn.add(submitter);
 
   // #227.4: once the native submit is cancelled, an unexpected error before a
   // decision must fail OPEN (resume) rather than silently brick a legitimate
