@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { crc32 } from "node:zlib";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -16,23 +17,6 @@ const ZIP_MAX_UINT32 = 0xffffffff;
 const REGULAR_FILE_MODE = (0o100644 << 16) >>> 0;
 const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const UNSAFE_ARCHIVE_CHARACTER = /[\u0000-\u001f\u007f\\:*?"<>|]/u;
-
-const crcTable = new Uint32Array(256);
-for (let index = 0; index < crcTable.length; index += 1) {
-  let value = index;
-  for (let bit = 0; bit < 8; bit += 1) {
-    value = (value & 1) !== 0 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-  }
-  crcTable[index] = value >>> 0;
-}
-
-function crc32(bytes) {
-  let value = 0xffffffff;
-  for (const byte of bytes) {
-    value = crcTable[(value ^ byte) & 0xff] ^ (value >>> 8);
-  }
-  return (value ^ 0xffffffff) >>> 0;
-}
 
 function isInside(root, candidate) {
   const relative = path.relative(root, candidate);

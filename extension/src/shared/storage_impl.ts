@@ -625,12 +625,15 @@ function normalizeTrustedDomain(value: unknown): string {
   const trimmed = value.trim();
   if (!trimmed) return "";
 
+  // hostForUrl brackets a bare IPv6 literal, the form normalizeHost emits and
+  // storage keeps (#208 R2). It has to be bracketed before any parsing: on its
+  // own, "fd00::1" reads as the URL scheme "fd00:" with no hostname.
+  const bracketed = hostForUrl(trimmed);
   const parsed =
-    safeUrlParse(trimmed) ??
-    // hostForUrl re-brackets a bare IPv6 literal so the authority parses; since
-    // normalizeHost emits IPv6 unbracketed, a persisted "2001:db8::1" must
-    // round-trip back through this fallback without being dropped (#208 R2).
-    (trimmed.includes("://") ? null : safeUrlParse(`https://${hostForUrl(trimmed)}`));
+    bracketed !== trimmed
+      ? safeUrlParse(`https://${bracketed}`)
+      : safeUrlParse(trimmed) ??
+        (trimmed.includes("://") ? null : safeUrlParse(`https://${trimmed}`));
   const host = parsed?.hostname;
   if (!host) return "";
   const normalized = normalizeHost(host);

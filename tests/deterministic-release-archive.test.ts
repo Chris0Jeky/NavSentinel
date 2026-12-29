@@ -69,6 +69,30 @@ afterEach(() => {
 });
 
 describe("deterministic release archive", () => {
+  it("writes ZIP CRC-32 in both headers, including empty data and high-bit bytes", () => {
+    const root = makeTemporaryDirectory();
+    const src = path.join(root, "input");
+    fs.mkdirSync(src);
+    const examples = [
+      { name: "a.bin", bytes: Buffer.alloc(0), crc: 0 },
+      { name: "b.bin", bytes: Buffer.from("123456789"), crc: 0xcbf43926 },
+      { name: "c.bin", bytes: Buffer.from(Array.from({ length: 256 }, (_, i) => i)), crc: 0x29058c73 },
+    ];
+    for (const e of examples) fs.writeFileSync(path.join(src, e.name), e.bytes);
+    const archive = path.join(root, "sample.zip");
+    createDeterministicZip(src, archive);
+    const bytes = fs.readFileSync(archive);
+    let central = bytes.readUInt32LE(bytes.length - 6);
+    for (const e of examples) {
+      const local = bytes.readUInt32LE(central + 42);
+      expect(bytes.readUInt32LE(central + 16)).toBe(e.crc);
+      expect(bytes.readUInt32LE(local + 14)).toBe(e.crc);
+      const length = bytes.readUInt16LE(central + 28);
+      expect(bytes.subarray(central + 46, central + 46 + length).toString()).toBe(e.name);
+      central += 46 + length;
+    }
+  });
+
   it("emits identical sorted bytes after source mtimes and creation order change", () => {
     const root = makeTemporaryDirectory();
     const source = path.join(root, "dist");

@@ -96,7 +96,18 @@ beforeAll(async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
 });
 
+// The page warns at most once in ten seconds, so each test starts a minute after the last.
+const realNow = Date.now;
+let minutes = 0;
+beforeEach(() => {
+  minutes++;
+  Date.now = () => realNow() + minutes * 60_000;
+  vi.clearAllMocks();
+  document.body.innerHTML = LURE;
+});
+
 afterAll(() => {
+  Date.now = realNow;
   globalThis.nsMainPort = undefined;
   channel.port1.close();
   vi.unstubAllGlobals();
@@ -119,6 +130,8 @@ describe("ClickFix clipboard neutralizer wiring (#1169)", () => {
   });
 
   it("never sends a benign receipt to the neutralizer, even after a command write", async () => {
+    sendWrite(true);
+    await waitFor(() => onClickFixReceipt.mock.calls.length === 1, "neutralizer call");
     sendWrite(false);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(onClickFixReceipt).toHaveBeenCalledTimes(1);
@@ -142,7 +155,6 @@ describe("later looks after a copied command", () => {
 
   beforeEach(() => {
     timers.length = 0;
-    onClickFixReceipt.mockClear();
     document.body.innerHTML = "<p>Nothing to see</p>";
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     const real = globalThis.setTimeout;

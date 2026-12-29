@@ -4,7 +4,7 @@ import { installMainWorldNatives, takeGuardPort } from "./helpers/main-world-nat
 
 /**
  * The real guard while the isolated world is still loading, then after the mode
- * arrives. Tests run in order: the mode is unknown until the test that sends it.
+ * arrives. Tests always run in order: the mode is unknown until the test that sends it.
  * Dispatched click events are in popup-tricks.spec.ts: happy-dom events lack the
  * prototype getters the guard reads.
  */
@@ -69,7 +69,7 @@ afterAll(() => {
   port.close();
 });
 
-describe("before the mode is known", () => {
+describe("the guard before and after the mode arrives", { shuffle: false }, () => {
   it("holds a plain new-tab link in the document, which nothing else judges yet", async () => {
     link("_blank", true).click();
     expect(click).not.toHaveBeenCalled();
@@ -115,64 +115,64 @@ describe("before the mode is known", () => {
     await send("ns-allow-action", { id: second!.id });
     expect(open).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("scripted clicks on links, with the mode known", () => {
-  it("leaves a plain new-tab link in the document to the isolated world", async () => {
-    click.mockClear();
-    link("_blank", true).click();
-    expect(click).toHaveBeenCalledTimes(1);
-    expect(await held()).toEqual([]);
+  describe("scripted clicks on links, with the mode known", () => {
+    it("leaves a plain new-tab link in the document to the isolated world", async () => {
+      click.mockClear();
+      link("_blank", true).click();
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(await held()).toEqual([]);
+    });
+
+    it.each([
+      ["named window in the document", () => link("ad1", true).click()],
+      ["link outside the document", () => link("_blank", false).click()],
+      ["content of a web component inside a link", () => {
+        const host = document.createElement("div");
+        const inner = document.createElement("span");
+        host.attachShadow({ mode: "open" }).append(inner);
+        const anchor = link("_blank", false);
+        anchor.append(host);
+        inner.click();
+      }],
+    ])("holds a %s", async (_name, act) => {
+      click.mockClear();
+      act();
+      expect(click).not.toHaveBeenCalled();
+      expect(await held()).toEqual([expect.objectContaining({ kind: "window_open", url: AD })]);
+    });
   });
 
-  it.each([
-    ["named window in the document", () => link("ad1", true).click()],
-    ["link outside the document", () => link("_blank", false).click()],
-    ["content of a web component inside a link", () => {
-      const host = document.createElement("div");
-      const inner = document.createElement("span");
-      host.attachShadow({ mode: "open" }).append(inner);
-      const anchor = link("_blank", false);
-      anchor.append(host);
-      inner.click();
-    }],
-  ])("holds a %s", async (_name, act) => {
-    click.mockClear();
-    act();
-    expect(click).not.toHaveBeenCalled();
-    expect(await held()).toEqual([expect.objectContaining({ kind: "window_open", url: AD })]);
-  });
-});
+  describe("forms that open a window", () => {
+    function form(target: string): HTMLFormElement {
+      const element = document.createElement("form");
+      element.action = AD;
+      element.target = target;
+      document.body.append(element);
+      return element;
+    }
 
-describe("forms that open a window", () => {
-  function form(target: string): HTMLFormElement {
-    const element = document.createElement("form");
-    element.action = AD;
-    element.target = target;
-    document.body.append(element);
-    return element;
-  }
+    it("judges the submitter's target, not a frame the form itself names", async () => {
+      const frame = document.createElement("iframe");
+      frame.name = "player";
+      document.body.append(frame);
+      const element = form("player");
+      const button = document.createElement("button");
+      button.setAttribute("formtarget", "_blank");
+      element.append(button);
+      await send("ns-allow", { allowOpen: false, allowRedirect: true });
+      element.requestSubmit(button);
+      expect(requestSubmit).not.toHaveBeenCalled();
+      expect(await held()).toEqual([expect.objectContaining({ kind: "form_request_submit" })]);
+    });
 
-  it("judges the submitter's target, not a frame the form itself names", async () => {
-    const frame = document.createElement("iframe");
-    frame.name = "player";
-    document.body.append(frame);
-    const element = form("player");
-    const button = document.createElement("button");
-    button.setAttribute("formtarget", "_blank");
-    element.append(button);
-    await send("ns-allow", { allowOpen: false, allowRedirect: true });
-    element.requestSubmit(button);
-    expect(requestSubmit).not.toHaveBeenCalled();
-    expect(await held()).toEqual([expect.objectContaining({ kind: "form_request_submit" })]);
-  });
-
-  it("does not believe a window name the page defined itself", async () => {
-    Object.defineProperty(window, "name", { value: "ad", configurable: true });
-    const element = form("ad");
-    await send("ns-allow", { allowOpen: false, allowRedirect: true });
-    element.requestSubmit();
-    expect(requestSubmit).not.toHaveBeenCalled();
-    expect(await held()).toHaveLength(1);
+    it("does not believe a window name the page defined itself", async () => {
+      Object.defineProperty(window, "name", { value: "ad", configurable: true });
+      const element = form("ad");
+      await send("ns-allow", { allowOpen: false, allowRedirect: true });
+      element.requestSubmit();
+      expect(requestSubmit).not.toHaveBeenCalled();
+      expect(await held()).toHaveLength(1);
+    });
   });
 });
