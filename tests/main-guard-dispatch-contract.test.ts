@@ -217,6 +217,8 @@ describe("native navigation dispatch through real main_guard", () => {
       const types = messages.slice(start).map((message) => message.type);
       // The worker judges the move, as it does for location.href.
       expect(types).not.toContain("ns-allow-target-nav");
+      // Nor does it count as a window for the double-click guard.
+      expect(types).not.toContain("ns-dblclick-window-open");
       return [open.mock.calls.length, types.filter((type) => type === "ns-nav-blocked").length];
     };
     for (const target of ["_self", "_SELF", "_top", "_parent"]) expect(await count(target), target).toEqual([1, 0]);

@@ -1195,8 +1195,11 @@ function patchedOpen(
     postAllowed("window_open", url, target);
     // Like a form (#1155): a frame that moves itself authorizes nothing for the tab. A page that
     // moves its own tab is judged by the worker, as it is for location.href.
-    if (!ownWindow) notifyAllowedTarget(url);
-    recordWindowOpen();
+    // It opens nothing either, so it leaves the double-click guard's evidence alone.
+    if (!ownWindow) {
+      notifyAllowedTarget(url);
+      recordWindowOpen();
+    }
     return callNativeOpen(receiver, url, target, features);
   }
 
