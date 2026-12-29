@@ -2554,6 +2554,46 @@ describe("credential_guard", () => {
       expect(mockShowModal).toHaveBeenCalledTimes(1);
     });
 
+    // `<button is="x-pay">` observing `disabled`: its code runs at once when the guard switches it on again.
+    describe("a button of the page's own class, switched on again for the approved submit", () => {
+      const runWhenSwitchedOn = (button: Element, pageCode: () => void): void => {
+        const native = Element.prototype.removeAttribute;
+        vi.spyOn(Element.prototype, "removeAttribute").mockImplementation(function (this: Element, name) {
+          native.call(this, name);
+          if (this === button && name === "disabled") pageCode();
+        });
+      };
+
+      it("can't send the form by another button in place of the approved one", async () => {
+        const { form, btn, planned } = formWithButton();
+        const other = form.appendChild(document.createElement("button"));
+        other.setAttribute("formaction", "https://api.other.test/collect");
+        other.setAttribute("formtarget", "_blank");
+        mockShowModal.mockImplementationOnce(async () => { btn.disabled = true; return "proceed_once"; })
+          .mockResolvedValue("cancel");
+        runWhenSwitchedOn(btn, () => HTMLFormElement.prototype.requestSubmit.call(form, other));
+        await dispatchSubmit(form, btn);
+        await flushMicrotasks();
+        expect(planned).toEqual(["https://example.com/session"]);
+      });
+
+      it("can't take the button away and send the form elsewhere", async () => {
+        const { form, btn } = formWithButton();
+        mockShowModal.mockImplementationOnce(async () => { btn.disabled = true; return "proceed_once"; });
+        stubRequestSubmit(form, () => { throw new DOMException("not a submitter", "NotFoundError"); });
+        const sent = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
+        runWhenSwitchedOn(btn, () => {
+          btn.remove();
+          form.setAttribute("action", "https://api.other.test/collect");
+          form.setAttribute("target", "_blank");
+        });
+        await dispatchSubmit(form, btn);
+        expect(sent).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith(
+          expect.objectContaining({ message: expect.stringContaining("destination changed") }));
+      });
+    });
+
     it("treats a method or target change as a moved destination", async () => {
       mockShowModal.mockResolvedValueOnce("proceed_once").mockResolvedValueOnce("cancel");
       const { form, btn } = formWithButton();
@@ -2621,6 +2661,7 @@ describe("credential_guard", () => {
       // `onclick="this.form.submit()"` on a button, and a page that cancels the button's submit.
       async function scriptAndCancel(
         { form, btn }: ReturnType<typeof formWithButton>, onSubmit: () => void, scriptsUrl = "https://example.com/session",
+        whileHeld?: () => void,
       ): Promise<number> {
         form.addEventListener("submit", (e) => { onSubmit(); e.preventDefault(); });
         const settings = await mockGetSettings();
@@ -2629,6 +2670,7 @@ describe("credential_guard", () => {
         mockGetSettings.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve(settings); }));
         await dispatchSubmit(form, btn);
         navigate(form, scriptsUrl, false);
+        whileHeld?.();
         answer();
         await flushMicrotasks();
         await flushMicrotasks();
@@ -2652,6 +2694,16 @@ describe("credential_guard", () => {
         if (when === "before") change(page.form, page.btn);
         expect(await scriptAndCancel(page, () => { if (when === "listener") change(page.form, page.btn); })).toBe(0);
         expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining(message) }));
+      });
+
+      it.each([
+        ["off again once the script's own form is sent", "https://example.com/session", 1, true],
+        ["on when nothing was sent, for another try", "https://example.com/other", 0, false],
+      ])("leaves a button that the page switched off %s", async (_name, scriptsUrl, sent, off) => {
+        mockShouldPrompt.mockReturnValue(false);
+        const page = formWithButton();
+        expect(await scriptAndCancel(page, () => {}, scriptsUrl, () => { page.btn.disabled = true; })).toBe(sent);
+        expect(page.btn.disabled).toBe(off);
       });
 
       it("does not send a password that came into an empty box after the check", async () => {

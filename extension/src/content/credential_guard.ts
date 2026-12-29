@@ -274,6 +274,8 @@ type ResumeBinding = {
   moved?: boolean;
   /** It was let through because it had no password to send. */
   empty?: boolean;
+  /** Sent without its button after all (submitWithoutButton). */
+  sent?: boolean;
 };
 
 let resumeBinding: ResumeBinding | null = null;
@@ -362,6 +364,7 @@ function submitWithoutButton(b: ResumeBinding, scriptsUrl?: string, unchecked?: 
   }
   try {
     HTMLFormElement.prototype.submit.call(b.form);
+    b.sent = true;
   } catch (e) {
     console.warn("[NavSentinel] form submit fallback failed:", e);
   }
@@ -372,10 +375,6 @@ function resumeSubmit(
   submitter: HTMLElement | null,
   opts?: { allowUnsafeFallback?: boolean; empty?: boolean }
 ): void {
-  // requestSubmit re-dispatches the submit event SYNCHRONOUSLY; mark a one-shot
-  // bypass so our own handler lets that re-entrant event through (and consumes it
-  // via consumeAllowNext at the top of handleSubmit, before any await).
-  markAllowNext(form);
   const binding: ResumeBinding = {
     form,
     submitter,
@@ -384,14 +383,19 @@ function resumeSubmit(
   };
   // The browser leaves a button that is off out of what it sends, and then the server may not
   // know what was asked. It was on when the person pressed it, so it is on again for this task.
-  // Only now: a page can notice this at once, and the approved destination is on record.
+  // Only now, with the approved destination read, and before the form may pass: a button of the
+  // page's own class runs page code at once when this attribute goes.
   if (submitter && pressedWhileOn.delete(submitter) && domAttribute(submitter, "disabled") !== null) {
     Element.prototype.removeAttribute.call(submitter, "disabled");
     queueMicrotask(() => {
       // A page that stopped the form may have switched the button on for another try: leave it on.
-      if (!binding.event?.defaultPrevented) Element.prototype.setAttribute.call(submitter, "disabled", "");
+      if (!binding.event?.defaultPrevented || binding.sent) Element.prototype.setAttribute.call(submitter, "disabled", "");
     });
   }
+  // requestSubmit re-dispatches the submit event SYNCHRONOUSLY; mark a one-shot
+  // bypass so our own handler lets that re-entrant event through (and consumes it
+  // via consumeAllowNext at the top of handleSubmit, before any await).
+  markAllowNext(form);
   resumeBinding = binding;
   resumedTo.set(form, binding.approved[0]);
   // The page has its submit now, so its next one is new.
