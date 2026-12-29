@@ -462,6 +462,7 @@ function handleBridgeMessage(message: unknown): void {
     // Clipboard write metadata (ns-clipboard-write)
     ts?: number;
     contentLength?: number;
+    print?: number | false;
     looksLikeCommand?: boolean;
     // PushState abuse metadata (ns-pushstate-suspicious)
     reason?: string;
@@ -624,6 +625,7 @@ function handleBridgeMessage(message: unknown): void {
       ts: data.ts,
       contentLength: data.contentLength,
       looksLikeCommand: data.looksLikeCommand,
+      print: data.print,
     }, receivedAtMs);
     if (settings.defaultMode !== "off") {
       handleClickFixScan(data.looksLikeCommand === true);

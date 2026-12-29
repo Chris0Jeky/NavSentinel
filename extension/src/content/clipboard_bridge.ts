@@ -5,6 +5,7 @@ export interface ClipboardBridgeMetadata {
   ts?: unknown;
   contentLength?: unknown;
   looksLikeCommand?: unknown;
+  print?: unknown;
 }
 
 /**
@@ -20,5 +21,6 @@ export function recordClipboardBridgeWrite(
     ts: receiptTs,
     contentLength: typeof data.contentLength === "number" ? data.contentLength : -1,
     looksLikeCommand: data.looksLikeCommand === true,
+    ...(typeof data.print === "number" ? { print: data.print } : {}),
   });
 }

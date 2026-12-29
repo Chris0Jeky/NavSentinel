@@ -8,7 +8,7 @@ import { OutboundQueue } from "../extension/src/content/bridge_outbound";
 import {
   coalesceKeyForMainGuardMessage, isMainGuardAlertType, isFloodableAlertType,
 } from "../extension/src/content/main_guard_alerts";
-import { looksLikeCommand } from "../extension/src/content/command_keywords";
+import { commandPrint, looksLikeCommand } from "../extension/src/content/command_keywords";
 import {
   buildClipboardPressureObservedBundle, instrumentClipboardQueue,
   PRESSURE_OBSERVER_MARKER, PRESSURE_OBSERVER_PROPERTY, readClipboardPressureObserverMarker,
@@ -18,7 +18,7 @@ import {
 
 const source = fs.readFileSync("extension/src/content/main_guard.ts", "utf8");
 const file = ts.createSourceFile("main_guard.ts", source, ts.ScriptTarget.Latest, true);
-const functions = new Set(["postToIsolated", "flushPendingOutbound", "openBridge", "patchClipboard"]);
+const functions = new Set(["postToIsolated", "flushPendingOutbound", "openBridge", "patchClipboard", "recordClipboardWrite"]);
 const variables = new Set(["bridgePort", "bridgeSession", "bridgeOpen", "pendingOutbound", "stopped"]);
 const declarations = file.statements.filter((node) =>
   (ts.isFunctionDeclaration(node) && node.name && functions.has(node.name.text)) ||
@@ -56,7 +56,7 @@ function boot(regressed = false, observed = true, nativeWrite: (value: string) =
     MessageChannel: class { port1 = guardPort; port2 = new MessagePort(); },
     MessageEvent: class {},
     coalesceKeyForMainGuardMessage: regressed ? () => undefined : coalesceKeyForMainGuardMessage,
-    isMainGuardAlertType, isFloodableAlertType, looksLikeCommand,
+    isMainGuardAlertType, isFloodableAlertType, commandPrint, looksLikeCommand,
     MAX_PENDING_OUTBOUND: 32, RESERVED_SCARCE_OUTBOUND_SLOTS: 8,
     NS_SOURCE: "__navsentinel__", PROTOCOL_VERSION: 1, BRIDGE_EVENT: "ns-main-port", handleBridgeMessage: () => undefined,
     nativeClipboardWriteText: clipboard.writeText, nativeClipboardWrite: null,

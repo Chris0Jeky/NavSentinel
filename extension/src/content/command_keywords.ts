@@ -32,3 +32,13 @@ export const COMMAND_PATTERN =
 export function looksLikeCommand(text: string): boolean {
   return text.length >= 5 && COMMAND_PATTERN.test(text.replace(/[\^`"]/g, ""));
 }
+
+/**
+ * A number for a copied command, so that it can be told from another one without passing its text on.
+ * Blanks don't count: a page breaks a long command over lines that the copy joins.
+ */
+export function commandPrint(text: string): number {
+  let print = 0;
+  for (const letter of text.replace(/\s/g, "")) print = (print * 31 + letter.charCodeAt(0)) | 0;
+  return print;
+}

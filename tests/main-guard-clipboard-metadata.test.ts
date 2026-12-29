@@ -3,16 +3,19 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { describe, it } from "vitest";
+import { commandPrint } from "../extension/src/content/command_keywords";
 
 // Refactoring guard: execute the actual function and classifier. Browser APIs
 // are modeled here; native-engine compatibility has its own Playwright case.
 const source = readFileSync("extension/src/content/main_guard.ts", "utf8");
 const ast = ts.createSourceFile("guard.ts", source, ts.ScriptTarget.Latest, true);
+const receipt = ast.statements.find((node): node is ts.FunctionDeclaration =>
+  ts.isFunctionDeclaration(node) && node.name?.text === "recordClipboardWrite");
 const patch = ast.statements.find((node): node is ts.FunctionDeclaration =>
   ts.isFunctionDeclaration(node) && node.name?.text === "patchClipboard");
-assert.ok(patch);
+assert.ok(receipt && patch);
 const classifier = readFileSync("extension/src/content/command_keywords.ts", "utf8");
-const executable = ts.transpileModule(`${classifier}\n${patch.getText(ast)}\npatchClipboard();`, {
+const executable = ts.transpileModule(`${classifier}\n${receipt.getText(ast)}\n${patch.getText(ast)}\npatchClipboard();`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 
@@ -36,7 +39,7 @@ function boot(nativeWrite: () => Promise<void> = () => Promise.resolve(), stoppe
 const item = (text: string): Item => ({ types: ["text/plain"], getType: async () => ({ text: async () => text }) });
 const settle = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const expected = (length: number, command: boolean) => [{
-  type: "ns-clipboard-write", payload: { ts: 123, contentLength: length, looksLikeCommand: command },
+  type: "ns-clipboard-write", payload: { ts: 123, contentLength: length, looksLikeCommand: command, print: command && commandPrint("NS_INERT base64") },
 }];
 
 describe("clipboard successful-write metadata equivalence", () => {

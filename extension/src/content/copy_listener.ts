@@ -9,11 +9,11 @@
  * user's own choice, and classifying it would let prose that happens to hit a
  * command keyword raise a ClickFix alert on any page with an overlay.
  *
- * Privacy: the text is classified in place and dropped; only length + the
- * looksLikeCommand boolean are recorded. Nothing is stored or bridged.
+ * Privacy: the text is classified in place and dropped; only its length, the
+ * looksLikeCommand boolean and a number made from it (commandPrint) are recorded. Nothing is stored or bridged.
  */
 import { recordClipboardWrite } from "./clickfix_detector";
-import { looksLikeCommand } from "./command_keywords";
+import { commandPrint, looksLikeCommand } from "./command_keywords";
 
 /**
  * Record metadata for a copy event whose page listeners have already run.
@@ -30,7 +30,7 @@ export function recordCopyEvent(event: ClipboardEvent, now = Date.now()): number
   }
   if (!text) return 0;
   const command = looksLikeCommand(text);
-  recordClipboardWrite({ ts: now, contentLength: text.length, looksLikeCommand: command });
+  recordClipboardWrite({ ts: now, contentLength: text.length, looksLikeCommand: command, print: commandPrint(text) });
   // -1 for a command, else the trimmed length of the recorded non-command copy.
   return command ? -1 : text.trim().length;
 }

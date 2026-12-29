@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { describe, it } from "vitest";
+import { commandPrint } from "../extension/src/content/command_keywords";
 
 // Execute the shipped execCommand wrapper (#1166). happy-dom has no execCommand,
 // and other suites polyfill it on the instance, which would shadow the wrapper.
@@ -10,11 +11,13 @@ const source = readFileSync("extension/src/content/main_guard.ts", "utf8");
 const ast = ts.createSourceFile("guard.ts", source, ts.ScriptTarget.Latest, true);
 const capture = ast.statements.find((node) => ts.isVariableStatement(node)
   && node.getText(ast).includes("const nativeExecCommand ="));
+const receipt = ast.statements.find((node): node is ts.FunctionDeclaration =>
+  ts.isFunctionDeclaration(node) && node.name?.text === "recordClipboardWrite");
 const wrapper = ast.statements.find((node) => ts.isExpressionStatement(node)
   && node.getText(ast).startsWith('softPatchProto(documentPrototype, "execCommand"'));
-assert.ok(capture && wrapper, "production execCommand capture and wrapper must exist");
+assert.ok(receipt && capture && wrapper, "production execCommand capture and wrapper must exist");
 const classifier = readFileSync("extension/src/content/command_keywords.ts", "utf8");
-const executable = ts.transpileModule(`${classifier}\n${capture.getText(ast)}\n${wrapper.getText(ast)}`, {
+const executable = ts.transpileModule(`${classifier}\n${capture.getText(ast)}\n${receipt.getText(ast)}\n${wrapper.getText(ast)}`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 
@@ -47,7 +50,7 @@ describe("execCommand copy receipt (#1166)", () => {
     const h = boot("NS_INERT base64");
     assert.equal(Object.hasOwn(h.document, "execCommand"), false);
     assert.equal(Reflect.apply(h.Document.prototype.execCommand, h.document, ["copy"]), true);
-    assert.deepEqual(h.receipts, [{ type: "ns-clipboard-write", ts: 1, contentLength: 15, looksLikeCommand: true }]);
+    assert.deepEqual(h.receipts, [{ type: "ns-clipboard-write", ts: 1, contentLength: 15, looksLikeCommand: true, print: commandPrint("NS_INERT base64") }]);
   });
 
   it("reports cut, and converts a command object once so it cannot say copy only to the browser", () => {
@@ -71,7 +74,7 @@ describe("execCommand copy receipt (#1166)", () => {
   it("classifies the receiving document's selection, not the top window's", () => {
     const h = boot("NS_INERT base64");
     assert.equal(new h.Document().execCommand("copy"), true);
-    assert.deepEqual(h.receipts, [{ type: "ns-clipboard-write", ts: 1, contentLength: 14, looksLikeCommand: false }]);
+    assert.deepEqual(h.receipts, [{ type: "ns-clipboard-write", ts: 1, contentLength: 14, looksLikeCommand: false, print: false }]);
   });
 
   it("forwards the caller's receiver and reports nothing for other commands or failures", () => {

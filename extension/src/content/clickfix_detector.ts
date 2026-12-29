@@ -11,10 +11,10 @@
  *   3. Instruction text on the page matches ClickFix patterns
  *
  * Privacy: clipboard content is NEVER stored. Only metadata (length, whether
- * content looks command-like) is tracked.
+ * content looks command-like, a number to compare a command with) is tracked.
  */
 
-import { looksLikeCommand } from "./command_keywords";
+import { commandPrint, looksLikeCommand } from "./command_keywords";
 import { isExtensionOwnedOverlayElement } from "./extension_owned_overlay";
 import { own } from "./dom_access";
 import { matchProviderHostSrc, type ProviderHostEntry } from "../shared/iframe_provider";
@@ -28,6 +28,8 @@ export interface ClipboardWriteEvent {
   contentLength: number;
   /** Whether the content looks like a shell command */
   looksLikeCommand: boolean;
+  /** A command's commandPrint: tells it from another command without its text. */
+  print?: number;
 }
 
 const CLIPBOARD_EVENT_TTL_MS = 30_000;
@@ -118,6 +120,8 @@ const HUMAN_CHECK = new RegExp([
   // Chinese, Japanese and Korean.
   String.raw`不是[机機]器人|人[机機][验驗][证證]|(?:[验驗认認證证][证證明]|确认|確認|検証|証明)[^.。]{0,12}?(?:您|你|是)[^.。]{0,6}?(?:真人|人[类類])|人間である[^.。]{0,25}?(?:確認|検証|証明)|ロボットでは(?:ありません|ない)|사람(?:임|인지|입니다)[^.]{0,20}?(?:확인|인증|증명)|로봇(?:이|은)?\s*아[닙님닌]`,
 ].join("|"), "i");
+/** What a fake check says while it "runs", with no word on people. */
+const CHECKING = /verifying (?:that )?you|complete (?:the|this|these) verification|checking (?:your browser|if the site)/i;
 const SHELL_WORD = /terminal|powershell|терм[иі]нал|终端|終端|ターミナル|터미널/i;
 
 /**
@@ -143,6 +147,7 @@ const RUN_DIALOG_PATTERNS: RegExp[] = [
 const lone = (letter: string): string => `(?<![a-zà-ÿ])${letter}(?![a-zà-ÿ0-9])`;
 /** "Paste" as a step, or the keys for it: "Ctrl + V", "hold Ctrl and press V". */
 const PASTE_STEP = String.raw`\bpast(?:e|ing)\b|(?:\b(?:ctrl|control|strg|cmd|command|befehl|commande|comando)|⌘)[^.。]{0,30}?${lone("v")}|einf[üu]g|\bfüge[nr]?\b|\bcoll(?:ez|er?)\b|\bpeg(?:a|ue|ar)\b|\bcol(?:e|ar)\b|incoll|\bplak|wklej|встав|貼|粘贴|붙여`;
+const PASTE = new RegExp(PASTE_STEP, "i");
 const WINDOWS_KEY = String.raw`\bwin(?:dows)?[\s-]*(?:logo[\s-]*)?(?:key|button|tast|toets|キー|徽[标標]|[键鍵]|키)|(?:touches?|teclas?|tast[oi]|klawis\S{0,4}|клав[иі]ш\S{0,3})\s+(?:\S{1,8}\s+){0,3}?win(?:dows)?\b`;
 /** The Windows key and R in looser words: "Windows logo key + R", "hold the Windows key and press R". */
 const RUN_KEYS = String.raw`(?:${WINDOWS_KEY})[^.。]{0,50}?${lone("r")}|\bwin(?:dows)?["“”⊞\s\])]{0,4}(?:[+＋]|[иі]|та|[和と])\s*[\["“]?${lone("r")}|\bwin(?:dows)?\s+and\s+(?:the\s+)?r\s+keys?\b`;
@@ -185,7 +190,7 @@ const POPUP_STEPS_PATTERN = /press\s+ctrl\s*\+\s*v\b[^]{0,80}\benter\b|ctrl\s*\+
 
 /** A human check beside a paste step, for the shell or the Run box: neither alone says much. */
 const asksHumanToPaste = (text: string): boolean =>
-  (SHELL_WORD.test(text) || matchesAny(text, SHARED_RUN_PATTERNS)) && HUMAN_CHECK.test(text) && new RegExp(PASTE_STEP, "i").test(text);
+  (SHELL_WORD.test(text) || matchesAny(text, SHARED_RUN_PATTERNS)) && HUMAN_CHECK.test(text) && PASTE.test(text);
 
 /** "Open Terminal and paste": both steps, wherever they stand on the page. */
 function sendsToShell(text: string): boolean {
@@ -382,48 +387,81 @@ const POWERSHELL_NAME = /powershell(?!(?:\.exe)? (?:["'&/$%-]|\[[\w.]+\]::|\((?:
 /** What a lure's command does and a guide's does not: hide its window or its own words. */
 const HIDING_PATTERN = /base64|\bhidden\b|-w(?:in\w*)? h|-e(?:nc?\w*|c)? [\w+/=]{20}|mshta|certutil|\bxattr\b|\[char\]|\\x[0-9a-f]{2}/i;
 
+/** The prompt a guide draws before a command: "$ ", "PS C:\> ", "C:\>". */
+const PROMPT = /^\s*(?:[$#%>]|(?:PS )?[a-z]:\\[^>\n]{0,80}>)\s*/i;
+
+/** How much text is read in all to find the command, however a page nests its boxes. */
+const MAX_SHOWN_TEXT = 5_000_000;
+
+/** Drawn with a size to read it by, wherever on the page: people scroll, and tabs close. */
+function isShown(el: Element): boolean {
+  let box: Node | null = el;
+  while (box && !(box instanceof Element && getComputedStyle(box).display !== "contents")) box = nodeAround(box);
+  if (!box || !Element.prototype.checkVisibility.call(box, { checkOpacity: true, checkVisibilityCSS: true })) return false;
+  let { left, right, top, bottom } = Element.prototype.getBoundingClientRect.call(box);
+  for (let up: Node | null = box; up && !(up instanceof HTMLBodyElement); up = nodeAround(up)) {
+    if (!(up instanceof Element)) continue;
+    const { overflowX, overflowY, position } = getComputedStyle(up);
+    const around = Element.prototype.getBoundingClientRect.call(up);
+    if (/hidden|clip/.test(overflowX)) [left, right] = [Math.max(left, around.left), Math.min(right, around.right)];
+    if (/hidden|clip/.test(overflowY)) [top, bottom] = [Math.max(top, around.top), Math.min(bottom, around.bottom)];
+    if (/fixed|absolute/.test(position)) break; // may escape a clip further out
+  }
+  return right - left > 20 && bottom - top > 6 && right + scrollX > 0 && bottom + scrollY > 0;
+}
+
 /**
  * Whether the page shows the command it had the person copy, as a guide does: in its text or in a
- * copy field. The copied text is not known here, only its length. So a command of about that length
- * must be drawn, with room for a prompt or a "Copy" button beside it and for line breaks. One that
- * is kept hidden, or a harmless one shown in its place, does not count.
+ * copy field. 2: that very command. 1: one of about its length, as where the copy fills in a name;
+ * the steps around a shorter one don't count towards it.
+ * 0: none, or only one that isn't on show or that hides something.
  */
-function showsCopiedCommand(body: Element | null): boolean {
-  const length = recentClipboardWrites.filter((e) => e.looksLikeCommand).at(-1)?.contentLength ?? 0;
-  const fits = (text: string, el: Element): boolean => {
-    const size = text.trim().length;
-    if (size < length * 0.9 - 3 || size > length + 14 || !looksLikeCommand(text.replace(/\s+/g, " ").replace(POWERSHELL_NAME, "")) || HIDING_PATTERN.test(text)) return false;
-    // "display: contents" has no box of its own: the one around it decides.
-    let box: Element | null = el;
-    while (box && getComputedStyle(box).display === "contents") box = own(box, "parentElement");
-    return !!box && Element.prototype.checkVisibility.call(box, { checkOpacity: true, checkVisibilityCSS: true });
+function showsCopiedCommand(body: Element | null): number {
+  const copied = recentClipboardWrites.filter((e) => e.looksLikeCommand).at(-1);
+  const length = copied?.contentLength ?? 0;
+  let found = 0;
+  const look = (text: string, el: Element): boolean => {
+    if (text.length < length * 0.9 - 3 || HIDING_PATTERN.test(text) || !looksLikeCommand(text.replace(/\s+/g, " ").replace(POWERSHELL_NAME, ""))) return false;
+    const same = [text, text.replace(PROMPT, "")].some((shown) => commandPrint(shown) === copied!.print);
+    if ((same || (!found && text.trim().length <= length + 14 && !PASTE.test(text))) && isShown(el)) found = same ? 2 : 1;
+    return found === 2;
   };
   try {
     for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input:not([type=hidden]),textarea"))) {
-      if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && fits(field.value, field)) return true;
+      if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && look(field.value, field)) return 2;
     }
     const pieces: TextPiece[] = [];
     scannableText(body, MAX_LURE_TEXT, pieces);
     const seen = new Set<Node>();
+    let budget = MAX_SHOWN_TEXT;
     for (const { node } of pieces) {
       const around = node.parentNode;
-      if (around instanceof Element && node.nodeValue!.split("\n").some((line) => fits(line, around))) return true;
-      for (let el = around; el instanceof Element && !seen.has(el); el = own(el, "parentNode")) {
+      if (around instanceof Element && node.nodeValue!.split("\n").some((line) => look(line, around))) return 2;
+      for (let el = around; el instanceof Element && !seen.has(el) && budget > 0; el = own(el, "parentNode")) {
         seen.add(el);
         const text = own(el, "textContent") ?? "";
-        if (text.length > length + 200) break;
-        if (fits(text, el)) return true;
+        budget -= text.length;
+        if (text.length > length * 2 + 200) break;
+        if (look(text, el)) return 2;
+        // A "Copy" button may stand right in the command's box.
+        const buttons = Array.from(Element.prototype.querySelectorAll.call(el, "button"));
+        if (buttons.length && look(buttons.reduce((rest, button) => rest.replace(button.textContent ?? "", ""), text), el)) return 2;
       }
     }
   } catch {
     // Not shown, as far as can be told.
   }
-  return false;
+  return found;
 }
 
-/** A comment form asks for a human too. */
-const isCommentForm = (el: Element): boolean =>
-  el instanceof HTMLFormElement && !!Element.prototype.querySelector.call(el, "textarea");
+/** A blog's comment form asks for a human too. One with the steps or the command in it is none. */
+function isCommentForm(el: Element): boolean {
+  if (!(el instanceof HTMLFormElement)) return false;
+  const box = Element.prototype.querySelector.call(el, "textarea");
+  const text = scannableText(el, 5000);
+  return !!box && isShown(box) && !looksLikeCommand(text) && !SHELL_WORD.test(text) &&
+    !matchesAny(text, [...RUN_DIALOG_PATTERNS, ...SHARED_RUN_PATTERNS]) && !PASTE.test(text);
+}
 
 /**
  * The node a node is drawn in: a component's slot for the text it was given, the host for a
@@ -676,10 +714,15 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   const bothTexts = join(overlayText, bodyText);
 
   // The page is read for the command only once some wording is there.
-  let shown: boolean | undefined;
-  const showsIt = (): boolean => (shown ??= showsCopiedCommand(body));
+  let shown: number | undefined;
+  const showsIt = (): number => (shown ??= showsCopiedCommand(body));
   // The shared wordings say little beside a copy that is no known command either.
   const lacksCommand = (): boolean => hadCommandWrite && !showsIt();
+  // What the page says outside its comment forms.
+  let page: string | undefined;
+  const claimsHuman = (patterns: RegExp[]): boolean =>
+    matchesAny(overlayText, patterns) ||
+    matchesAny((page ??= scannableText(body, MAX_LURE_TEXT, undefined, (el) => !isCommentForm(el)).normalize("NFKC")), patterns);
 
   // Without an overlay a copied command needs lure wording beside it, so a longer page is
   // also searched for wording drawn where the person is looking.
@@ -693,7 +736,7 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
       runDialogOnScreen = isLureOnScreen(text, pieces, RUN_DIALOG_PATTERNS);
       stepsOnScreen = isLureOnScreen(text, pieces, SHARED_RUN_PATTERNS);
       captchaOnScreen = isLureOnScreen(text, pieces, CAPTCHA_PATTERNS) ||
-        (isLureOnScreen(text, pieces, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(text) && lacksCommand());
+        (isLureOnScreen(text, pieces, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(text) && lacksCommand() && claimsHuman(SHARED_CLAIM_PATTERNS));
     } catch {
       // The signals read above still count.
     }
@@ -703,10 +746,10 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   // trips, so it is the one (and only) signal suppressed when a real provider
   // CAPTCHA is present (#206 R2).
   const captchaText = captchaOnScreen || matchesAny(bothTexts, CAPTCHA_PATTERNS) ||
-    (matchesAny(bothTexts, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(bothTexts) && lacksCommand());
+    (matchesAny(bothTexts, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(bothTexts) && lacksCommand() && claimsHuman(SHARED_CLAIM_PATTERNS));
   const hasCaptchaText = !legitCaptcha && captchaText;
   // A page with a real check on it says such things too.
-  const humanPaste = !legitCaptcha && asksHumanToPaste(bothTexts) && lacksCommand();
+  const humanPaste = !legitCaptcha && asksHumanToPaste(bothTexts) && lacksCommand() && claimsHuman([HUMAN_CHECK]);
   const hasInstructionText = humanPaste || stepsOnScreen || runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
 
   // Build score from combination of signals.
@@ -726,9 +769,7 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
     ((matchesAny(overlayText, SHARED_RUN_PATTERNS) || POPUP_STEPS_PATTERN.test(overlayText) || matchesAny(bothTexts, RUN_DIALOG_PATTERNS)) && lacksCommand()) || humanPaste;
   // A guide shows the command it has people copy, and lures don't. There it is warned about and not
   // replaced, unless the page asks for a human anywhere but in its comment form.
-  const guide = (): boolean => !overlay && showsIt() &&
-    !(captchaText && matchesAny(scannableText(body, MAX_LURE_TEXT, undefined, (el) => !isCommentForm(el)).normalize("NFKC"),
-      [...CAPTCHA_PATTERNS, ...SHARED_CLAIM_PATTERNS]));
+  const guide = (): boolean => !overlay && showsIt() === 2 && !claimsHuman([...CAPTCHA_PATTERNS, ...SHARED_CLAIM_PATTERNS, HUMAN_CHECK, CHECKING]);
   if (hadCommandWrite && hasLureText && !guide()) {
     score += overlay ? 35 : 25;
     reasons.push("clipboard_command_with_lure_text");
