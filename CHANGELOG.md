@@ -89,7 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Closing that window approves nothing.
   - "Allow once" for a sign-in code now ends after a minute, or when another code is stopped. It used to wait until the page was left (#1217).
   - A page can no longer raise the password notice itself with a made-up paste, which could push a stronger warning off the screen.
-- **Showing a harmless command no longer calms Heedline down.** Any command anywhere on a page used to switch off many of the wordings that give a fake "human check" away. Only the command that was copied does so now, and only if it is really on show and hides nothing.
+- **Showing a harmless command no longer calms Heedline down.** Any command anywhere on a page, seen or unseen, used to switch off many of the wordings that give a fake "human check" away. Only one like the command that was copied does so now, and only if it is really on show and hides nothing.
 
 ### Changed
 
