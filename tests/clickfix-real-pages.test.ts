@@ -169,6 +169,12 @@ describe("ClickFix on real page text", () => {
     }
   });
 
+  it.each(["PowerShell [Admin]", "PowerShell (non-admin)", "PowerShell (run-as admin)", "Windows PowerShell (Admin)"])(
+    "does not take a program's label for a command: %s", (label) => {
+      const page = lure("Verify that you’re human", `<li>Hold the Windows key and press R</li><li>${label}</li><li>Hold Ctrl and press V</li>`);
+      expect(scan(page, POWERSHELL).warns).toBe(true);
+    });
+
   it("does not count a command in a hidden field as shown", () => {
     const page = lure("Verify that you're human", "<li>Hold the Windows key and press R</li><li>Press Ctrl + V</li>");
     expect(scan(`${page}<input type="hidden" value="${INSTALL}">`, POWERSHELL)).toEqual({ warns: true, replaces: true });
