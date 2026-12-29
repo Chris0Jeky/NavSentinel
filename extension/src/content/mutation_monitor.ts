@@ -23,11 +23,10 @@
  */
 
 import { matchProviderHostSrc, type ProviderHostEntry } from "../shared/iframe_provider";
-import { findClickFixOverlay } from "./clickfix_detector";
+import type { findClickFixOverlay } from "./clickfix_detector";
 import { queryPasswordInputs } from "./password_field";
 import { isExtensionOwnedOverlayElement } from "./extension_owned_overlay";
-import { composedParentElement } from "./dom_builder";
-import { domAttribute, own } from "./dom_access";
+import { composedParentElement, domAttribute, own } from "./dom_access";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -58,6 +57,8 @@ export interface OverlayClassification {
 }
 
 export interface MutationMonitorOptions {
+  /** Passed in, not imported: capture_isolated loads this module late and holds that code already. */
+  findOverlay?: typeof findClickFixOverlay | undefined;
   /** Immediate, opt-in action lane. It is bounded independently of alert storage. */
   onOverlayCandidate?: ((alert: MutationAlert) => void) | undefined;
   /** Read lazily because settings can change while the monitor remains alive. */
@@ -207,6 +208,7 @@ let pageHost: string = "";
 let restoredOverlayAttributeBypass = new WeakSet<Element>();
 let restoredOverlayCleanupExclusions = new WeakSet<Element>();
 let initialOverlayAlerted = false;
+let findOverlay: typeof findClickFixOverlay | null = null;
 let overlayCleanupCallback: ((alert: MutationAlert) => void) | null = null;
 let overlayCleanupActive: (() => boolean) | null = null;
 let autoDisconnectCallback: (() => void) | null = null;
@@ -598,7 +600,7 @@ function collectForegroundOverlays(
   const elements: Element[] = [];
   let details = "";
   while (elements.length < limit) {
-    const element = findClickFixOverlay(doc, (candidate) => {
+    const element = findOverlay?.(doc, (candidate) => {
       if (elements.includes(candidate)) return false;
       if (restoredOverlayCleanupExclusions.has(candidate)) return false;
       try {
@@ -1426,6 +1428,7 @@ export function startMutationMonitor(
 
   pageHost = location.hostname.toLowerCase();
   alertCallback = onAlert;
+  findOverlay = options.findOverlay ?? null;
   overlayCleanupCallback = options.onOverlayCandidate ?? null;
   overlayCleanupActive = options.isOverlayCleanupActive ?? null;
   autoDisconnectCallback = options.onAutoDisconnect ?? null;

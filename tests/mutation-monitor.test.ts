@@ -9,7 +9,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 // We import the module functions. Because the module manages internal state
 // we reset between tests.
 import {
-  startMutationMonitor,
+  startMutationMonitor as start,
   scanExistingForegroundOverlay,
   stopMutationMonitor,
   getMutationAlerts,
@@ -23,8 +23,13 @@ import {
   bypassNextRestoredOverlayAttributeBatch,
   type MutationAlert,
 } from "../extension/src/content/mutation_monitor";
+import { findClickFixOverlay } from "../extension/src/content/clickfix_detector";
 import { registerExtensionOwnedOverlayElement } from "../extension/src/content/extension_owned_overlay";
 import { flushMutationObserverDelivery } from "./helpers/mutation-observer-delivery";
+
+/** As capture_isolated starts it. */
+const startMutationMonitor: typeof start = (doc, onAlert, options) =>
+  start(doc, onAlert, { findOverlay: findClickFixOverlay, ...options });
 
 // ---------------------------------------------------------------------------
 // Unit tests that work WITHOUT a full DOM
