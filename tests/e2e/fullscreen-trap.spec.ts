@@ -76,7 +76,7 @@ test("a full-screen scam is closed by its real wording, or once Escape doesn't g
           document.addEventListener("fullscreenchange", () => { document.title += document.fullscreenElement ? "in " : "out "; });
         });
         await tab.mouse.click(300, 300);
-        await expect.poll(() => tab.title(), { timeout: 10_000 }).toMatch(/in .*out/);
+        await expect.poll(() => tab.title(), { timeout: 10_000 }).toMatch(/(in|locked).*out/); // The page names itself "locked" once it is in.
         expect(await isFull(tab)).toBe(false);
       });
       await tab.close();
