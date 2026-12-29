@@ -413,8 +413,13 @@ function resumeSubmit(
     resumeBinding = null;
     settleResumeBinding(binding);
     // A page that cancels the button's submit counts on its script's own, which was stopped.
+    // That one ignores the button, and the page's submit listeners have run since the check: send
+    // it only where the approved one was going.
     if (scriptStopped.delete(form) && !binding.moved && binding.event?.defaultPrevented) {
-      HTMLFormElement.prototype.submit.call(form);
+      const [action, rest] = resolveDestination(form, null);
+      if (actionMoved(binding.approved[0], action) || rest !== binding.approved[1]) {
+        showToast({ message: DEST_CHANGED_MSG, timeoutMs: 10000 });
+      } else HTMLFormElement.prototype.submit.call(form);
     }
   }
 }
