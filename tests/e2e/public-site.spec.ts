@@ -34,6 +34,18 @@ test.afterEach(({ page }) => {
 
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
+test.describe("touch-only cover artwork", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("@regression the cover does not lay out a grid for a pointer the visitor lacks", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(HOME);
+    expect(await page.evaluate(() => matchMedia("(any-hover: none)").matches)).toBe(true);
+    await expect(page.locator(".art .cells")).toBeHidden();
+    await expect(page.locator(".art .tilt")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Pause motion" })).toBeVisible();
+  });
+});
+
 for (const [width, height] of [[320, 740], [390, 844], [1440, 900]] as const) {
   test(`@regression the demo and the developer setup are separate ways in at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });

@@ -85,6 +85,9 @@ code { font: .92em var(--mono); background: color-mix(in oklab, var(--ink) 8%, t
   & b::after { content: ""; position: absolute; inset: -110%; border: 1.5px solid var(--art0); border-radius: 50%; pointer-events: none; opacity: 0; transition: scale 1.3s cubic-bezier(.1, .7, .3, 1), opacity 1.3s }
   & b:hover::after { scale: .12; opacity: .9; transition: none }
 }
+/* Touch-only devices cannot point at a hover cell. Keep the drawing and pause
+   control, but don't lay out the 8 × 8 hit grid or capture a tap on it. */
+@media (any-hover: none) { .art .cells { display: none } }
 
 /* A pause that needs no script */
 .still { position: fixed; inset: auto 1rem 1rem auto; z-index: 8; inline-size: 2.75rem; block-size: 2.75rem; background: var(--paper); border: 1px solid var(--stroke); border-radius: 50%; cursor: pointer;

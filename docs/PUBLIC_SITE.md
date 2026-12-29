@@ -40,7 +40,8 @@ the visitor's system setting.
   toolkit, used as masks so they take the palette's colours.
 - `click-flow.svg`, `gate-flow.svg` and `seal-flow.svg` are paths that dots run along. The dots are a dashed
   line whose offset is animated in CSS, so the pages move without any script.
-- The cover leans toward the pointer and leaves rings behind it, through `:hover` and `:has()`. The round
+- The cover leans toward the pointer and leaves rings behind it, through `:hover` and `:has()`.
+  Touch-only devices keep the drawing without laying out its hover cells. The round
   button at the lower right pauses the drawings and makes this page's anchor jumps
   and demo transitions immediate. With system reduced motion set, that behaviour
   is automatic and the button is hidden.
