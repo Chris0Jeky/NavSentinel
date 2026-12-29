@@ -356,8 +356,11 @@ function submitWithoutButton(b: ResumeBinding, scriptsUrl?: string, unchecked?: 
   if (!unchecked) {
     const [action, rest] = resolveDestination(b.form, null);
     const moved = actionMoved(b.approved[0], action) || rest !== b.approved[1];
+    const from = scriptsUrl?.split(/[?#]/)[0];
+    const to = action.split(/[?#]/)[0]!;
+    // The browser itself may have made the script's address https (upgrade-insecure-requests).
     if (moved || (b.empty && holdsPassword(b.form)) ||
-      (scriptsUrl !== undefined && scriptsUrl.split(/[?#]/)[0] !== action.split(/[?#]/)[0])) {
+      (from !== undefined && from !== to && from !== to.replace(/^http:/, "https:"))) {
       showToast({ message: moved ? DEST_CHANGED_MSG : TRY_AGAIN_MSG, timeoutMs: 10000 });
       return;
     }
