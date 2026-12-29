@@ -809,9 +809,10 @@ addPersistentListener(window, "focusin", rememberWhenOn);
 addPersistentListener(window, "input", rememberWhenOn);
 const rememberFlips = (records: MutationRecord[]): void => { if (!consentWithdrawn()) rememberFlippedPasswords(records); };
 const typeFlips = new MutationObserver(rememberFlips);
-typeFlips.observe(document, {
+const observeFlips = (root: Node): void => typeFlips.observe(root, {
   subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true,
 });
+observeFlips(document);
 addPersistentListener(document, "paste", (e) => void handlePaste(e as ClipboardEvent));
 // ConsentFix: stop a pasted or dropped loopback sign-in URL that carries an OAuth code.
 // Window capture keeps it out of the field and away from the field's own listeners (a page
@@ -887,7 +888,8 @@ addPersistentListener(window, "focusin", (e) => {
 // submitting); before one, forms in shadow roots (whose submit never reaches the
 // window) must keep working. A resumed form is re-assessed if it left its approved
 // destination.
-// ponytail: same-frame only; a submit targeting another window or frame stays open (#1186).
+// ponytail: same-frame only; a submit targeting another window or frame stays open (#1186),
+// except inside a component (guardRootSubmit).
 type FormNavigateEvent = Event & { sourceElement?: Element | null; userInitiated: boolean; destination: { url: string } };
 (self as { navigation?: EventTarget }).navigation?.addEventListener("navigate", (e) => {
   const n = e as FormNavigateEvent;
@@ -913,3 +915,50 @@ type FormNavigateEvent = Event & { sourceElement?: Element | null; userInitiated
     stopImmediatePropagation() {}
   } as unknown as SubmitEvent);
 });
+
+// #1228: inside a web component `submit` and `formdata` never leave its shadow root. The
+// backstop above still sees a form that loads in this frame, after the page's own handlers.
+// Two things got past it: a form that opens another tab, window or frame, and a password box
+// in the component turned into text before it was sent. So the guard also listens in the
+// root, from the moment the person focuses, clicks or types in the component: those events
+// do reach the window. A root inside that root is found the same way, one level at a time.
+// Adding a listener again does nothing.
+
+/** Whether this submit loads outside this frame, where the backstop cannot see it. */
+function leavesFrame(form: HTMLFormElement, submitter: HTMLElement | null): boolean {
+  const base = Document.prototype.querySelector.call(document, "base[target]");
+  const target = (submitter && domAttribute(submitter, "formtarget")) ?? domAttribute(form, "target") ??
+    (base && domAttribute(base, "target")) ?? "";
+  return !(top === window ? /^(_self|_top|_parent)?$/i : /^(_self)?$/i).test(target);
+}
+const judgedInRoot = new WeakSet<Event>();
+/**
+ * Runs before and after the page's own listeners, which can still change the target.
+ * Only for the root's own form: one that the page places into a component from outside
+ * passes through the root too, but the window has already judged it.
+ */
+function guardRootSubmit(e: Event): void {
+  const form = e.target;
+  if (!(form instanceof HTMLFormElement) || Node.prototype.getRootNode.call(form) !== e.currentTarget || e.defaultPrevented ||
+    judgedInRoot.has(e) || !leavesFrame(form, (e as SubmitEvent).submitter)) return;
+  judgedInRoot.add(e);
+  // Not marked as seen: the backstop must still judge this form when it next stays here.
+  void handleSubmit(e as SubmitEvent);
+}
+function guardRoot(e: Event): void {
+  // In every root, the target is the outermost component on the event's way in.
+  const host = e.target;
+  if (!e.isTrusted || !(host instanceof HTMLElement)) return;
+  const root = globalThis.chrome?.dom?.openOrClosedShadowRoot(host);
+  if (!root) return;
+  observeFlips(root);
+  root.addEventListener("submit", guardRootSubmit, true);
+  root.addEventListener("submit", guardRootSubmit);
+  root.addEventListener("formdata", handleFormData, true);
+  for (const type of ROOT_ENTRY) {
+    root.addEventListener(type, rememberWhenOn, true);
+    root.addEventListener(type, guardRoot, true);
+  }
+}
+const ROOT_ENTRY = ["focusin", "click", "input"];
+for (const type of ROOT_ENTRY) addPersistentListener(window, type, guardRoot);
