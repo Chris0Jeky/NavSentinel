@@ -381,7 +381,8 @@ function resumeSubmit(
     allowNextSubmit.delete(form);
     resumeBinding = null;
     settleResumeBinding(binding);
-    if (switchedOff) Element.prototype.setAttribute.call(submitter, "disabled", "");
+    // A page that stopped the form may have switched the button on for another try: leave it on.
+    if (switchedOff && !binding.event?.defaultPrevented) Element.prototype.setAttribute.call(submitter, "disabled", "");
   }
 }
 

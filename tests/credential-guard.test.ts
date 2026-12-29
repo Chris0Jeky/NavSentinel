@@ -402,6 +402,21 @@ describe("credential_guard", () => {
       expect(await send(true, true), "off from the start").toEqual([false, false]);
     });
 
+    it("leaves the button on when the page stops the approved form, so that the person can try again", async () => {
+      const form = createPasswordForm("https://evil.com/collect");
+      const button = form.appendChild(document.createElement("button"));
+      const resend = (): void => {
+        const again = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: button });
+        form.addEventListener("submit", (e) => { e.preventDefault(); button.disabled = false; }, { once: true });
+        form.dispatchEvent(again);
+        expect(again.defaultPrevented).toBe(true);
+      };
+      stubRequestSubmit(form, resend);
+      mockShowModal.mockImplementation(async () => { button.disabled = true; return "proceed_once"; });
+      await dispatchSubmit(form, button);
+      expect(button.disabled).toBe(false);
+    });
+
     it("reads the real submitter form association when resuming", async () => {
       const form = createPasswordForm("https://evil.com/collect");
       const button = document.createElement("button");
