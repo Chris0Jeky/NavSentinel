@@ -103,11 +103,12 @@ const SHARED_CLAIM_PATTERNS: RegExp[] = [
 
 /**
  * A robot or a human check in the other languages: "confirm that you are human", "I am no robot".
- * A page about robots, or one that keeps "a human in the loop", asks nobody to prove anything.
+ * A page about robots, or one that keeps "a human in the loop", asks nobody to prove anything: so
+ * "the robot" doesn't count, and "not" or "no" only right after "I am" or "you are".
  */
-const HUMAN = String.raw`(?<![a-z])rob[oô](?:t(?:er|em)?)?(?![a-z])|mensch|mens\b|\bhum(?:ain|an[oa]?)\b|\b[uú]man[oa]\b|cz[łl]owiek|робот|человек|людин|真人|人[类類机機間]|[机機]器人|ロボット|로봇|사람`;
+const HUMAN = String.raw`(?<![a-z])(?<!\b(?:the|your|le|du|au|votre|der|den|dem|el|del|al|tu|su|il|lo|de|het|o|do|ao)\s)rob[oô](?:t(?:er|em)?)?(?![a-z])|mensch|mens\b|\bhum(?:ain|an[oa]?)\b|\b[uú]man[oa]\b|cz[łl]owiek|робот|человек|людин|真人|人[类類机機間]|[机機]器人|ロボット|로봇|사람`;
 const HUMAN_CHECK = new RegExp(
-  String.raw`(?:v[eé]rif|confirm|conferma|prove|check|best[äa]tig|beweis|pr[üu]f|prouve|compr[uo]e?b|demuestr|dimostr|bevestig|bewijs|controle|potwierd|zweryfik|udowod|подтверд|докаж|провер|підтверд|довед|перевір|[验驗認][证證]?|确认|検証|証明|\bno[nt]?|kein|\bpas un|soy|sou\b|sono|geen|nie jestem|(?<![а-яё])не)[^.。]{0,40}?(?:${HUMAN})|(?:${HUMAN})[^.。]{0,25}?(?:确认|確認|[验驗][证證]|検証|証明|ではありません|확인|인증|증명|아[닙님닌])`, "i");
+  String.raw`(?:v[eé]rif|confirm|conferma|\bprove|best[äa]tig|beweis|pr[üu]f|prouve|compr[uo]e?b|demuestr|dimostr|bevestig|bewijs|controle|potwierd|zweryfik|udowod|подтверд|докаж|провер|підтверд|довед|перевір|[验驗認][证證]?|确认|検証|証明)[^.。]{0,40}?(?:${HUMAN})|(?:\b(?:no )?(?:soy|eres|es)|\b(?:n[ãa]o )?(?:sou|[ée]|seja)|\b(?:non )?(?:sono|sei)|\bkein(?:en?)?|\bpas|\bgeen|\bnie jest(?:em|eś)?|(?<![а-яёіїє])(?:вы|ви|я|ты|ти) не)\s+(?:\S{1,6}\s+)?(?:${HUMAN})|(?:${HUMAN})[^.。]{0,25}?(?:确认|確認|[验驗][证證]|検証|証明|ではありません|확인|인증|증명|아[닙님닌])`, "i");
 const SHELL_WORD = /terminal|powershell|терм[иі]нал|终端|終端|ターミナル|터미널/i;
 
 /**
@@ -646,7 +647,8 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   const captchaText = captchaOnScreen || matchesAny(bothTexts, CAPTCHA_PATTERNS) ||
     (matchesAny(bothTexts, SHARED_CLAIM_PATTERNS) && matchesInstructionPattern(bothTexts) && lacksCommand());
   const hasCaptchaText = !legitCaptcha && captchaText;
-  const humanPaste = asksHumanToPaste(bothTexts) && lacksCommand();
+  // A page with a real check on it says such things too.
+  const humanPaste = !legitCaptcha && asksHumanToPaste(bothTexts) && lacksCommand();
   const hasInstructionText = humanPaste || stepsOnScreen || runDialogOnScreen || matchesInstructionPattern(overlayText) || matchesInstructionPattern(bodyText);
 
   // Build score from combination of signals.
