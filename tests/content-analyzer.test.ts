@@ -232,71 +232,33 @@ describe("content_analyzer - phishing kit detection", () => {
     expect(result.kitName).toBe("Discord-Webhook-Exfil");
   });
 
-  it("detects hidden iframe phishing pattern via selector", () => {
-    const snap = loginSnapshot({
-      matchedSelectors: ['iframe[width="0"]'],
-      htmlSnippet: '<iframe src="https://evil.com/collect" style="display:none" width="0" height="0"></iframe>',
-    });
-    const result = analyzeSnapshot(snap, "phish.com");
-    expect(result.phishingKitMatch).toBe(true);
-    expect(result.kitName).toBe("Phish-Hidden-Iframe");
+  it.each([
+    ["Google Tag Manager's noscript frame", '<iframe src="https://www.googletagmanager.com/ns.html?id=GTM-1" height="0" width="0" style="display:none;visibility:hidden"></iframe>'],
+    ["reCAPTCHA's helper frame", '<iframe style="display: none;"></iframe>'],
+    ["a zero-size silent sign-in frame", '<iframe src="https://login.northwind.example/authorize?prompt=none" style="width: 0; height: 0"></iframe>'],
+    ["a hidden forgot-password form", '<form id="forgot" style="display: none" action="/forgot"><input name="email"></form>'],
+    ["a frame whose address holds login, catalog or collect", '<iframe src="https://www.northwind.example/catalog/login?capture=1&collect=1"></iframe>'],
+    ["a form that is sent by script", '<form action="javascript:void(0)"><input type="password"></form>'],
+    ["the same with other spelling", '<form action="javascript: void 0; "></form><form action="javascript:return false;"></form><form action="javascript://"></form>'],
+  ])("does not call %s a phishing kit", (_name, htmlSnippet) => {
+    const result = analyzeSnapshot(loginSnapshot({
+      htmlSnippet, matchedSelectors: ['iframe[style*="display:none"]', 'iframe[width="0"]', 'form[style*="display:none"]'],
+    }), "shop.northwind.example");
+    expect(result.reasons.filter((reason) => reason.includes("kit"))).toEqual([]);
+    expect(result.phishingKitMatch).toBe(false);
   });
 
-  it("detects a hidden iframe with whitespace in the style via the htmlPattern fallback (#289)", () => {
-    // `display: none` (space after the colon) evades the [style*="display:none"] substring
-    // selector; with no matchedSelectors only the new htmlPattern can catch it. src has no
-    // exfil keyword so it cannot match Data-Exfil-Iframe instead.
-    const snap = loginSnapshot({
-      htmlSnippet: '<iframe src="https://evil.com/page" style="display: none"></iframe>',
-    });
-    const result = analyzeSnapshot(snap, "phish.com");
-    expect(result.phishingKitMatch).toBe(true);
-    expect(result.kitName).toBe("Phish-Hidden-Iframe");
-  });
-
-  it("detects a hidden iframe sized to zero via inline CSS through the htmlPattern fallback (#289)", () => {
-    // width:0/height:0 in inline CSS (not the width/height attributes the selectors check)
-    // also evades the selectors; the htmlPattern's CSS-dimension branch catches it.
-    const snap = loginSnapshot({
-      htmlSnippet: '<iframe src="https://evil.com/page" style="width: 0; height: 0"></iframe>',
-    });
-    const result = analyzeSnapshot(snap, "phish.com");
-    expect(result.phishingKitMatch).toBe(true);
-    expect(result.kitName).toBe("Phish-Hidden-Iframe");
-  });
-
-  it("resolves a spaced-hidden iframe with an exfil-keyword src to Phish-Hidden-Iframe (ordering pin, #289)", () => {
-    // A hidden iframe (`display: none`, space) whose src also carries an exfil keyword
-    // (`collect`) matches BOTH Phish-Hidden-Iframe (new htmlPattern) and Data-Exfil-Iframe.
-    // detectPhishingKit returns the first fingerprint in order, and Phish-Hidden-Iframe is
-    // earlier — matching the pre-existing zero-space (selector) behavior. Pin it so a future
-    // KIT_FINGERPRINTS reorder cannot silently flip the kitName. phishingKitMatch and the
-    // +40 score are identical either way, so this is a label-stability guard only.
-    const snap = loginSnapshot({
-      htmlSnippet: '<iframe src="https://evil.com/collect" style="display: none"></iframe>',
-    });
-    const result = analyzeSnapshot(snap, "phish.com");
-    expect(result.phishingKitMatch).toBe(true);
-    expect(result.kitName).toBe("Phish-Hidden-Iframe");
-  });
-
-  it("detects a hidden exfil form with whitespace in the style via the bounded regex (D-REDOS)", () => {
-    // "display: none" (with space) is missed by the [style*="display:none"]
-    // selector, so only the htmlPattern can catch it — confirms the bounded
-    // quantifiers did not drop this realistic match.
-    const snap = loginSnapshot({
-      htmlSnippet: '<form style="display: none"><input type="password" /></form>',
-    });
-    const result = analyzeSnapshot(snap, "phish.com");
-    expect(result.phishingKitMatch).toBe(true);
-    expect(result.kitName).toBe("Exfil-Hidden-Form");
+  it("still flags a hidden form that sends to another site", () => {
+    const result = analyzeSnapshot(loginSnapshot({
+      htmlSnippet: '<form style="display: none" action="https://collector.example/x"><input type="password"></form>',
+      formAction: "https://collector.example/x",
+    }), "shop.northwind.example");
+    expect(result.suspiciousFormAction).toBe(true);
   });
 
   it("derives the exfil htmlPattern bounds from HTML_SNIPPET_MAX so they can't drift from the slice (D-REDOS)", () => {
     const cap = `{0,${HTML_SNIPPET_MAX}}`;
-    const form = KIT_FINGERPRINTS.find((k) => k.name === "Exfil-Hidden-Form");
     const iframe = KIT_FINGERPRINTS.find((k) => k.name === "Data-Exfil-Iframe");
-    expect(form?.htmlPatterns?.[0]?.source).toContain(cap);
     expect(iframe?.htmlPatterns?.[0]?.source).toContain(cap);
   });
 
@@ -309,19 +271,11 @@ describe("content_analyzer - phishing kit detection", () => {
     expect(result.kitName).toBe("Data-Exfil-Iframe");
   });
 
-  it("still matches a heavily-padded hidden form within the snippet cap (no FN regression, D-REDOS)", () => {
-    // ~1.6KB of attributes before `style` + whitespace `display: none` (missed by
-    // the [style*="display:none"] selector). The {0,10000} ceiling equals the
-    // htmlSnippet cap, so this still matches — it would FAIL if the bound were
-    // re-tightened below the realistic range, guarding against a detection-
-    // narrowing regression while keeping the quantifiers non-unbounded.
-    const pad = 'data-x="1" '.repeat(150); // ~1650 chars, well under the 10KB cap
-    const snap = loginSnapshot({
-      htmlSnippet: `<form ${pad}style="display: none"><input type="password" /></form>`,
-    });
-    const result = analyzeSnapshot(snap, "phish.com");
-    expect(result.phishingKitMatch).toBe(true);
-    expect(result.kitName).toBe("Exfil-Hidden-Form");
+  it("still matches an exfil frame behind heavy attribute padding (D-REDOS)", () => {
+    const result = analyzeSnapshot(loginSnapshot({
+      htmlSnippet: `<iframe ${'data-x="1" '.repeat(150)}src="https://evil.example/steal"></iframe>`,
+    }), "phish.com");
+    expect(result.kitName).toBe("Data-Exfil-Iframe");
   });
 
   it("detects Gophish meta tag", () => {
@@ -388,9 +342,14 @@ describe("content_analyzer - suspicious form actions", () => {
     expect(result.reasons).toContain("Form action uses a data: URI");
   });
 
+  it.each([["javascript:void(0)", false], ["javascript: void 0; ", false], ["javascript:;", false], ["javascript:void(0);fetch('//x.example')", true]])(
+    "form action %j is flagged: %s", (formAction, flagged) => {
+      expect(analyzeSnapshot(loginSnapshot({ formAction }), "shop.northwind.example").suspiciousFormAction).toBe(flagged);
+    });
+
   it("flags form with javascript: URI action", () => {
     const snap = loginSnapshot({
-      formAction: "javascript:void(0)",
+      formAction: "javascript:void(document.forms[0].elements[1].value)",
     });
     const result = analyzeSnapshot(snap, "phish.com");
     expect(result.suspiciousFormAction).toBe(true);
@@ -663,6 +622,13 @@ describe("content_analyzer - domainMatchesBrand", () => {
 
   it("does not match partial domain name", () => {
     expect(domainMatchesBrand("notgoogle.com", google)).toBe(false);
+  });
+
+  it("knows a brand's sites in other countries, and nobody else's", () => {
+    const amazon = BRAND_DB.find((b) => b.name === "Amazon")!;
+    for (const host of ["www.amazon.es", "amazon.com.au", "amazon.in"]) expect(domainMatchesBrand(host, amazon)).toBe(true);
+    expect(domainMatchesBrand("www.google.pt", google)).toBe(true);
+    for (const host of ["amazon.es.evil.example", "myamazon.es", "www.google.pt"]) expect(domainMatchesBrand(host, amazon)).toBe(false);
   });
 });
 
