@@ -1266,7 +1266,8 @@ function armMutationMonitor(): void {
     mutationMonitor = monitor;
     startMutationMonitorIfReady();
     scanExistingOverlayIfEnabled();
-  }).catch((err) => {
+  }, (err) => {
+    // Ready for another try: turning overlay cleanup on makes one.
     mutationMonitorState = 0;
     console.warn("[NavSentinel] mutation monitor failed to load:", err);
   });
