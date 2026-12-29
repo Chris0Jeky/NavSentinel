@@ -138,6 +138,28 @@ describe("capture_isolated bridge (real client)", { shuffle: false }, () => {
     await waitFor(() => received.some((m) => m.type === "ns-allow-action" && m.id === "early"), "Off approves the held popup");
   });
 
+  it("tells the page guard about an approved sign-in, and waits until it has read that", async () => {
+    const { allowApprovedSubmit } = await import("../extension/src/content/approved_submit");
+    const { session } = received[0]!;
+    const start = received.length;
+    let done = false;
+    const told = allowApprovedSubmit("https://login.test/session").then(() => { done = true; });
+    await waitFor(() => received.slice(start).some((m) => m.type === "ns-ping"), "the question after the grant");
+    expect(received.slice(start)).toEqual([
+      expect.objectContaining({
+        type: "ns-allow", allowOpen: false, allowRedirect: true, restrictRedirectTarget: true,
+        redirectTarget: "https://login.test/session", gestureTs: expect.any(Number),
+      }),
+      expect.objectContaining({ type: "ns-ping" }),
+    ]);
+    expect(done).toBe(false);
+    channel.port1.postMessage({ source: NS_SOURCE, type: "ns-pong", v: 1, session });
+    await told;
+
+    // A page guard that is gone must not keep an approved sign-in waiting.
+    await allowApprovedSubmit("https://login.test/session");
+  });
+
   it("without a MAIN guard, warns and stays unready instead of looking for a port in the page", async () => {
     vi.resetModules();
     document.documentElement.removeAttribute("data-navsentinel-bridge-ready");

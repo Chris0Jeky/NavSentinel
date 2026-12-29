@@ -103,6 +103,7 @@ import {
   silentNavThrottleAllows,
   type SilentNavThrottleState,
 } from "./silent_decision";
+import { onApprovedSubmit } from "./approved_submit";
 import { formSubmitIntentUrl, grantsTabNavigationAuthority } from "./nav_authority";
 import { isStaleDelivery } from "./rollback_staleness";
 
@@ -422,6 +423,18 @@ function postToMain(type: string, payload?: Record<string, unknown>): void {
   sendBridgeMessageToMain({ source: NS_SOURCE, type, v: PROTOCOL_VERSION, ...(payload ?? {}) });
 }
 
+/** An approved sign-in counts as a click for its own address, also when the page sends it by script. */
+const pongWaiters: Array<() => void> = [];
+onApprovedSubmit((redirectTarget) => new Promise((resolve) => {
+  postToMain("ns-allow", {
+    allowOpen: false, allowRedirect: true, restrictRedirectTarget: true, redirectTarget, gestureTs: performance.now(),
+  });
+  // The page guard answers in order, so its answer says that it has read the grant.
+  pongWaiters.push(resolve);
+  postToMain("ns-ping");
+  setTimeout(resolve, 300);
+}));
+
 function flushBridgeMessages(): void {
   if (!bridgeReady || !bridgePort) return;
   const { items, dropped } = pendingBridgeMessages.drain();
@@ -489,6 +502,7 @@ function handleBridgeMessage(message: unknown): void {
 
   if (data.type === "ns-pong" || data.type === "ns-config-ack") {
     markMainGuardReady();
+    for (const answered of pongWaiters.splice(0)) answered();
     return;
   }
 
