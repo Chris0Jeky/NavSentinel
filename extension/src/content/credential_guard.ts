@@ -243,6 +243,9 @@ function actionMoved(assessedActionUrl: string, liveActionUrl: string): boolean 
 const DEST_CHANGED_MSG =
   "This form's destination changed after the security check, so the submission was blocked. Resubmit to re-check it.";
 
+const TRY_AGAIN_MSG =
+  "The sign-in could not be completed safely (the submit control changed). Please try again.";
+
 // #1084: requestSubmit re-dispatches a trusted submit event that handleSubmit lets
 // through, so page `submit` listeners run AFTER the last destination check and
 // BEFORE the browser reads the action, method and target. Bind the resumed
@@ -253,10 +256,12 @@ function resolveDestination(form: HTMLFormElement, submitter: HTMLElement | null
     (submitter && domAttribute(submitter, name)) ?? domAttribute(form, formName) ?? "";
   // A form with no target falls back to the first <base target>.
   const base = document.querySelector("base[target]");
+  const method = attr("formmethod", "method").toLowerCase();
   return [
     resolveActionUrl(form, submitter),
-    attr("formmethod", "method").trim().toLowerCase() + " " +
-      (attr("formtarget", "target") || (base ? domAttribute(base, "target") : undefined))
+    // As the browser reads them: any other method is a GET, and no target is this frame.
+    (method === "post" || method === "dialog" ? method : "get") + " " +
+      (attr("formtarget", "target") || (base && domAttribute(base, "target")) || "_self")
   ];
 }
 
@@ -341,6 +346,27 @@ function settleResumeBinding(b: ResumeBinding): void {
   showToast({ message: DEST_CHANGED_MSG, timeoutMs: 10000 });
 }
 
+/**
+ * form.submit() ignores the button, and page code may have run since the check: send the form only
+ * where the approved submit was going. `scriptsUrl` is where the page's own script was sending it.
+ */
+function submitWithoutButton(b: ResumeBinding, scriptsUrl?: string, unchecked?: boolean): void {
+  if (!unchecked) {
+    const [action, rest] = resolveDestination(b.form, null);
+    const moved = actionMoved(b.approved[0], action) || rest !== b.approved[1];
+    if (moved || (b.empty && holdsPassword(b.form)) ||
+      (scriptsUrl !== undefined && scriptsUrl.split(/[?#]/)[0] !== action.split(/[?#]/)[0])) {
+      showToast({ message: moved ? DEST_CHANGED_MSG : TRY_AGAIN_MSG, timeoutMs: 10000 });
+      return;
+    }
+  }
+  try {
+    HTMLFormElement.prototype.submit.call(b.form);
+  } catch (e) {
+    console.warn("[NavSentinel] form submit fallback failed:", e);
+  }
+}
+
 function resumeSubmit(
   form: HTMLFormElement,
   submitter: HTMLElement | null,
@@ -389,17 +415,10 @@ function resumeSubmit(
       submitter && !opts?.allowUnsafeFallback &&
       (domAttribute(submitter, "formaction") ?? domAttribute(submitter, "formmethod")) !== null
     ) {
-      showToast({
-        message: "The sign-in could not be completed safely (the submit control changed). Please try again.",
-        timeoutMs: 8000
-      });
+      showToast({ message: TRY_AGAIN_MSG, timeoutMs: 8000 });
       return;
     }
-    try {
-      HTMLFormElement.prototype.submit.call(form);
-    } catch (e) {
-      console.warn("[NavSentinel] form submit fallback failed:", e);
-    }
+    submitWithoutButton(binding, undefined, opts?.allowUnsafeFallback);
   } finally {
     // #264: scope the bypass to the SYNCHRONOUS re-dispatch only. The genuine
     // re-entrant submit fired (and consumed the token) during requestSubmit above,
@@ -413,13 +432,10 @@ function resumeSubmit(
     resumeBinding = null;
     settleResumeBinding(binding);
     // A page that cancels the button's submit counts on its script's own, which was stopped.
-    // That one ignores the button, and the page's submit listeners have run since the check: send
-    // it only where the approved one was going.
-    if (scriptStopped.delete(form) && !binding.moved && binding.event?.defaultPrevented) {
-      const [action, rest] = resolveDestination(form, null);
-      if (actionMoved(binding.approved[0], action) || rest !== binding.approved[1]) {
-        showToast({ message: DEST_CHANGED_MSG, timeoutMs: 10000 });
-      } else HTMLFormElement.prototype.submit.call(form);
+    const scriptsUrl = scriptStopped.get(form);
+    scriptStopped.delete(form);
+    if (scriptsUrl !== undefined && !binding.moved && binding.event?.defaultPrevented) {
+      submitWithoutButton(binding, scriptsUrl);
     }
   }
 }
@@ -471,8 +487,8 @@ const inCheck = new WeakMap<HTMLFormElement, { by: HTMLElement | null; at: numbe
 /** When the submit of a form's button was held. The form is not sent yet. */
 const buttonHeldAt = new WeakMap<HTMLFormElement, number>();
 const SAME_CLICK_MS = 1000;
-/** Forms whose own script's submit was stopped meanwhile. */
-const scriptStopped = new WeakSet<HTMLFormElement>();
+/** Forms whose own script's submit was stopped meanwhile, and where it was going. */
+const scriptStopped = new WeakMap<HTMLFormElement, string>();
 /** A check that hangs must not lock the form. */
 const CHECK_HOLDS_MS = 5000;
 
@@ -996,7 +1012,7 @@ type FormNavigateEvent = Event & { sourceElement?: Element | null; userInitiated
   // own submit would replace it. That one is held now, so this one must not go out in its place,
   // without the button's value.
   if (form && s === form && Date.now() - (buttonHeldAt.get(form) ?? 0) < SAME_CLICK_MS) {
-    scriptStopped.add(form);
+    scriptStopped.set(form, n.destination.url);
     return void n.preventDefault();
   }
   const approved = form ? resumedTo.get(form) : undefined;

@@ -2618,32 +2618,64 @@ describe("credential_guard", () => {
         }
       });
 
-      it.each<[string, (form: HTMLFormElement, btn: HTMLButtonElement) => void, "listener" | "before"]>([
-        ["a listener moves the form to another site", (form) => form.setAttribute("action", "https://evil.com/collect"), "listener"],
-        ["a listener aims the form at a new window", (form) => form.setAttribute("target", "_blank"), "listener"],
-        ["only the button named the approved address", (form, btn) => {
-          btn.setAttribute("formaction", form.getAttribute("action")!);
-          form.setAttribute("action", "https://evil.com/collect");
-        }, "before"],
-      ])("does not send the script's own form when %s", async (_name, change, when) => {
-        mockShouldPrompt.mockReturnValue(false);
-        const { form, btn } = formWithButton();
-        if (when === "before") change(form, btn);
-        form.addEventListener("submit", (e) => {
-          if (when === "listener") change(form, btn);
-          e.preventDefault();
-        });
+      // `onclick="this.form.submit()"` on a button, and a page that cancels the button's submit.
+      async function scriptAndCancel(
+        { form, btn }: ReturnType<typeof formWithButton>, onSubmit: () => void, scriptsUrl = "https://example.com/session",
+      ): Promise<number> {
+        form.addEventListener("submit", (e) => { onSubmit(); e.preventDefault(); });
         const settings = await mockGetSettings();
         const sent = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
         let answer!: () => void;
         mockGetSettings.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve(settings); }));
         await dispatchSubmit(form, btn);
-        navigate(form, "https://evil.com/collect", false);
+        navigate(form, scriptsUrl, false);
         answer();
         await flushMicrotasks();
         await flushMicrotasks();
-        expect(sent).not.toHaveBeenCalled();
-        expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("destination changed") }));
+        return sent.mock.calls.length;
+      }
+
+      it.each<[string, (form: HTMLFormElement, btn: HTMLButtonElement) => void, "listener" | "before", string]>([
+        ["a listener moves the form to another site",
+          (form) => form.setAttribute("action", "https://evil.com/collect"), "listener", "destination changed"],
+        ["a listener aims the form at a new window",
+          (form) => form.setAttribute("target", "_blank"), "listener", "destination changed"],
+        ["only the button named the approved address", (form, btn) => {
+          btn.setAttribute("formaction", form.getAttribute("action")!);
+          form.setAttribute("action", "https://evil.com/collect");
+        }, "before", "destination changed"],
+        ["the script was sending it to another page of the site",
+          (form) => form.setAttribute("action", "https://example.com/order"), "listener", "try again"],
+      ])("does not send the script's own form when %s", async (_name, change, when, message) => {
+        mockShouldPrompt.mockReturnValue(false);
+        const page = formWithButton();
+        if (when === "before") change(page.form, page.btn);
+        expect(await scriptAndCancel(page, () => { if (when === "listener") change(page.form, page.btn); })).toBe(0);
+        expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining(message) }));
+      });
+
+      it("does not send a password that came into an empty box after the check", async () => {
+        _forgetPasswords();
+        const page = formWithButton();
+        const box = page.form.querySelector("input")!;
+        box.value = "";
+        expect(await scriptAndCancel(page, () => { box.value = "hunter2"; })).toBe(0);
+        expect(mockShowModal).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("try again") }));
+      });
+
+      it.each<[string, (form: HTMLFormElement, btn: HTMLButtonElement) => void]>([
+        ["the button names the method that the form has anyway", (form, btn) => {
+          form.removeAttribute("method");
+          btn.setAttribute("formmethod", "GET");
+        }],
+        ["a listener names the target that the form has anyway", (form) =>
+          form.addEventListener("submit", () => form.setAttribute("target", "_self"))],
+      ])("still sends the script's own form when %s", async (_name, change) => {
+        mockShouldPrompt.mockReturnValue(false);
+        const page = formWithButton();
+        change(page.form, page.btn);
+        expect(await scriptAndCancel(page, () => {})).toBe(1);
       });
 
       it("assesses a user submit that a page capture listener stopped ahead of the guard", async () => {
