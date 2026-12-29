@@ -104,7 +104,8 @@ afterAll(() => {
   warn.mockRestore();
 });
 
-describe("capture_isolated bridge (real client)", () => {
+// One handshake, step by step, then a page without a guard.
+describe("capture_isolated bridge (real client)", { shuffle: false }, () => {
   it("waits for the settings, so popups held while loading meet the real mode", async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(received).toEqual([]);
@@ -136,10 +137,8 @@ describe("capture_isolated bridge (real client)", () => {
     });
     await waitFor(() => received.some((m) => m.type === "ns-allow-action" && m.id === "early"), "Off approves the held popup");
   });
-});
 
-describe("capture_isolated without a MAIN guard", () => {
-  it("warns and stays unready instead of looking for a port in the page", async () => {
+  it("without a MAIN guard, warns and stays unready instead of looking for a port in the page", async () => {
     vi.resetModules();
     document.documentElement.removeAttribute("data-navsentinel-bridge-ready");
     globalThis.nsMainPort = undefined;

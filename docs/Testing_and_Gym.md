@@ -669,6 +669,11 @@ budget; a timeout fails the check while leaving setup and the following
 evidence-upload step time to run with `if: always()`.
 
 The stress lane (`npm run test:e2e:stress`) runs on a nightly schedule.
+The same workflow runs the unit tests in random order, to find tests that rely
+on what an earlier one left behind. Vitest prints the seed; repeat a failure with
+`npm test -- --sequence.shuffle --sequence.seed=<seed>`. Tests that play one
+sequence against a guard that starts only once keep their order with
+`describe(name, { shuffle: false }, ...)`.
 The corpus and FP measurement lanes run manually (they require local data).
 
 If E2E fails in CI, check these first:

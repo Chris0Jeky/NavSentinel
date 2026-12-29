@@ -1,3 +1,4 @@
+import { own } from "./dom_access";
 import type * as MutationMonitor from "./mutation_monitor";
 import type { MutationAlert } from "./mutation_monitor";
 
@@ -57,15 +58,17 @@ let activeSuppressionGroup: OverlaySuppressionGroup | null = null;
 let suppressionByElement = new WeakMap<Element, ElementSuppression>();
 
 function isExactSuppressionStamp(element: HTMLElement): boolean {
-  return element.style.getPropertyValue("display") === "none" &&
-    element.style.getPropertyPriority("display") === "important";
+  const style = own(element, "style");
+  return style.getPropertyValue("display") === "none" &&
+    style.getPropertyPriority("display") === "important";
 }
 
 function createElementSuppression(element: HTMLElement): ElementSuppression {
+  const style = own(element, "style");
   const record: ElementSuppression = {
     element,
-    priorDisplay: element.style.getPropertyValue("display"),
-    priorDisplayPriority: element.style.getPropertyPriority("display"),
+    priorDisplay: style.getPropertyValue("display"),
+    priorDisplayPriority: style.getPropertyPriority("display"),
     active: true,
     undo: () => false,
   };
@@ -77,23 +80,23 @@ function createElementSuppression(element: HTMLElement): ElementSuppression {
       suppressionByElement.delete(element);
     }
 
-    if (!element.isConnected || !isExactSuppressionStamp(element)) return false;
+    if (!own(element, "isConnected") || !isExactSuppressionStamp(element)) return false;
 
     monitor.bypassNextRestoredOverlayAttributeBatch(element);
     if (record.priorDisplay) {
-      element.style.setProperty(
+      own(element, "style").setProperty(
         "display",
         record.priorDisplay,
         record.priorDisplayPriority,
       );
     } else {
-      element.style.removeProperty("display");
+      own(element, "style").removeProperty("display");
     }
     return true;
   };
 
   suppressionByElement.set(element, record);
-  element.style.setProperty("display", "none", "important");
+  style.setProperty("display", "none", "important");
   return record;
 }
 
@@ -101,7 +104,7 @@ function reconcileElement(element: Element): {
   record: ElementSuppression;
   action: Exclude<OverlayCleanupAction, "budget_exhausted">;
 } | null {
-  if (!monitor.isHtmlElementLike(element) || !element.isConnected) return null;
+  if (!monitor.isHtmlElementLike(element) || !own(element, "isConnected")) return null;
   if (element === document.body || element === document.documentElement) return null;
 
   const existing = suppressionByElement.get(element);
@@ -109,7 +112,7 @@ function reconcileElement(element: Element): {
     if (isExactSuppressionStamp(existing.element)) {
       return { record: existing, action: "already_hidden" };
     }
-    existing.element.style.setProperty("display", "none", "important");
+    own(existing.element, "style").setProperty("display", "none", "important");
     return { record: existing, action: "reasserted" };
   }
 

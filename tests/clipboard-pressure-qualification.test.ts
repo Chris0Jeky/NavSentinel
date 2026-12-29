@@ -246,7 +246,7 @@ describe("phase recording keeps original assertions authoritative", () => {
   });
   it("recognizes an actual local Playwright poll mismatch, without accepting a global timeout", async () => {
     const phase = new PressurePhase(empty(), "attack-warning", uuid("a"));
-    await phase.check("attack.warning", () => pwExpect.poll(() => 0, { timeout: 1 }).toBe(1), () => false, 1);
+    await phase.check("attack.warning", () => pwExpect.poll(() => 0, { timeout: 100 }).toBe(1), () => false, 100);
     expect(phase.record.checks[0]?.status).toBe("mismatch");
     const global = new PressurePhase(empty(), "attack-warning", uuid("a"));
     await global.check("attack.warning", () => { throw new Error("Call Log:\n- Test timeout of 240000ms exceeded"); }, () => false, 5000);

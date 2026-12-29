@@ -7,6 +7,9 @@ import {
   startProvingGroundFakeSinkForHost,
 } from "./e2e/proving_ground_fake_sink";
 
+// Each test's server may reuse the last one's port, so no connection may outlive its request.
+const requestOnce = (url: string | URL): Promise<Response> => fetch(url, { headers: { connection: "close" } });
+
 describe("Proving Ground fake sink", () => {
   it("accepts one armed synthetic consequence and never retains the raw sentinel", async () => {
     const sink = await startProvingGroundFakeSink({
@@ -48,15 +51,15 @@ describe("Proving Ground fake sink", () => {
       expect(Object.isFrozen(bootstrap.bindings)).toBe(true);
       expect(Object.isFrozen(bootstrap.bindings[0]?.source)).toBe(true);
       expect(sink.snapshot()).toEqual({ receipts: [], invalidAttempts: [] });
-      const accepted = await fetch(targetUrl);
+      const accepted = await requestOnce(targetUrl);
       expect(accepted.status).toBe(200);
 
       const invalidUrl = new URL(targetUrl);
       invalidUrl.searchParams.set("sentinel", "not-an-armed-sentinel");
-      const rejected = await fetch(invalidUrl);
+      const rejected = await requestOnce(invalidUrl);
       expect(rejected.status).toBe(400);
 
-      const replayed = await fetch(targetUrl);
+      const replayed = await requestOnce(targetUrl);
       expect(replayed.status).toBe(409);
 
       const snapshot = sink.snapshot();
@@ -182,7 +185,7 @@ describe("Proving Ground fake sink", () => {
     try {
       expect(new URL(sink.origin).hostname).toBe("[::1]");
       const targetUrl = sink.urlFor("attack", "unauthorized-browsing-context", "unit-ipv6-harm");
-      const accepted = await fetch(targetUrl);
+      const accepted = await requestOnce(targetUrl);
       expect(accepted.status).toBe(200);
       expect(sink.snapshot().receipts).toEqual([expect.objectContaining({
         scenarioId: "NS-ADV-WIN-001",
@@ -248,7 +251,7 @@ describe("Proving Ground fake sink", () => {
         fixturePath: "/level9-legit-video-overlay.html",
         bindings: [alternateBinding],
       })).toThrow("Fixture armed sink hostname must differ from fixture origin for alternate-loopback");
-      const accepted = await fetch(targetUrl);
+      const accepted = await requestOnce(targetUrl);
       expect(accepted.status).toBe(200);
       expect(sink.snapshot().receipts).toEqual([expect.objectContaining({
         scenarioId: "NS-ADV-SUPPLY-001",
@@ -295,7 +298,7 @@ describe("Proving Ground fake sink", () => {
       expect(sink.snapshot()).toEqual({ receipts: [], invalidAttempts: [] });
 
       const targetUrl = sink.urlFor("attack", "wrong-target-navigation", "unit-probe-harm");
-      const accepted = await fetch(targetUrl);
+      const accepted = await requestOnce(targetUrl);
       expect(accepted.status).toBe(200);
 
       const third = await sink.probe();

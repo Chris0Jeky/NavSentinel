@@ -39,4 +39,12 @@ if (lockfile.version !== packageVersion) {
   process.exit(1);
 }
 
+// npm records the project's own package separately from its dependencies.
+// A partial version bump can leave that entry stale even if the header agrees.
+const rootVersion = lockfile.packages?.[""]?.version;
+if (rootVersion !== packageVersion) {
+  console.error(`[verify:versions] Version mismatch: package-lock.json packages[""].version=${rootVersion ?? "(missing)"} vs package.json=${packageVersion}`);
+  process.exit(1);
+}
+
 console.log(`[verify:versions] OK: ${packageVersion}`);

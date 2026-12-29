@@ -22,7 +22,7 @@ describe("Protection Center wired UI", () => {
     await import("../extension/src/evidence/evidence");
     await vi.waitFor(() => expect(get("total").textContent).toBe("28"));
   });
-  afterEach(() => { vi.restoreAllMocks(); });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
   it("keeps a local assessment separate from facts and previews a hostname-free review", async () => {
     const row = document.querySelector<HTMLDetailsElement>("details.event")!;
     row.open = true;

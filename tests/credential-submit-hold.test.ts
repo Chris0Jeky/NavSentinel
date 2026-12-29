@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertCredentialSubmitHold, credentialLoaderTemplate } from "../scripts/content-loader-contract.mjs";
 
 const loader = credentialLoaderTemplate("assets/guard.js");
@@ -40,6 +40,12 @@ beforeEach(() => {
     settle = { load: () => resolve({}), fail: () => reject(new Error("gone")) };
   }));
   new Function(loader.replace("await import(", "await __import("))();
+});
+
+afterEach(async () => {
+  // A loader that never finishes keeps its window listener and holds the next test's forms.
+  settle.load();
+  await new Promise((done) => setTimeout(done, 0));
 });
 
 describe("a password form sent before the credential guard has loaded", () => {
