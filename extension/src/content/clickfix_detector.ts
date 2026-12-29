@@ -375,7 +375,7 @@ function showsCommand(body: Element | null): boolean {
     for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input:not([type=hidden]),textarea"))) {
       if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) text += ` ${field.value}`;
     }
-    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? (?:["'&/$[%-]|\((?!ad)[a-z]+-|\.?\.[\\/]|[a-z]:[\\/]|[a-z]+ ?-|irm |iex ))/gi, ""));
+    return looksLikeCommand(text.replace(/\s+/g, " ").replace(/powershell(?!(?:\.exe)? (?:["'&/$%-]|\[[\w.]+\]::|\((?:get|new|invoke|test|start|set|resolve|select|convert\w*)-|\.?\.[\\/]|[a-z]:[\\/]|[a-z]+ ?-|irm |iex ))/gi, ""));
   } catch {
     return false;
   }
