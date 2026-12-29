@@ -856,10 +856,8 @@ function isSubframe(): boolean {
 function isFormSelfTarget(formTarget: string): boolean {
   if (!formTarget) return true; // empty/missing form target = submit to self
   const t = natives.lower(formTarget);
-  if (t === "_self") return true;
-  if (t === "_top" || t === "_parent" || t === "_blank") return false;
   // Through the getter: a page can put its own `name` on the window.
-  return formTarget === (nativeWindowNameGetter ? nativeApply(nativeWindowNameGetter, window, []) : window.name);
+  return t === "_self" || t !== "_top" && t !== "_parent" && t !== "_blank" && formTarget === (nativeWindowNameGetter ? nativeApply(nativeWindowNameGetter, window, []) : window.name);
 }
 
 interface DirectChildFormTarget {
@@ -1187,11 +1185,12 @@ function patchedOpen(
   // Short-circuit in the original policy order. Only the successful path
   // records and invokes the native, while the anchor exception stays separate.
   // A target that only moves this frame, or the tab from its top page, opens no window. Unlike
-  // for a form, an empty target means a new tab. With "noopener" this window's own name also opens
-  // a new one, so features leave only the reserved names.
-  const ownWindow = receiver === window && target && (isFormSelfTarget(target)
-    ? !features || natives.lower(target) === "_self"
-    : !isSubframe() && !opensWindow(target));
+  // for a form, an empty target means a new tab. This window's own name opens a new one when the
+  // browser cuts the opener ("noopener", or a blob address of another site), so only a frame may
+  // use its own name, as before, and only without features.
+  const ownWindow = receiver === window && target && (natives.lower(target) === "_self" || (isFormSelfTarget(target)
+    ? isSubframe() && !features
+    : !isSubframe() && !opensWindow(target)));
   if (popupGuardOff() || ownWindow ||
       consumeOpenAllowance(url) !== "none" || consumePopupIntentAllowance(url, target, features)) {
     postAllowed("window_open", url, target);
