@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   _resetClipboardEvents,
   clickFixToastPrefix,
@@ -8,6 +8,8 @@ import {
   scanForClickFix,
 } from "../extension/src/content/clickfix_detector";
 import { installCopyListener } from "../extension/src/content/copy_listener";
+import { recordClipboardBridgeWrite } from "../extension/src/content/clipboard_bridge";
+import { commandPrint } from "../extension/src/content/command_keywords";
 
 // Inert sentinel: classified command-like via the "base64" keyword, harmless anywhere.
 const COMMAND_PAYLOAD = "NS_INERT base64 sample";
@@ -149,6 +151,34 @@ describe("ordinary copies do not raise ClickFix (#1182 review)", () => {
     selectText("Hello world", "<p>Press Win + R</p>");
     withRewrite(document, COMMAND_PAYLOAD, () => dispatchCopy(sel()));
     expect(scanForClickFix(document).detected).toBe(true);
+  });
+});
+
+describe("a guide's command that the page's own copy listener replaced", () => {
+  const SHOWN = "cmd /c ipconfig /flushdns";
+  // What main_guard sends for execCommand("copy"): it knows the selection, not what the listener put there.
+  const selectionReceipt = (): void => recordClipboardBridgeWrite({
+    contentLength: SHOWN.length, looksLikeCommand: true, print: commandPrint(SHOWN, 7), seed: 7,
+  });
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 20));
+    selectText(SHOWN, "<p>Press Windows key + R, paste the command and press Enter.</p>");
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("counts as shown when the selection itself was copied", () => {
+    dispatchCopy(sel());
+    selectionReceipt();
+    expect(scanForClickFix(document).reasons).toEqual(["clipboard_command_shown_with_steps"]);
+  });
+
+  it.each([false, true])("does not count as shown when it was replaced (event stopped: %s)", (stopped) => {
+    const stop = (event: Event): void => { if (stopped) event.stopPropagation(); };
+    document.addEventListener("copy", stop);
+    withRewrite(sel(), COMMAND_PAYLOAD, () => dispatchCopy(sel()));
+    document.removeEventListener("copy", stop);
+    selectionReceipt();
+    expect(scanForClickFix(document).reasons).toContain("clipboard_command_with_lure_text");
   });
 });
 

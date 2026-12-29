@@ -463,6 +463,7 @@ function handleBridgeMessage(message: unknown): void {
     ts?: number;
     contentLength?: number;
     print?: number | false;
+    seed?: number;
     looksLikeCommand?: boolean;
     // PushState abuse metadata (ns-pushstate-suspicious)
     reason?: string;
@@ -626,6 +627,7 @@ function handleBridgeMessage(message: unknown): void {
       contentLength: data.contentLength,
       looksLikeCommand: data.looksLikeCommand,
       print: data.print,
+      seed: data.seed,
     }, receivedAtMs);
     if (settings.defaultMode !== "off") {
       handleClickFixScan(data.looksLikeCommand === true);

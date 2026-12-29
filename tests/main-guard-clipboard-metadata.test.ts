@@ -31,7 +31,7 @@ function boot(nativeWrite: () => Promise<void> = () => Promise.resolve(), stoppe
     nativeClipboardWrite: clipboard.write,
     nativeClipboardWriteText: clipboard.writeText, nativeApply: Reflect.apply,
     softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; },
-    debug: false, stopped, nowMs: () => 123,
+    debug: false, stopped, seed: 7, nowMs: () => 123,
     postToIsolated: (type: string, payload: Record<string, unknown>) => rows.push({ type, payload }),
   });
   return { clipboard, rows, snapshot: () => JSON.parse(JSON.stringify(rows)) as unknown };
@@ -39,7 +39,7 @@ function boot(nativeWrite: () => Promise<void> = () => Promise.resolve(), stoppe
 const item = (text: string): Item => ({ types: ["text/plain"], getType: async () => ({ text: async () => text }) });
 const settle = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const expected = (length: number, command: boolean) => [{
-  type: "ns-clipboard-write", payload: { ts: 123, contentLength: length, looksLikeCommand: command, print: command && commandPrint("NS_INERT base64") },
+  type: "ns-clipboard-write", payload: { ts: 123, contentLength: length, looksLikeCommand: command, print: command && commandPrint("NS_INERT base64", 7), seed: 7 },
 }];
 
 describe("clipboard successful-write metadata equivalence", () => {
@@ -67,7 +67,7 @@ describe("clipboard successful-write metadata equivalence", () => {
     const h = boot();
     await h.clipboard.write([{ types: ["image/png"], getType: async () => { throw new Error("body read"); } }]);
     await settle();
-    assert.deepEqual(h.snapshot(), expected(-1, false));
+    assert.deepEqual(h.snapshot(), expected(0, false));
   });
   it("inspects only the first text item", async () => {
     const h = boot();

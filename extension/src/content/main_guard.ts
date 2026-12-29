@@ -1790,17 +1790,19 @@ openBridge();
 /** Consent was withdrawn while this page was open (#455): look at no more clipboard text. */
 let stopped = false;
 
-/** One receipt for every kind of successful copy. The text itself stays here. */
-function recordClipboardWrite(text?: string): void {
+const seed = (Math.random() * 1e6) | 1;
+
+/** One receipt for every kind of successful copy, of length 0 where no text was. The text itself stays here. */
+function recordClipboardWrite(text = "", here = true): void {
   if (stopped) return;
-  const command = !!text && looksLikeCommand(text);
+  const command = looksLikeCommand(text);
   postToIsolated("ns-clipboard-write", {
-    ts: nowMs(), contentLength: text?.length ?? -1, looksLikeCommand: command, print: command && commandPrint(text),
+    ts: nowMs(), contentLength: text.length, looksLikeCommand: command, print: command && here && commandPrint(text, seed), seed,
   });
 }
 
 function patchClipboard(): void {
-  if (typeof navigator === "undefined" || !navigator.clipboard) return;
+  if (!navigator.clipboard) return;
   // #1166: wrap the prototype, not the instance. An own-property wrapper is
   // skipped by `delete navigator.clipboard.writeText` or a direct
   // Clipboard.prototype call, which leaves ClickFix without its write receipt.
@@ -2164,7 +2166,8 @@ softPatchProto(documentPrototype, "execCommand", function (this: Document, comma
     const result = nativeApply(nativeExecCommand, this, arguments);
     // Only emit clipboard event when the copy or cut actually succeeded
     if (clipLike && result && !popupGuardOff()) {
-      recordClipboardWrite(selText || undefined);
+      // Another document answers its own "copy" event, unseen from here.
+      recordClipboardWrite(selText, this === document);
     }
     return result;
   });

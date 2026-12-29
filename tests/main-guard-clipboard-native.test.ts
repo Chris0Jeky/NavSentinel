@@ -40,7 +40,7 @@ function boot(sink?: Sink) {
   const sandbox = {
     exports: {}, navigator: { clipboard }, Clipboard: { prototype: Object.getPrototypeOf(clipboard) },
     nativeClipboardWriteText: native,
-    nativeClipboardWrite: undefined, stopped: false, nativeApply: Reflect.apply,
+    nativeClipboardWrite: undefined, stopped: false, seed: 7, nativeApply: Reflect.apply,
     softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; }, debug: false, nowMs: () => 123,
     postToIsolated: (type: string, payload: Record<string, unknown>) => receipts.push({ type, payload }),
   };
@@ -57,7 +57,7 @@ function callWithoutSyncThrow(harness: ReturnType<typeof boot>, args: unknown[])
 
 function assertReceipt(harness: ReturnType<typeof boot>, text: string, command = false) {
   assert.deepEqual(JSON.parse(JSON.stringify(harness.receipts)), [{
-    type: "ns-clipboard-write", payload: { ts: 123, contentLength: text.length, looksLikeCommand: command, print: command && commandPrint(text) },
+    type: "ns-clipboard-write", payload: { ts: 123, contentLength: text.length, looksLikeCommand: command, print: command && commandPrint(text, 7), seed: 7 },
   }]);
 }
 

@@ -19,7 +19,7 @@ import {
 const source = fs.readFileSync("extension/src/content/main_guard.ts", "utf8");
 const file = ts.createSourceFile("main_guard.ts", source, ts.ScriptTarget.Latest, true);
 const functions = new Set(["postToIsolated", "flushPendingOutbound", "openBridge", "patchClipboard", "recordClipboardWrite"]);
-const variables = new Set(["bridgePort", "bridgeSession", "bridgeOpen", "pendingOutbound", "stopped"]);
+const variables = new Set(["bridgePort", "bridgeSession", "bridgeOpen", "pendingOutbound", "stopped", "seed"]);
 const declarations = file.statements.filter((node) =>
   (ts.isFunctionDeclaration(node) && node.name && functions.has(node.name.text)) ||
   (ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) =>
@@ -53,6 +53,7 @@ function boot(regressed = false, observed = true, nativeWrite: (value: string) =
   const guardPort = new MessagePort();
   const context = vm.createContext({
     window, navigator: { clipboard }, Clipboard, OutboundQueue,
+    Math: { random: () => 0.5 },
     MessageChannel: class { port1 = guardPort; port2 = new MessagePort(); },
     MessageEvent: class {},
     coalesceKeyForMainGuardMessage: regressed ? () => undefined : coalesceKeyForMainGuardMessage,

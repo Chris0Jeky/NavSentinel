@@ -37,7 +37,7 @@ function boot(selection: string) {
   const document = new Document();
   vm.runInNewContext(executable, {
     exports: {}, Document, document, documentPrototype: Document.prototype,
-    softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; }, nativeApply: Reflect.apply, debug: false, stopped: false, nowMs: () => 1,
+    softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; }, nativeApply: Reflect.apply, debug: false, stopped: false, seed: 7, nowMs: () => 1,
     natives: { test: (re: RegExp, text: string) => re.exec(text) !== null },
     popupGuardOff: () => false, window: { getSelection: () => ({ toString: () => "window-selection" }) },
     postToIsolated: (type: string, payload: Record<string, unknown>) => receipts.push({ type, ...payload }),
@@ -50,7 +50,7 @@ describe("execCommand copy receipt (#1166)", () => {
     const h = boot("NS_INERT base64");
     assert.equal(Object.hasOwn(h.document, "execCommand"), false);
     assert.equal(Reflect.apply(h.Document.prototype.execCommand, h.document, ["copy"]), true);
-    assert.deepEqual(h.receipts, [{ type: "ns-clipboard-write", ts: 1, contentLength: 15, looksLikeCommand: true, print: commandPrint("NS_INERT base64") }]);
+    assert.deepEqual(h.receipts, [{ type: "ns-clipboard-write", ts: 1, contentLength: 15, looksLikeCommand: true, print: commandPrint("NS_INERT base64", 7), seed: 7 }]);
   });
 
   it("reports cut, and converts a command object once so it cannot say copy only to the browser", () => {
@@ -64,6 +64,13 @@ describe("execCommand copy receipt (#1166)", () => {
     assert.deepEqual(h.receipts.map((r) => r.looksLikeCommand), [true, true]);
   });
 
+  it("gives no print for another document's copy, whose own listener may have replaced it", () => {
+    const h = boot("NS_INERT base64");
+    const other = Object.assign(new h.Document(), { getSelection: () => ({ toString: () => "NS_INERT base64" }) });
+    Reflect.apply(h.Document.prototype.execCommand, other, ["copy"]);
+    assert.deepEqual(h.receipts.map((r) => [r.looksLikeCommand, r.print]), [[true, false]]);
+  });
+
   it("keeps native arity: an omitted command reaches the native as omitted", () => {
     const h = boot("x");
     Reflect.apply(h.Document.prototype.execCommand, h.document, []);
@@ -74,7 +81,7 @@ describe("execCommand copy receipt (#1166)", () => {
   it("classifies the receiving document's selection, not the top window's", () => {
     const h = boot("NS_INERT base64");
     assert.equal(new h.Document().execCommand("copy"), true);
-    assert.deepEqual(h.receipts, [{ type: "ns-clipboard-write", ts: 1, contentLength: 14, looksLikeCommand: false, print: false }]);
+    assert.deepEqual(h.receipts, [{ type: "ns-clipboard-write", ts: 1, contentLength: 14, looksLikeCommand: false, print: false, seed: 7 }]);
   });
 
   it("forwards the caller's receiver and reports nothing for other commands or failures", () => {

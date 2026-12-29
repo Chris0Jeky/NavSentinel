@@ -35,10 +35,11 @@ export function looksLikeCommand(text: string): boolean {
 
 /**
  * A number for a copied command, so that it can be told from another one without passing its text on.
- * Blanks don't count: a page breaks a long command over lines that the copy joins.
+ * Blanks don't count: a page breaks a long command over lines that the copy joins. The page never
+ * learns the seed (odd, under a million), so it cannot give two commands the same number.
  */
-export function commandPrint(text: string): number {
+export function commandPrint(text: string, seed: number): number {
   let print = 0;
-  for (const letter of text.replace(/\s/g, "")) print = (print * 31 + letter.charCodeAt(0)) | 0;
+  for (const letter of text.replace(/\s/g, "")) print = (print * seed + letter.charCodeAt(0)) | 0;
   return print;
 }

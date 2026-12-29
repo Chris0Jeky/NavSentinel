@@ -15,6 +15,16 @@
 import { recordClipboardWrite } from "./clickfix_detector";
 import { commandPrint, looksLikeCommand } from "./command_keywords";
 
+const SEED = (Math.random() * 1e6) | 1;
+let lastCopy: { event: Event; ts: number } | null = null;
+
+/** Whether the page answered the latest copy itself, so that the clipboard holds other text than the selection. */
+export function takeRewrittenCopy(): boolean {
+  const rewritten = !!lastCopy?.event.defaultPrevented && Date.now() - lastCopy.ts < 1000;
+  lastCopy = null;
+  return rewritten;
+}
+
 /**
  * Record metadata for a copy event whose page listeners have already run.
  * Records only when the page cancelled the copy and set non-empty text; returns
@@ -30,7 +40,7 @@ export function recordCopyEvent(event: ClipboardEvent, now = Date.now()): number
   }
   if (!text) return 0;
   const command = looksLikeCommand(text);
-  recordClipboardWrite({ ts: now, contentLength: text.length, looksLikeCommand: command, print: commandPrint(text) });
+  recordClipboardWrite({ ts: now, contentLength: text.length, looksLikeCommand: command, print: commandPrint(text, SEED), seed: SEED });
   // -1 for a command, else the trimmed length of the recorded non-command copy.
   return command ? -1 : text.trim().length;
 }
@@ -53,7 +63,9 @@ export function installCopyListener(enabled: () => boolean, onCopy: (length: num
   window.addEventListener(
     "copy",
     (armed) => {
-      if (!armed.isTrusted || !enabled()) return;
+      if (!armed.isTrusted) return;
+      lastCopy = { event: armed, ts: Date.now() };
+      if (!enabled()) return;
       window.addEventListener(
         "copy",
         (event) => {

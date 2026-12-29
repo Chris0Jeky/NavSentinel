@@ -28,8 +28,11 @@ export interface ClipboardWriteEvent {
   contentLength: number;
   /** Whether the content looks like a shell command */
   looksLikeCommand: boolean;
-  /** A command's commandPrint: tells it from another command without its text. */
+  /** A command's commandPrint and its seed: tells it from another command without its text. */
   print?: number;
+  seed?: number;
+  /** The page has shown it, though its tab or pop-up may be closed by now. */
+  shown?: boolean;
 }
 
 const CLIPBOARD_EVENT_TTL_MS = 30_000;
@@ -387,17 +390,20 @@ const POWERSHELL_NAME = /powershell(?!(?:\.exe)? (?:["'&/$%-]|\[[\w.]+\]::|\((?:
 /** What a lure's command does and a guide's does not: hide its window or its own words. */
 const HIDING_PATTERN = /base64|\bhidden\b|-w(?:in\w*)? h|-e(?:nc?\w*|c)? [\w+/=]{20}|mshta|certutil|\bxattr\b|\[char\]|\\x[0-9a-f]{2}/i;
 
-/** The prompt a guide draws before a command: "$ ", "PS C:\> ", "C:\>". */
-const PROMPT = /^\s*(?:[$#%>]|(?:PS )?[a-z]:\\[^>\n]{0,80}>)\s*/i;
+/** The prompt a guide draws before each command: "$ ", "PS C:\> ", "C:\>". */
+const PROMPT = /^[ \t]*(?:[$#%>]|(?:PS )?[a-z]:\\[^>\n]{0,80}>)[ \t]*/gim;
 
-/** How much text is read in all to find the command, however a page nests its boxes. */
+/** How much is read and looked at to find the command, however a page nests or repeats its boxes. */
 const MAX_SHOWN_TEXT = 5_000_000;
+const MAX_SHOWN_LOOKS = 200;
 
-/** Drawn with a size to read it by, wherever on the page: people scroll, and tabs close. */
+/** Drawn with a size and a color to read it by, wherever on the page: people scroll. */
 function isShown(el: Element): boolean {
   let box: Node | null = el;
   while (box && !(box instanceof Element && getComputedStyle(box).display !== "contents")) box = nodeAround(box);
   if (!box || !Element.prototype.checkVisibility.call(box, { checkOpacity: true, checkVisibilityCSS: true })) return false;
+  const { color, fontSize } = getComputedStyle(el);
+  if (parseFloat(fontSize) < 5 || /^(?:transparent$|rgba.*[, /]0(?:\.0\d*)?\)$)/.test(color)) return false;
   let { left, right, top, bottom } = Element.prototype.getBoundingClientRect.call(box);
   for (let up: Node | null = box; up && !(up instanceof HTMLBodyElement); up = nodeAround(up)) {
     if (!(up instanceof Element)) continue;
@@ -407,7 +413,19 @@ function isShown(el: Element): boolean {
     if (/hidden|clip/.test(overflowY)) [top, bottom] = [Math.max(top, around.top), Math.min(bottom, around.bottom)];
     if (/fixed|absolute/.test(position)) break; // may escape a clip further out
   }
-  return right - left > 20 && bottom - top > 6 && right + scrollX > 0 && bottom + scrollY > 0;
+  return right - left > 20 && bottom - top > 6 && right + scrollX > 0 && bottom + scrollY > 0 && left + scrollX < innerWidth * 2;
+}
+
+/** The text of `el` that is drawn, without its buttons. */
+function shownText(el: Element): string {
+  const pieces: TextPiece[] = [];
+  scannableText(el, 5000, pieces, (node) => node.localName !== "button");
+  let around: Node | null = null;
+  let shown = false;
+  return pieces.map(({ node }) => {
+    if (node.parentNode !== around) shown = (around = node.parentNode) instanceof Element && isShown(around);
+    return shown ? node.nodeValue : "";
+  }).join("");
 }
 
 /**
@@ -418,17 +436,27 @@ function isShown(el: Element): boolean {
  */
 function showsCopiedCommand(body: Element | null): number {
   const copied = recentClipboardWrites.filter((e) => e.looksLikeCommand).at(-1);
-  const length = copied?.contentLength ?? 0;
+  if (!copied) return 0;
+  const { contentLength: length, print, seed = 1 } = copied;
   let found = 0;
-  const look = (text: string, el: Element): boolean => {
+  let looks = MAX_SHOWN_LOOKS;
+  const same = (text: string): boolean =>
+    print !== undefined && [text, text.replace(PROMPT, "")].some((shown) => commandPrint(shown, seed) === print);
+  /** `drawn` is asked only for a text that fits: it costs layout. */
+  const look = (text: string, drawn: () => string): boolean => {
     if (text.length < length * 0.9 - 3 || HIDING_PATTERN.test(text) || !looksLikeCommand(text.replace(/\s+/g, " ").replace(POWERSHELL_NAME, ""))) return false;
-    const same = [text, text.replace(PROMPT, "")].some((shown) => commandPrint(shown) === copied!.print);
-    if ((same || (!found && text.trim().length <= length + 14 && !PASTE.test(text))) && isShown(el)) found = same ? 2 : 1;
+    const exact = same(text);
+    if (!exact && (found || text.trim().length > length + 14 || PASTE.test(text))) return false;
+    if (looks-- <= 0) return false;
+    const seen = drawn();
+    if (exact && same(seen)) found = 2;
+    else if (seen.trim().length >= length * 0.9 - 3) found ||= 1;
     return found === 2;
   };
   try {
     for (const field of Array.from(Document.prototype.querySelectorAll.call(document, "input:not([type=hidden]),textarea"))) {
-      if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && look(field.value, field)) return 2;
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) continue;
+      if (look(field.value, () => (isShown(field) ? field.value : ""))) return 2;
     }
     const pieces: TextPiece[] = [];
     scannableText(body, MAX_LURE_TEXT, pieces);
@@ -436,16 +464,17 @@ function showsCopiedCommand(body: Element | null): number {
     let budget = MAX_SHOWN_TEXT;
     for (const { node } of pieces) {
       const around = node.parentNode;
-      if (around instanceof Element && node.nodeValue!.split("\n").some((line) => look(line, around))) return 2;
-      for (let el = around; el instanceof Element && !seen.has(el) && budget > 0; el = own(el, "parentNode")) {
-        seen.add(el);
-        const text = own(el, "textContent") ?? "";
+      if (around instanceof Element && node.nodeValue!.split("\n").some((line) => look(line, () => (isShown(around) ? line : "")))) return 2;
+      for (let el = around; el instanceof Element && !seen.has(el) && budget > 0 && looks > 0; el = own(el, "parentNode")) {
+        const box = el;
+        seen.add(box);
+        const text = own(box, "textContent") ?? "";
         budget -= text.length;
         if (text.length > length * 2 + 200) break;
-        if (look(text, el)) return 2;
+        if (look(text, () => shownText(box))) return 2;
         // A "Copy" button may stand right in the command's box.
-        const buttons = Array.from(Element.prototype.querySelectorAll.call(el, "button"));
-        if (buttons.length && look(buttons.reduce((rest, button) => rest.replace(button.textContent ?? "", ""), text), el)) return 2;
+        const buttons = Array.from(Element.prototype.querySelectorAll.call(box, "button"));
+        if (buttons.length && look(buttons.reduce((rest, button) => rest.replace(button.textContent ?? "", ""), text), () => shownText(box))) return 2;
       }
     }
   } catch {
@@ -717,7 +746,11 @@ export function scanForClickFix(root: Document = document): ClickFixScanResult {
   let shown: number | undefined;
   const showsIt = (): number => (shown ??= showsCopiedCommand(body));
   // The shared wordings say little beside a copy that is no known command either.
-  const lacksCommand = (): boolean => hadCommandWrite && !showsIt();
+  const lacksCommand = (): boolean => {
+    if (!hadCommandWrite) return false;
+    const copied = recentClipboardWrites.filter((e) => e.looksLikeCommand).at(-1)!;
+    return !(copied.shown ||= !!showsIt());
+  };
   // What the page says outside its comment forms.
   let page: string | undefined;
   const claimsHuman = (patterns: RegExp[]): boolean =>
