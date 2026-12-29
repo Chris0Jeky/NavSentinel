@@ -69,7 +69,11 @@ instead of opening a public issue. GitHub private vulnerability reporting is
 enabled for this repository; the report and follow-up remain private to the
 reporter and repository maintainers until coordinated disclosure is appropriate.
 
-When reporting, include:
+If severity is unclear, start privately. Do not send passwords, tokens, full
+browsing logs or unredacted account screenshots, even in a private report. A
+fictional example and the exact extension and browser versions are preferable.
+
+When reporting privately, include:
 
 - affected file paths
 - reproduction steps

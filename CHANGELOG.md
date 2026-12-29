@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Signing in to a raw IP address does not ask every time.** A form that sends your password to a bare address such as `203.0.113.5` raises a warning. Once you have trusted both the site and that address, Heedline stays quiet; trusting only one of them is not enough. Trusting an IPv6 address that starts with a letter, such as `fd00::1`, used to save nothing and now works (#801).
 - **A click that opens a tab no longer also sends the old tab to an ad.** Many sites open what you wanted in a new tab and move the page you came from to an advert. Heedline let that pass, because it was the same click. Now one click pays for one move: the old tab comes back with the usual message, also when the page sends a form. The new tab stays open. Your next click, and moves within the same site, work as before.
 - **Sign-in and payment redirects are undone less.** Three ordinary cases were taken back by mistake:
   - A page you opened from a link in a new tab, or by an address whose server redirects, and that then goes on to its sign-in page. The first page of a tab may now move on for 5 seconds, as a typed address already could, unless the page that opened the tab can still move it.
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The page's open replaces the link's own navigation, so one click never produces two tabs (#946).
   - Another destination, a `_top`/`_self`/`_parent` or named target, a late open, a replayed or untrusted click, and a click elsewhere all stay gated.
 - **The Protection Center says when a sign-in code was stopped.** A pasted sign-in code that Heedline kept out of a page was listed as a password paste warning "without a block" (#1217).
+- **A page can no longer switch checks off by naming a form field.** A field's name hides the form's own properties, also from Heedline. A hidden field with a name such as `getRootNode` made the check of a click stop with an error, so an invisible link inside that form opened its page unseen. Other names switched off the watch for password boxes and frames added later, hiding an overlay, and the check of full-screen pages. Heedline now reads the browser's own properties.
 
 ### Security
 

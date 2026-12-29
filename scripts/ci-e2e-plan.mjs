@@ -43,6 +43,8 @@ const NO_BROWSER_EFFECT = [
   /^scripts\/check-site\.mjs$/,
   /^playwright\.(acceptance|demo|live|maintainer|rollback|stress)\.config\.ts$/,
 ];
+/** The public pages reach one spec only, which loads them without the extension. */
+export const SITE_SPEC = "tests/e2e/public-site.spec.ts";
 const SPEC = /^tests\/e2e\/.+\.spec\.ts$/;
 
 export const hasNoBrowserEffect = (file) => NO_BROWSER_EFFECT.some((pattern) => pattern.test(file));
@@ -62,12 +64,13 @@ export function selectSpecs(changed, specs, smoke, tagged) {
   if (unknown) return { mode: "full", specs, reason: `${unknown} can affect any browser test` };
   const untagged = rest.find((file) => specs.includes(file) && !tagged.includes(file));
   if (untagged) return { mode: "full", specs, reason: `${untagged} has no test in the default projects` };
+  if (specs.includes(SITE_SPEC) && changed.some((file) => file.startsWith("site/"))) rest.push(SITE_SPEC);
   if (!rest.length) return { mode: "none", specs: [], reason: "no changed path reaches the browser tests" };
-  // Only specs changed: a spec cannot affect another one, so run these plus smoke.
+  // Only specs or the public site changed: a spec cannot affect another one, so run these plus smoke.
   const wanted = new Set([...rest, ...smoke]);
   const chosen = specs.filter((spec) => wanted.has(spec));
   if (!chosen.length) return { mode: "full", specs, reason: "no smoke spec left to run" };
-  return { mode: "specs", specs: chosen, reason: "only browser specs changed" };
+  return { mode: "specs", specs: chosen, reason: "only browser specs or the public site changed" };
 }
 
 /** GitHub checks a pull request out as a merge commit whose first parent is the base. */
