@@ -225,11 +225,15 @@ describe("native navigation dispatch through real main_guard", () => {
     for (const target of [undefined, "", "_blank", "other"]) expect(await count(target), `${target}`).toEqual([0, 1]);
     expect(await count("_self", { closed: false } as unknown as Window)).toEqual([0, 1]);
 
-    // This window's own name, too, unless "noopener" makes the browser open a new window instead.
+    // This window's own name is no reserved one: with "noopener", or for a blob address of another
+    // site, the browser opens a new window for it.
     window.name = "checkout";
-    expect(await count("checkout")).toEqual([1, 0]);
+    expect(await count("checkout")).toEqual([0, 1]);
     expect(await count("checkout", undefined, "noopener")).toEqual([0, 1]);
     expect(await count("_self", undefined, "noopener")).toEqual([1, 0]);
+    window.name = "_other";
+    expect(await count("_other")).toEqual([0, 1]);
+    window.name = "checkout";
 
     const top = vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
     try {
