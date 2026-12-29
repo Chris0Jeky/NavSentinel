@@ -297,6 +297,7 @@ earlier red was the #1143 Git-test timeout, fixed by #1146.
 | AI-84 | #1240 device-code phishing, lure side: warning when a page copies a code next to a device sign-in address | merge commit `51f9a302` (merged 2026-10-30) | OPEN — not run |
 | AI-97 | #1245 late ClickFix detection neutralizes the clipboard only when no newer copy happened | merge commit `3d53539d` (merged 2026-10-30) | WAIVED on agent evidence (D-2026-12-22-A) |
 | AI-98 | #1247 warning when Microsoft's sign-in form is served by a non-Microsoft host (AiTM relays and clones) | merge commit `fcc92793` (merged 2026-10-30) | OPEN — not run |
+| AI-133 | a page that says "Click Allow to prove you are not a robot" is named while Chrome asks about notifications; a page that offers order updates is not | branch `claude/fix/notification-lure` | WAIVED on agent evidence (D-2026-12-22-A): `tests/e2e/notification-lure.spec.ts`, run by the installed-Chrome job on the PR |
 | AI-99 | #1256 device-code warning on the gov and China cloud device pages (login.microsoftonline.us, login.partner.microsoftonline.cn, login.chinacloudapi.cn) | merge commit `e82fb9e0` (merged 2026-10-30) | OPEN — not run |
 | AI-85 | #1202 protection toast in a closed shadow root (#1142 item 4) | merge commit `737bcdb6` (merged 2026-10-30) | OPEN — not run |
 | AI-86 | #1206 lazy-loaded overlay cleanup and credential content analyzer | merge commit `7f48c229` (merged 2026-10-30) | OPEN — not run |

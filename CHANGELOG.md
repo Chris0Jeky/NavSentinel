@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **You can say what you think of a recorded warning.** Each event in the Protection Center can be marked "Should block", "Should allow" or "Unsure". The mark stays on your device and changes nothing about protection. "Review assessments" saves only the events you marked, without site names, addresses or scores, and shows you the exact file first (#591).
 
+- **A page that wants you to press Allow for a false reason is named.** "Click Allow to prove you are not a robot" pages use the browser's own notification question to send scam ads and false virus alarms to your desktop later. Heedline now says so while the question is open. A page that simply offers notifications is left alone.
+
 ### Fixed
 
 - **A company's own GitLab or GitHub server raises no brand warning.** Addresses such as `gitlab.company.com` are how companies run it. The warning stays where the rest of the address talks of signing in, such as `github.secure-login.top`, and on free website hosts. Known limit: the address alone can't tell a company's server from someone else's, and a page that sends a password by script, without a form, gets no other question.
