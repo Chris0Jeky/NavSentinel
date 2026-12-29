@@ -448,9 +448,9 @@ async function handleSubmit(evt: SubmitEvent): Promise<void> {
   if (cachedCredMode === "off") return;
 
   const submitter = evt.submitter;
-  if (submitter && domAttribute(submitter, "disabled") === null) pressedWhileOn.add(submitter);
 
   evt.preventDefault();
+  if (submitter && domAttribute(submitter, "disabled") === null) pressedWhileOn.add(submitter);
   evt.stopImmediatePropagation();
 
   // #227.4: once the native submit is cancelled, an unexpected error before a
