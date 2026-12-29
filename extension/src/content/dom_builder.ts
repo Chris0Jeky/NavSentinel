@@ -4,7 +4,7 @@ import {
   type ClickContext,
   type ElementHint
 } from "../shared/scoring";
-import { domAttribute, own } from "./dom_access";
+import { composedParentElement, domAttribute, own } from "./dom_access";
 
 export interface DownCapture {
   ts: number;
@@ -113,13 +113,6 @@ function buildElementHint(el: Element, opts: { wantStyle: boolean; wantRect: boo
 function ownOpacity(el: Element): number {
   const o = Number.parseFloat(window.getComputedStyle(el).opacity);
   return Number.isFinite(o) ? o : 1;
-}
-
-export function composedParentElement(el: Element): Element | null {
-  const above = own(el, "assignedSlot") || own(el, "parentElement");
-  if (above) return above;
-  const root = own(el, "getRootNode").call(el);
-  return root instanceof ShadowRoot ? root.host : null;
 }
 
 function isTopLayerElement(el: Element): boolean {

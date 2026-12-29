@@ -14,3 +14,11 @@ export function own<E extends Node, K extends keyof E>(el: E, key: K): E[K] {
 export function domAttribute(node: Element, name: string): string | null {
   return Element.prototype.getAttribute.call(node, name);
 }
+
+/** The element an element is drawn in, out of its shadow root too. */
+export function composedParentElement(el: Element): Element | null {
+  const above = own(el, "assignedSlot") || own(el, "parentElement");
+  if (above) return above;
+  const root = own(el, "getRootNode").call(el);
+  return root instanceof ShadowRoot ? root.host : null;
+}

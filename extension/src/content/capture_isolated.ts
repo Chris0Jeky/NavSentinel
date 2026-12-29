@@ -49,7 +49,7 @@ import {
 } from "./dom_builder";
 import { own } from "./dom_access";
 import type { DebugInfo } from "./debug_overlay";
-import { clickFixToastPrefix, hasRecentCommandClipboardWrite, isPlaceOnScreen, scanForClickFix, scannableText } from "./clickfix_detector";
+import { clickFixToastPrefix, findClickFixOverlay, hasRecentCommandClipboardWrite, isPlaceOnScreen, scanForClickFix, scannableText } from "./clickfix_detector";
 import { recordClipboardBridgeWrite } from "./clipboard_bridge";
 import { installCopyListener } from "./copy_listener";
 import { OutboundQueue } from "./bridge_outbound";
@@ -59,19 +59,7 @@ import {
   isDoubleClickHijackActive,
   getDblclickOpenerNavUrl,
 } from "./dblclick_guard";
-import {
-  bypassNextRestoredOverlayAttributeBatch,
-  classifyOverlayElement,
-  clearRestoredOverlayCleanupExclusions,
-  isHtmlElementLike,
-  isOverlayCleanupCandidateEligible,
-  resumeOverlayCleanupForElement,
-  startMutationMonitor,
-  scanExistingForegroundOverlay,
-  stopMutationMonitor,
-  getMutationAlertCount,
-  type MutationAlert,
-} from "./mutation_monitor";
+import type { MutationAlert } from "./mutation_monitor";
 import type { OverlaySuppression } from "./overlay_cleanup";
 import {
   handleOAuthRuntimeMessage,
@@ -268,7 +256,7 @@ function refreshDebug(): void {
   const info: DebugInfo = {
     ...lastDebug,
     mainGuard,
-    mutationAlerts: getMutationAlertCount(),
+    mutationAlerts: mutationMonitor?.getMutationAlertCount() ?? 0,
     ...(lastNav ? { lastNav } : {}),
     ...(cachedCSPAnalysis ? { cspInfo: cachedCSPAnalysis } : {}),
   };
@@ -355,7 +343,7 @@ onNavSettingsChange((s) => {
   const cleanupIsActive = isOverlayCleanupEnabled();
   if (overlayCleanup && cleanupWasActive && !cleanupIsActive) {
     const restored = overlayCleanup.restoreActiveOverlaySuppressions();
-    clearRestoredOverlayCleanupExclusions();
+    mutationMonitor?.clearRestoredOverlayCleanupExclusions();
     controlToast();
     if (restored) {
       appendEventSafely({
@@ -1081,6 +1069,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
 const MUTATION_START_DELAY_MS = 2000;
 // -1 = early opt-in timer, 0 = normal settle, 1 = armed, 2 = observing.
 let mutationMonitorState = 0;
+let mutationMonitor: typeof import("./mutation_monitor") | null = null;
 let lastOverlayCleanupToastUndo: OverlaySuppression | null = null;
 let overlayCleanupBudgetWarned = false;
 
@@ -1103,15 +1092,10 @@ function loadOverlayCleanupIfEnabled(): void {
   if (overlayCleanupLoad || settings.defaultMode === "off" || !settings.autoDismissOverlays) return;
   // Import inside a promise callback, as for the debug panel: the preload
   // helper must not throw synchronously into settings handling.
-  overlayCleanupLoad = Promise.resolve().then(() => import("./overlay_cleanup")).then((module) => {
-    module.bindOverlayCleanupMonitor({
-      bypassNextRestoredOverlayAttributeBatch,
-      classifyOverlayElement,
-      isOverlayCleanupCandidateEligible,
-      isHtmlElementLike,
-      resumeOverlayCleanupForElement,
-    });
+  overlayCleanupLoad = Promise.resolve().then(() => Promise.all([import("./overlay_cleanup"), import("./mutation_monitor")])).then(([module, monitor]) => {
+    module.bindOverlayCleanupMonitor(monitor);
     overlayCleanup = module;
+    mutationMonitor = monitor;
     startMutationMonitorIfReady();
     scanExistingOverlayIfEnabled();
   }, (err) => {
@@ -1227,13 +1211,15 @@ function handleMutationAlert(alert: MutationAlert): void {
 
 function startMutationMonitorIfReady(): void {
   if (
+    !mutationMonitor ||
     mutationMonitorState !== 1 ||
     settings.defaultMode === "off" ||
     (!isTopFrame() && !isOverlayCleanupEnabled())
   ) {
     return;
   }
-  startMutationMonitor(document, handleMutationAlert, {
+  mutationMonitor.startMutationMonitor(document, handleMutationAlert, {
+    findOverlay: findClickFixOverlay,
     onOverlayCandidate: handleOverlayCleanupCandidate,
     isOverlayCleanupActive: isOverlayCleanupEnabled,
     onAutoDisconnect: () => {
@@ -1256,7 +1242,7 @@ function stopChildOverlayMonitorIfInactive(): void {
   ) {
     return;
   }
-  stopMutationMonitor();
+  mutationMonitor?.stopMutationMonitor();
   mutationMonitorState = 0;
 }
 
@@ -1266,15 +1252,23 @@ function scanExistingOverlayIfEnabled(): void {
       scheduleEarlyAutoDismissStart();
       return;
     }
-    scanExistingForegroundOverlay(document);
+    mutationMonitor?.scanExistingForegroundOverlay(document);
   }
 }
 
 function armMutationMonitor(): void {
   if (mutationMonitorState > 0) return;
   mutationMonitorState = 1;
-  startMutationMonitorIfReady();
-  scanExistingOverlayIfEnabled();
+  // Loaded only now, half a second or more after the page itself: it is a fifth of this script.
+  void Promise.resolve().then(() => import("./mutation_monitor")).then((monitor) => {
+    mutationMonitor = monitor;
+    startMutationMonitorIfReady();
+    scanExistingOverlayIfEnabled();
+  }, (err) => {
+    // Ready for another try: turning overlay cleanup on makes one.
+    mutationMonitorState = 0;
+    console.warn("[NavSentinel] mutation monitor failed to load:", err);
+  });
 }
 
 function scheduleEarlyAutoDismissStart(): void {
