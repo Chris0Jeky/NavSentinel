@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // #1113: happy-dom has no Navigation API. Install a stub before the guard loads,
 // and record the guard's window submit listener so a test can put a page
@@ -59,6 +59,7 @@ vi.mock("../extension/src/content/sri_checker", () => ({
 }));
 
 import { _forgetPasswords } from "../extension/src/content/password_field";
+import { _forgetRewrite } from "../extension/src/content/persistent_listener";
 import {
   getCredentialSettings,
   getTrustedDomains,
@@ -2610,7 +2611,10 @@ describe("credential_guard", () => {
     // added before the guard is re-added and can stop the submit unseen. The guard's
     // Navigation API listener is not erased, so it still runs first.
     // In order: the guard remembers for the page's whole life that it was rewritten.
+    // The tests after these are on a new page as far as the guard can tell.
     describe("navigate backstop (#1113)", { shuffle: false }, () => {
+      afterAll(() => _forgetRewrite());
+
       function navigate(sourceElement: Element, url: string, userInitiated: boolean): Event {
         const ev = new Event("navigate", { cancelable: true });
         Object.defineProperties(ev, {
@@ -2814,6 +2818,15 @@ describe("credential_guard", () => {
         } finally {
           window.removeEventListener("submit", hide, true);
         }
+      });
+
+      it("asks for an empty password box too once the page was rewritten", async () => {
+        // The rewrite may have kept from the guard that someone was in a password box.
+        _forgetPasswords();
+        const form = createPasswordForm("https://evil.com/collect");
+        form.querySelector("input")!.value = "";
+        await dispatchSubmit(form);
+        expect(mockShowModal).toHaveBeenCalledTimes(1);
       });
 
       it("lets through forms whose submit the guard saw, script navigations it never resumed, and the off mode", async () => {

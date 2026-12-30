@@ -17,6 +17,11 @@ export function documentRewritten(): boolean {
   return rewritten;
 }
 
+/** Exposed for testing only. */
+export function _forgetRewrite(): void {
+  rewritten = false;
+}
+
 function register(r: Registration): void {
   // Adding the same function and capture flag again is a no-op that keeps its place,
   // so a page that adds a document child cannot move the guard behind its own listener.
