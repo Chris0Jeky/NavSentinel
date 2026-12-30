@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../extension/src/shared/storage", () => ({
   getCredentialSettings: vi.fn(),
@@ -31,6 +31,9 @@ const smart: CredentialSettings = {
 };
 const strict: CredentialSettings = { ...smart, mode: "strict" };
 const off: CredentialSettings = { ...smart, mode: "off" };
+
+// Each test counts its own messages, whatever ran before it.
+beforeEach(() => vi.clearAllMocks());
 
 const code = (url: string, trusted: string[] = [], cfg = smart): string | null =>
   focusWarningReason(url, trusted, cfg)?.code ?? null;
