@@ -54,6 +54,7 @@ const JOURNAL_ONLY_EXPLANATIONS: Readonly<Record<string, string>> = {
   // Fullscreen locker guard (content/fullscreen_guard.ts)
   fullscreen_scare_text: "A full-screen page showed scare wording like a virus or locked-computer warning",
   fullscreen_phone_number: "A full-screen page showed a phone number to call",
+  fullscreen_held: "Full screen was hard to leave or came back, hid the pointer or looped an alarm",
 
   // Overlay cleanup lifecycle (content/capture_isolated.ts)
   overlay_cleanup_setting_off: "Hidden overlays were restored because overlay cleanup was turned off",

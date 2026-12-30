@@ -47,7 +47,7 @@ import {
   capturePointerDown,
   type DownCapture
 } from "./dom_builder";
-import { own } from "./dom_access";
+import { fullscreenElement, own } from "./dom_access";
 import type { DebugInfo } from "./debug_overlay";
 import { clickFixToastPrefix, findClickFixOverlay, hasRecentCommandClipboardWrite, isPlaceOnScreen, scanForClickFix, scannableText } from "./clickfix_detector";
 import { recordClipboardBridgeWrite } from "./clipboard_bridge";
@@ -1047,18 +1047,18 @@ function handleClickFixScan(command = false, rescan = false): boolean {
 // every page never needs them, and the capture chunk has little perf headroom.
 // The module system caches the chunk after the first load, so no promise is kept here.
 document.addEventListener("fullscreenchange", () => {
-  if (settings.defaultMode !== "off" && document.fullscreenElement) {
+  if (settings.defaultMode !== "off" && fullscreenElement()) {
     import("./fullscreen_guard").then((guard) => guard.onFullscreenChange(() => sendIconUpdate("red")), () => {});
   }
 }, true);
 // A frame shown full screen by a page that cannot read it judges its own text (#1221).
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (
-    message?.type !== "ns-fullscreen" || settings.defaultMode === "off" || document.fullscreenElement ||
+    message?.type !== "ns-fullscreen" || settings.defaultMode === "off" || fullscreenElement() ||
     innerWidth < message.w * 0.9 || innerHeight < message.h * 0.9
   ) return;
   import("./fullscreen_guard").then((guard) => {
-    const { scare, reasons } = guard.isScarewareFullscreen(document.body);
+    const { scare, reasons } = guard.isScarewareFullscreen(Reflect.get(Document.prototype, "body", document), message.hold);
     if (scare) reply(reasons);
   }).catch(() => {});
   return true;
@@ -1805,7 +1805,13 @@ if (chrome?.runtime?.sendMessage && isTopFrame()) {
 // Enter in a form without a submit button makes no click, but is as much the person's own act.
 let enterForm: { form: unknown; ts: number } | null = null;
 addPersistentListener(window, "keydown", (e) => {
-  if (!e.isTrusted || (e as KeyboardEvent).key !== "Enter") return;
+  const { isTrusted, key } = e as KeyboardEvent;
+  if (!isTrusted) return;
+  // Heard here, before any listener of the page: a scam that locks Escape can also swallow it.
+  if (key === "Escape" && settings.defaultMode !== "off" && fullscreenElement()) {
+    import("./fullscreen_guard").then((guard) => guard.onEscape(() => sendIconUpdate("red")), () => {});
+  }
+  if (key !== "Enter") return;
   enterForm = { form: (e.composedPath()[0] as HTMLInputElement).form, ts: performance.now() };
 });
 addPersistentListener(window, "submit", (e) => {

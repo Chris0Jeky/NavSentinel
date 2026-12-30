@@ -5,12 +5,17 @@ import {
   _resetFullscreenGuard,
   guardFullscreen,
   isScarewareFullscreen,
+  onEscape,
   onFullscreenChange,
 } from "../extension/src/content/fullscreen_guard";
 import { appendEvent } from "../extension/src/shared/storage";
 import { showToast } from "../extension/src/content/ui_toast";
 
-vi.mock("../extension/src/shared/storage", () => ({ appendEvent: vi.fn(() => Promise.resolve()) }));
+const mode = vi.hoisted(() => ({ defaultMode: "smart" }));
+vi.mock("../extension/src/shared/storage", () => ({
+  appendEvent: vi.fn(() => Promise.resolve()),
+  getNavSettings: vi.fn(() => Promise.resolve(mode)),
+}));
 vi.mock("../extension/src/content/ui_toast", () => ({ showToast: vi.fn() }));
 
 const SCARE_TEXT =
@@ -70,6 +75,26 @@ describe("isScarewareFullscreen", () => {
   it("combines one specific phrase with one weak word", () => {
     const el = div("<p>Virus detected. Error code 0x80070005. Call 1-800-555-0100</p>");
     expect(isScarewareFullscreen(el).scare).toBe(true);
+  });
+
+  // What public write-ups quote of real pages, with the numbers replaced.
+  it.each([
+    ["2021", "Windows_Firewall_Protection_Alert ! Pornographic_Spyware Alert - Error Code: #0x268d3(00x7) Access to this PC has been blocked for security reasons. Contact Windows Support: +1-866-555-0110 [Quick Support]"],
+    ["2021, a local number", "Windows Defender Security Center. Threat Detected: DOSAttack Spyware. Access to this PC has been blocked for security reasons. Contact Windows Support: 1-865-555-0172 (Toll Free) OK Cancel"],
+    ["2023", "Windows Defender Security Center App: Ads.financetrack(2).dll Threats Detected: Trojan Spyware Access to this PC has been blocked for security reasons. Contact Windows Support: +1-888-555-0137 (Security Toll-Free)"],
+    ["2023, little text", "IP: Location: ISP: Access to this PC has been blocked for security reasons. Contact Windows Support: +1-844-555-0157"],
+    ["September 2026", "Microsoft Defender Security Center. Scan complete. Malware infection found on this PC. Do not restart or operate the computer. Call immediately 1-888-555-0103"],
+    ["December 2026", "Windows Security. Windows blocked unauthorized scripts. A certified Microsoft technician must verify the system. Trojan:Win32/Hive.ZY. Identity theft attempt. Microsoft Support +1 (888) 555-0109"],
+  ])("flags the wording of real pages: %s", (_year, text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(true);
+  });
+
+  it.each([
+    "How to get help from Microsoft. If your device is locked, sign in at account.microsoft.com. If a virus is found, run Defender Offline. You can also contact Microsoft Support by phone: 1-800-555-0176.",
+    "Access to this PC is blocked after 10 pm. Reception: 1-800-555-0100",
+    "Our Microsoft certified technicians remove viruses, spyware and trojans the same day. 1-800-555-0177",
+  ])("leaves honest wording alone: %s", (text) => {
+    expect(isScarewareFullscreen(div(`<p>${text}</p>`)).scare).toBe(false);
   });
 
   it("does not flag two weak scare words beside a phone number", () => {
@@ -201,14 +226,14 @@ describe("Gym fixtures", () => {
 describe("guardFullscreen", () => {
   function fullscreen(el: Element | null) {
     const exit = vi.fn(() => Promise.resolve());
-    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => el });
-    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exit });
+    Object.defineProperty(Document.prototype, "fullscreenElement", { configurable: true, get: () => el });
+    Object.defineProperty(Document.prototype, "exitFullscreen", { configurable: true, value: exit });
     return exit;
   }
 
   afterEach(() => {
-    Reflect.deleteProperty(document, "fullscreenElement");
-    Reflect.deleteProperty(document, "exitFullscreen");
+    Reflect.deleteProperty(Document.prototype, "fullscreenElement");
+    Reflect.deleteProperty(Document.prototype, "exitFullscreen");
   });
 
   it("exits fullscreen for the locker and asks for a notice", () => {
@@ -344,6 +369,187 @@ describe("guardFullscreen", () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  describe("a page that holds the person there", () => {
+    // Too little for the wording alone, in any language.
+    const FRENCH = "Alerte Windows. Votre PC est bloqué. Cheval de Troie détecté. Appelez l'assistance Microsoft : 01 55 50 01 33";
+    const ENGLISH = "Windows: this computer is infected by a virus. Do not turn it off. 1-888-555-0119";
+    const EXAM = "This computer is locked until you submit. Do not close the browser. Error code 14: test centre office (312) 555-0173";
+    /** capture_isolated hears the key itself: tests/fullscreen-escape-wiring.test.ts. */
+    const press = (): void => onEscape(vi.fn());
+    const later = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mode.defaultMode = "smart";
+      vi.mocked(appendEvent).mockClear();
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("closes when Escape did not get the person out", async () => {
+      const exit = fullscreen(div(`<p>${FRENCH}</p>`));
+      onFullscreenChange(vi.fn());
+      await later(20_000);
+      expect(exit).not.toHaveBeenCalled();
+      press();
+      await later(500);
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(appendEvent).toHaveBeenCalledWith(expect.objectContaining({
+        reasons: ["fullscreen_held", "fullscreen_scare_text", "fullscreen_phone_number"],
+      }));
+    });
+
+    it.each<[string, string, () => void]>([
+      ["an exam that locks the keyboard", EXAM, () => press()],
+      ["Heedline switched off meanwhile", FRENCH, () => { mode.defaultMode = "off"; press(); }],
+    ])("stays out of it: %s", async (_name, text, act) => {
+      const exit = fullscreen(div(`<p>${text}</p>`));
+      onFullscreenChange(vi.fn());
+      act();
+      await later(20_000);
+      expect(exit).not.toHaveBeenCalled();
+    });
+
+    it("does not count an Escape that worked", async () => {
+      const el = div(`<p>${FRENCH}</p>`);
+      fullscreen(el);
+      onFullscreenChange(vi.fn());
+      press();
+      const exit = fullscreen(null);
+      await later(20_000);
+      fullscreen(el);
+      onFullscreenChange(vi.fn());
+      await later(20_000);
+      expect(exit).not.toHaveBeenCalled();
+    });
+
+    /** Leaves full screen and is back in it after `ms`. */
+    const back = async (el: Element, ms: number) => {
+      fullscreen(null);
+      window.dispatchEvent(new Event("fullscreenchange"));
+      await later(ms);
+      const exit = fullscreen(el);
+      onFullscreenChange(vi.fn());
+      return exit;
+    };
+
+    it.each([
+      ["tells the person about their computer, back once", ENGLISH, 1, 5_000, 1],
+      ["the same, but later", ENGLISH, 1, 11_000, 0],
+      ["says less, back once: the person may have pressed the button again", FRENCH, 1, 5_000, 0],
+      ["says less, back time after time", FRENCH, 2, 5_000, 1],
+      ["says less, back now and then", FRENCH, 4, 11_000, 0],
+    ])("a page that is back in full screen: %s", async (_name, text, times, ms, exits) => {
+      const el = div(`<p>${text}</p>`);
+      fullscreen(el);
+      onFullscreenChange(vi.fn());
+      let exit = vi.fn(() => Promise.resolve());
+      for (let i = 0; i < times; i++) exit = await back(el, ms);
+      expect(exit).toHaveBeenCalledTimes(exits);
+    });
+
+    it("closes a page again that is back after Heedline closed it", async () => {
+      const el = div(`<p>${FRENCH}</p>`);
+      const exit = fullscreen(el);
+      onFullscreenChange(vi.fn());
+      press();
+      await later(500);
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(await back(el, 1_000)).toHaveBeenCalledTimes(1);
+    });
+
+    it("still knows of the Escape when the page shows another element full screen", async () => {
+      const el = div(`<div>${FRENCH}</div>`);
+      fullscreen(el);
+      onFullscreenChange(vi.fn());
+      press();
+      const exit = fullscreen(el.firstElementChild);
+      await later(500);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it("counts the strong wording too when the number is an unusual one", async () => {
+      const exit = fullscreen(div("<p>Your computer has been locked. Do not close this window. Call Microsoft Support: 910 555 014</p>"));
+      onFullscreenChange(vi.fn());
+      expect(exit).not.toHaveBeenCalled();
+      press();
+      await later(500);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it("looks again at every Escape: the number may come late", async () => {
+      const el = div("<p>Alerte Windows. Votre PC est bloqué. Cheval de Troie détecté.</p>");
+      const exit = fullscreen(el);
+      onFullscreenChange(vi.fn());
+      press();
+      await later(30_000);
+      expect(exit).not.toHaveBeenCalled();
+      el.append(" Appelez l'assistance Microsoft : 01 55 50 01 33");
+      press();
+      press();
+      await later(500);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads no date, span of years or round amount as a phone number", async () => {
+      const news = "Hackers target Windows servers.";
+      for (const [text, exits] of [
+        ["Updated 2026-12-28.", 0], ["Updated 28 12 2026.", 0], ["The years 2025-2026.", 0], ["10 000 000 victims.", 0],
+        ["Call 910 555 014 now.", 1],
+      ] as const) {
+        _resetFullscreenGuard();
+        const exit = fullscreen(div(`<p>${news} ${text}</p>`));
+        press();
+        await later(500);
+        expect(exit, text).toHaveBeenCalledTimes(exits);
+      }
+    });
+
+    it("counts a pointer that is hidden at once, not one that a slide deck puts away later", async () => {
+      const el = div(`<p>${ENGLISH}</p>`);
+      const exit = fullscreen(el);
+      onFullscreenChange(vi.fn());
+      await later(4_000);
+      el.style.cursor = "none";
+      await later(20_000);
+      expect(exit).not.toHaveBeenCalled();
+      _resetFullscreenGuard();
+      onFullscreenChange(vi.fn());
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it("counts an alarm that loops, not a sound that ends", () => {
+      const exit = fullscreen(div(`<p>${ENGLISH}</p>`));
+      const alarm = document.body.appendChild(document.createElement("audio"));
+      Object.defineProperty(alarm, "paused", { value: false });
+      guardFullscreen(1000);
+      expect(exit).not.toHaveBeenCalled();
+      alarm.loop = true;
+      guardFullscreen(2000);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    // <img name="fullscreenElement"> and the like hide the document's own members.
+    it.each(["fullscreenElement", "elementFromPoint", "exitFullscreen", "addEventListener", "body"])(
+      "works on a page with an image named %s", async (name) => {
+        const image = document.createElement("img");
+        const exit = fullscreen(div(`<p>${SCARE_TEXT}</p>`));
+        Object.defineProperty(document, name, { configurable: true, value: image });
+        try {
+          onFullscreenChange(vi.fn());
+        } finally {
+          Reflect.deleteProperty(document, name);
+        }
+        expect(exit).toHaveBeenCalledTimes(1);
+      });
+
+    it("leaves a wallboard with a hidden pointer alone", () => {
+      const el = div("<p>SOC wall. Blocked today: malware 12. Windows servers patched: 98%. On call: +1 512 555 0147</p>");
+      el.style.cursor = "none";
+      const exit = fullscreen(el);
+      guardFullscreen(1000);
+      expect(exit).not.toHaveBeenCalled();
+    });
+  });
+
   describe("a frame the page cannot read (#1221)", () => {
     const reasons = ["fullscreen_scare_text", "fullscreen_phone_number"];
     let answer: (value?: string[]) => void;
@@ -380,7 +586,7 @@ describe("guardFullscreen", () => {
       const exit = fullscreen(embed());
       const markRed = vi.fn();
       onFullscreenChange(markRed, Infinity);
-      expect(send).toHaveBeenCalledWith({ type: "ns-fullscreen", w: innerWidth, h: innerHeight });
+      expect(send).toHaveBeenCalledWith({ type: "ns-fullscreen", w: innerWidth, h: innerHeight, hold: 0 });
       expect(exit).not.toHaveBeenCalled();
       answer(reasons);
       await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
