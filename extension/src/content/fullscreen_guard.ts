@@ -69,8 +69,8 @@ const CLAIM = /\b(?:microsoft|windows|apple|mac ?os|defender|mcafee|norton|gespe
 const TOLD = /\b(?:this|your|the)\s{1,3}(?:windows\s{1,3})?(?:computer|pc|mac|device|system)\b[^.!?]{0,40}\b(?:locked|blocked|infected|compromised|disabled|hacked)|\bdo\s{1,3}not\s{1,3}(?:close|restart|shut\s?down|turn\s{1,3}off|ignore|operate)[^.!?]{0,30}\b(?:computer|pc|mac|device|window|page)/i;
 /** No date, span of years or round amount: "2026-12-28", "28 12 2026", "2025-2026", "10 000 000". */
 const NO_PHONE = /^\D*(?:(?:19|20)\d\d\D+(?:\d\d\D\d\d|(?:19|20)\d\d)|\d\d?\D\d\d?\D(?:19|20)\d\d|\d{1,3}(?:\s\d{3})*\s000)(?!\d)/;
-/** Any number that its own country might write so: "0805 55 01 44", "(11) 5555-0188", "910 555 014". */
-const ANY_PHONE = /(?<![\d.:/-])\(?\d{1,4}\)?(?:[\s-]\(?\d{2,4}\)?){1,5}(?![\d.:/-])/g;
+/** Any number that its own country might write so: "0805 55 01 44", "(11) 5555-0188", "030 23125 811". A full stop may follow. */
+const ANY_PHONE = /(?<![\d.:/-])\(?\d{1,4}\)?(?:[\s-]\(?\d{2,5}\)?){1,5}(?![\d:/-]|\.\d)/g;
 const showsPhone = (text: string): boolean =>
   (text.match(ANY_PHONE) ?? []).some((number) => !NO_PHONE.test(number) && /^\D*\d(?:\D*\d){7,11}\D*$/.test(number));
 

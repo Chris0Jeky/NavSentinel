@@ -489,11 +489,13 @@ describe("guardFullscreen", () => {
       expect(exit).toHaveBeenCalledTimes(1);
     });
 
-    it("reads no date, span of years or round amount as a phone number", async () => {
+    it("knows a phone number from a date, span of years, round amount, address or version", async () => {
       const news = "Hackers target Windows servers.";
       for (const [text, exits] of [
         ["Updated 2026-12-28.", 0], ["Updated 28 12 2026.", 0], ["The years 2025-2026.", 0], ["10 000 000 victims.", 0],
         ["Call 910 555 014 now.", 1],
+        ["Call 910 555 014.", 1], ["Llame al 91 555 01 88. No cierre esta ventana.", 1], ["Rufen Sie 030 23125 811 an.", 1],
+        ["Server 192.168.100.200.", 0], ["Build 10.0.19045.3803.", 0], ["Since 12:30:45 on 01.12.2026.", 0],
       ] as const) {
         _resetFullscreenGuard();
         const exit = fullscreen(div(`<p>${news} ${text}</p>`));
