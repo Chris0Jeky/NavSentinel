@@ -1,10 +1,13 @@
 import { recordClipboardWrite } from "./clickfix_detector";
+import { takeRewrittenCopy } from "./copy_listener";
 
 export interface ClipboardBridgeMetadata {
   /** Untrusted producer timestamp retained only as bridge metadata. */
   ts?: unknown;
   contentLength?: unknown;
   looksLikeCommand?: unknown;
+  print?: unknown;
+  seed?: unknown;
 }
 
 /**
@@ -20,5 +23,7 @@ export function recordClipboardBridgeWrite(
     ts: receiptTs,
     contentLength: typeof data.contentLength === "number" ? data.contentLength : -1,
     looksLikeCommand: data.looksLikeCommand === true,
+    // What the page's own "copy" listener put in place of the selection, no receipt from out there knows.
+    ...(!takeRewrittenCopy() && typeof data.print === "number" && typeof data.seed === "number" ? { print: data.print, seed: data.seed } : {}),
   });
 }

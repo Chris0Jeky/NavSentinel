@@ -68,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A page can no longer switch checks off by naming a form field.** A field's name hides the form's own properties, also from Heedline. A hidden field with a name such as `getRootNode` made the check of a click stop with an error, so an invisible link inside that form opened its page unseen. Other names switched off the watch for password boxes and frames added later, hiding an overlay, and the check of full-screen pages. Heedline now reads the browser's own properties.
 - **A button that opens its page in the same tab works.** Some sites move on with `window.open(address, "_self")`. Heedline held that as a pop-up, on every click. It opens no window, so it now counts as an ordinary move: one that no click asked for is still undone.
 - **"Allow once" works for as long as it is shown.** After three blocked windows the notes shrink to a small count that waits 12 seconds. "Allow once" there did nothing, because Heedline had already forgotten the window after 5.
+- **An honest guide keeps the command you copied.** A page that says "press Windows + R and paste this" and shows the command gets a warning in plain words now, and the copy is left alone. Before, Heedline replaced it. It is still replaced when the page asks for a "human check", when the command hides its window or its own words, and when the page shows another command than the one it copied, or none.
 
 - **This autumn's full-screen "call Microsoft" scams are closed.** Public reports since 2021 quote the wording of nine such pages. Seven got past Heedline, among them the one spread through adverts from October to December 2026. All nine are recognised now. A page in other words or another language is closed when you press Escape and it won't let you out, or when it keeps filling the screen again within seconds of you leaving. It must still speak of a virus and show a phone number, so an exam that locks the keyboard stays. A page can't switch this off any more by naming an image after a part of the browser.
 
@@ -90,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Closing that window approves nothing.
   - "Allow once" for a sign-in code now ends after a minute, or when another code is stopped. It used to wait until the page was left (#1217).
   - A page can no longer raise the password notice itself with a made-up paste, which could push a stronger warning off the screen.
+- **Showing a harmless command no longer calms Heedline down.** Any command anywhere on a page, seen or unseen, used to switch off many of the wordings that give a fake "human check" away. Only one like the command that was copied does so now, and only if it is really on show and hides nothing.
 
 ### Changed
 

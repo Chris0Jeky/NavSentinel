@@ -422,12 +422,17 @@ test.describe("ClickFix", () => {
   });
 
   const COMMAND = "NAVSENTINEL_SENTINEL_DO_NOT_RUN base64";
+  const GUIDE = "cmd /c ipconfig /flushdns";
   const over = (style: string, text: string) => `<div style="position:fixed;inset:0;z-index:9999;${style}">${text}</div>`;
   for (const [name, html, copied, warns] of [
     ["a docs page's command under a toast library's box is left alone",
       `<p>Open a terminal and run this.</p>${over("pointer-events:none", "Copied!")}`, COMMAND, false],
     ["a coupon code in a pop-up is left alone",
       over("background:#fff", "<h2>20% off</h2>Copy and paste this code at checkout: SAVE20NOWEXTRA"), "SAVE20NOWEXTRAOFFER", false],
+    ["a guide that shows its Run-box command is warned about and left alone",
+      `<h2>Clear the DNS cache</h2><p>Press Windows key + R, paste the command and press Enter.</p><pre>${GUIDE}</pre>`, GUIDE, "only"],
+    ["a harmless command shown in place of the copied one changes nothing",
+      `<h2>Fix the page</h2><p>Press Windows key + R, paste the command and press Enter.</p><pre>${GUIDE}</pre>`, `${COMMAND} ${"x".repeat(60)}`, true],
     ["\"Verify that you are human\" with the Windows button is replaced",
       "<h2>Verify that you are human</h2><p>Press Windows Button \"<i></i>\" + R, then CTRL + V and Enter.</p>", COMMAND, true],
   ] as const) {
@@ -440,7 +445,11 @@ test.describe("ClickFix", () => {
         if (warns) await page.mouse.click(200, 200);
         await page.evaluate((text) => navigator.clipboard.writeText(text), copied);
         const read = () => page.evaluate(() => navigator.clipboard.readText());
-        if (warns) {
+        if (warns === "only") {
+          await waitForToastMatch(page, /Run it only if/i, 8000);
+          await page.waitForTimeout(1500);
+          expect(await read()).toBe(copied);
+        } else if (warns) {
           await waitForToastMatch(page, /Do NOT paste/i, 8000);
           await expect.poll(read, { timeout: 5000 }).toBe(CLIPBOARD_WARNING_TEXT);
         } else {

@@ -3,16 +3,19 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { describe, it } from "vitest";
+import { commandPrint } from "../extension/src/content/command_keywords";
 
 // Execute the shipped function and classifier, not a second implementation.
 // Only the browser's WebIDL/permission sink and outbound bridge are modeled.
 const guard = readFileSync("extension/src/content/main_guard.ts", "utf8");
 const ast = ts.createSourceFile("main_guard.ts", guard, ts.ScriptTarget.Latest, true);
+const receipt = ast.statements.find((node): node is ts.FunctionDeclaration =>
+  ts.isFunctionDeclaration(node) && node.name?.text === "recordClipboardWrite");
 const patch = ast.statements.find((node): node is ts.FunctionDeclaration =>
   ts.isFunctionDeclaration(node) && node.name?.text === "patchClipboard");
-assert.ok(patch, "production patchClipboard declaration must exist");
+assert.ok(receipt && patch, "production patchClipboard declaration must exist");
 const classifier = readFileSync("extension/src/content/command_keywords.ts", "utf8");
-const executable = ts.transpileModule(`${classifier}\n${patch.getText(ast)}\npatchClipboard();`, {
+const executable = ts.transpileModule(`${classifier}\n${receipt.getText(ast)}\n${patch.getText(ast)}\npatchClipboard();`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 
@@ -37,7 +40,7 @@ function boot(sink?: Sink) {
   const sandbox = {
     exports: {}, navigator: { clipboard }, Clipboard: { prototype: Object.getPrototypeOf(clipboard) },
     nativeClipboardWriteText: native,
-    nativeClipboardWrite: undefined, stopped: false, nativeApply: Reflect.apply,
+    nativeClipboardWrite: undefined, stopped: false, seed: 7, nativeApply: Reflect.apply,
     softPatchProto: (owner: Record<string, unknown>, prop: string, value: unknown) => { owner[prop] = value; }, debug: false, nowMs: () => 123,
     postToIsolated: (type: string, payload: Record<string, unknown>) => receipts.push({ type, payload }),
   };
@@ -54,7 +57,7 @@ function callWithoutSyncThrow(harness: ReturnType<typeof boot>, args: unknown[])
 
 function assertReceipt(harness: ReturnType<typeof boot>, text: string, command = false) {
   assert.deepEqual(JSON.parse(JSON.stringify(harness.receipts)), [{
-    type: "ns-clipboard-write", payload: { ts: 123, contentLength: text.length, looksLikeCommand: command },
+    type: "ns-clipboard-write", payload: { ts: 123, contentLength: text.length, looksLikeCommand: command, print: command && commandPrint(text, 7), seed: 7 },
   }]);
 }
 

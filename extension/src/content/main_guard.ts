@@ -12,7 +12,7 @@ import {
   isMainGuardAlertType,
   isFloodableAlertType,
 } from "./main_guard_alerts";
-import { looksLikeCommand } from "./command_keywords";
+import { commandPrint, looksLikeCommand } from "./command_keywords";
 import {
   anchorOpenIntentFor,
   applyIsolatedRedirectAllowance,
@@ -1790,21 +1790,23 @@ openBridge();
 /** Consent was withdrawn while this page was open (#455): look at no more clipboard text. */
 let stopped = false;
 
+const seed = (Math.random() * 1e6) | 1;
+
+/** One receipt for every kind of successful copy, of length 0 where no text was. The text itself stays here. */
+function recordClipboardWrite(text = "", here = true): void {
+  if (stopped) return;
+  const command = looksLikeCommand(text);
+  postToIsolated("ns-clipboard-write", {
+    ts: nowMs(), contentLength: text.length, looksLikeCommand: command, print: command && here && commandPrint(text, seed), seed,
+  });
+}
+
 function patchClipboard(): void {
-  if (typeof navigator === "undefined" || !navigator.clipboard) return;
+  if (!navigator.clipboard) return;
   // #1166: wrap the prototype, not the instance. An own-property wrapper is
   // skipped by `delete navigator.clipboard.writeText` or a direct
   // Clipboard.prototype call, which leaves ClickFix without its write receipt.
   const clip = Clipboard.prototype;
-
-  // Share the unchanged successful-write receipt across text, item and
-  // non-text fallback paths without retaining the clipboard contents.
-  function recordClipboardWrite(contentLength: number, cmdLike: boolean): void {
-    if (stopped) return;
-    postToIsolated("ns-clipboard-write", {
-      ts: nowMs(), contentLength, looksLikeCommand: cmdLike,
-    });
-  }
 
   if (nativeClipboardWriteText) {
     {
@@ -1812,14 +1814,12 @@ function patchClipboard(): void {
         // WebIDL string conversion is observable and may throw. An async
         // wrapper preserves native Promise rejection, including missing args.
         const text = `${data}`;
-        const cmdLike = !stopped && looksLikeCommand(text);
-        const len = text.length;
         // eslint-disable-next-line prefer-rest-params -- Keep native arity and distinguish omitted data from explicit undefined.
         if (arguments.length) arguments[0] = text;
         // eslint-disable-next-line prefer-rest-params -- Forward the original supplied count and untouched extra arguments.
         const result = await nativeApply(nativeClipboardWriteText!, this, arguments);
         // Failed native writes must not produce a successful-write receipt.
-        recordClipboardWrite(len, cmdLike);
+        recordClipboardWrite(text);
         return result;
       });
     }
@@ -1838,27 +1838,15 @@ function patchClipboard(): void {
         }
         // Only send the bridge message after the native write succeeds.
         return nativeApply(nativeClipboardWrite!, this, [data]).then((result) => {
-          // Try to read text/plain content from ClipboardItems for command detection.
-          // Non-text MIME types are skipped (blobs may be expensive to read).
-          let inspected = false;
+          // Only text can be a command. Other types may be expensive to read.
+          let text: Promise<Blob> | undefined;
           try {
-            for (const item of items) {
-              if (item.types.includes("text/plain")) {
-                item.getType("text/plain").then((blob) => {
-                  blob.text().then((text) => {
-                    recordClipboardWrite(text.length, looksLikeCommand(text));
-                  }).catch(() => {});
-                }).catch(() => {});
-                inspected = true;
-                break;
-              }
-            }
+            text = items.find((item) => item.types.includes("text/plain"))?.getType("text/plain");
           } catch {
             // ClipboardItem API may not be fully available
           }
-          if (!inspected) {
-            recordClipboardWrite(-1, false);
-          }
+          if (text) text.then((blob) => blob.text()).then(recordClipboardWrite).catch(() => {});
+          else recordClipboardWrite();
           return result;
         });
       });
@@ -2178,12 +2166,8 @@ softPatchProto(documentPrototype, "execCommand", function (this: Document, comma
     const result = nativeApply(nativeExecCommand, this, arguments);
     // Only emit clipboard event when the copy or cut actually succeeded
     if (clipLike && result && !popupGuardOff()) {
-      const cmdLike = looksLikeCommand(selText);
-      postToIsolated("ns-clipboard-write", {
-        ts: nowMs(),
-        contentLength: selText.length || -1,
-        looksLikeCommand: cmdLike,
-      });
+      // Another document answers its own "copy" event, unseen from here.
+      recordClipboardWrite(selText, this === document);
     }
     return result;
   });

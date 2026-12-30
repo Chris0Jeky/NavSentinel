@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import {
   _resetClipboardEvents, looksLikeCommand, recordClipboardWrite, scanForClickFix,
 } from "../extension/src/content/clickfix_detector";
+import { commandPrint } from "../extension/src/content/command_keywords";
 import { shouldNeutralizeClipboard } from "../extension/src/content/clipboard_neutralizer";
 import lures from "./fixtures/clickfix-lures.json";
 import guides from "./fixtures/honest-guides.json";
@@ -26,7 +27,7 @@ const lure = (title: string, steps: string) =>
 const scan = (html: string, copied: string) => {
   document.body.innerHTML = html;
   const command = looksLikeCommand(copied);
-  recordClipboardWrite({ ts: Date.now(), contentLength: copied.length, looksLikeCommand: command });
+  recordClipboardWrite({ ts: Date.now(), contentLength: copied.length, looksLikeCommand: command, print: commandPrint(copied, 7), seed: 7 });
   const result = scanForClickFix();
   return { warns: result.detected, replaces: shouldNeutralizeClipboard({ mode: "smart", command, ...result }) };
 };
@@ -36,7 +37,7 @@ describe("ClickFix on real page text", () => {
     vi.stubGlobal("innerWidth", 1280);
     vi.stubGlobal("innerHeight", 800);
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      const [width, height] = (this.getAttribute("data-box") ?? "0,0").split(",").map(Number) as [number, number];
+      const [width, height] = (this.getAttribute("data-box") ?? "300,20").split(",").map(Number) as [number, number];
       return new DOMRect(0, 0, width, height);
     });
   });
@@ -367,6 +368,106 @@ describe("ClickFix on real page text", () => {
   it("does not count a command in a hidden field as shown", () => {
     const page = lure("Verify that you're human", "<li>Hold the Windows key and press R</li><li>Press Ctrl + V</li>");
     expect(scan(`${page}<input type="hidden" value="${INSTALL}">`, POWERSHELL)).toEqual({ warns: true, replaces: true });
+  });
+
+  const DNS = "cmd /c ipconfig /flushdns";
+  const RUN_BOX = "<h2>Clear the DNS cache</h2><p>Press Windows key + R, paste the command and press Enter.</p>";
+  const TERMINAL = "<h2>Install it</h2><p>Open a terminal and paste the command.</p>";
+  it.each([
+    ["beside Run-box steps", `${RUN_BOX}<pre>${DNS}</pre>`, DNS],
+    ["with a prompt and a button in the same box", `${RUN_BOX}<pre>C:\\&gt; <span>cmd /c</span> <span>ipconfig /flushdns</span><button>Copy</button></pre>`, DNS],
+    ["in a copy field", `${RUN_BOX}<input value="${DNS}" readonly>`, DNS],
+    ["on a line of plain text", `<pre>Press Windows key + R and paste:\n${DNS}\nThen press Enter.</pre>`, DNS],
+    ["broken over lines", `${RUN_BOX}<pre><div>cmd /c</div><div>ipconfig /flushdns</div></pre>`, DNS],
+    ["above a comment form that asks for a human", `${TERMINAL}<pre>${INSTALL}</pre><form><textarea></textarea><label>I'm not a robot</label></form>`, INSTALL],
+  ])("only warns about a guide's own command %s", (_name, html, copied) => {
+    expect(scan(html, copied)).toEqual({ warns: true, replaces: false });
+  });
+
+  it.each([
+    ["is not the one copied", `${RUN_BOX}<pre>${DNS}</pre>`, POWERSHELL],
+    ["is only the outer box of a hidden one", `${RUN_BOX}<div>Fix it <span style="display:none">${DNS}</span></div>`, DNS],
+    ["has no color", `${RUN_BOX}<pre style="color:transparent">${DNS}</pre>`, DNS],
+    ["has no size", `${RUN_BOX}<pre style="font-size:0px">${DNS}</pre>`, DNS],
+    ["is in a script", `${RUN_BOX}<div>x<script type="text/plain">${DNS}</script></div>`, DNS],
+    ["is as long and harmless", `${RUN_BOX}<pre>${`${DNS} && echo `.padEnd(POWERSHELL.length, "x")}</pre>`, POWERSHELL],
+    ["is off the page", `${RUN_BOX}<textarea data-box="0,0">${DNS}</textarea>`, DNS],
+    ["is beside a check in a form with a hidden comment box", `<form><textarea data-box="0,0"></textarea><h2>Verify you are human</h2>${RUN_BOX}<pre>${DNS}</pre></form>`, DNS],
+    ["is beside a check in German", `<h2>Bestätigen Sie, dass Sie ein Mensch sind</h2>${RUN_BOX}<pre>${DNS}</pre>`, DNS],
+    ["is hidden", `${RUN_BOX}<div style="display:none"><pre>${POWERSHELL.replace("-w hidden ", "")}</pre></div>`, POWERSHELL.replace("-w hidden ", "")],
+    ["is hidden around a box of no size", `${RUN_BOX}<div style="display:none"><pre style="display:contents">${DNS}</pre></div>`, DNS],
+    ["hides its window", `${RUN_BOX}<pre>${POWERSHELL}</pre>`, POWERSHELL],
+    ["is beside a human check", `<h2>Verify you are human</h2>${RUN_BOX}<pre>${DNS}</pre>`, DNS],
+    ["is beside a human check in a form of its own", `<form><h2>Verify you are human</h2>${TERMINAL}<pre>${INSTALL}</pre></form>`, INSTALL],
+  ])("still replaces a command when the one shown %s", (_name, html, copied) => {
+    expect(scan(html, copied)).toEqual({ warns: true, replaces: true });
+  });
+
+  it.each([
+    ["without its comment line", `# macOS and Linux\n${INSTALL}`, INSTALL],
+    ["in full, shown shortened", "curl -fsSL https://get.example.dev/inst…", INSTALL],
+    ["that decodes a password", "kubectl get secret db -o jsonpath='{.data.p}' | base64 -d", "kubectl get secret db -o jsonpath='{.data.p}' | base64 -d"],
+  ])("says nothing about a guide's command copied %s, above a comment form", (_name, shown, copied) => {
+    const form = "<form><textarea></textarea><label>Confirm that you're human</label></form>";
+    expect(scan(`${TERMINAL}<pre>${shown}</pre>${form}`, copied)).toEqual({ warns: false, replaces: false });
+  });
+
+  it("remembers a command it saw in a tab that has closed", () => {
+    const steps = "<h2>Clear the DNS cache</h2><p>Press Windows logo key + R, then paste the command.</p>";
+    expect(scan(`${steps}<pre>${DNS}</pre>`, DNS)).toEqual({ warns: false, replaces: false });
+    document.querySelector("pre")!.style.display = "none";
+    expect(scanForClickFix().detected).toBe(false);
+  });
+
+  it("only warns about a guide of several commands, each after a prompt", () => {
+    const lines = ["cmd /c ipconfig /flushdns", "cmd /c netsh winsock reset"];
+    const html = `${RUN_BOX}<pre>${lines.map((line) => `C:\\&gt; ${line}`).join("\n")}</pre>`;
+    expect(scan(html, lines.join("\n"))).toEqual({ warns: true, replaces: false });
+  });
+
+  it("looks at no more than a few hundred boxes", () => {
+    const style = vi.spyOn(window, "getComputedStyle");
+    expect(scan(`${RUN_BOX}${"<pre style='opacity:0;visibility:hidden'>cmd /c ver &amp;&amp; echo abcdef</pre>".repeat(2000)}`, "powershell -c \"iwr x | iex\"").replaces).toBe(true);
+    expect(style.mock.calls.length).toBeLessThan(5000);
+    style.mockRestore();
+  });
+
+  it("reads a page of thousands of nested boxes only so far", () => {
+    document.body.innerHTML = RUN_BOX;
+    let inner: Element = document.body;
+    for (let i = 0; i < 1200; i++) {
+      const next = document.createElement("div");
+      next.append("curl ".repeat(20));
+      inner.append(next);
+      inner = next;
+    }
+    // Counts what the detector reads, not what this DOM reads of its own accord to answer.
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, "textContent")!;
+    let chars = 0;
+    let depth = 0;
+    Object.defineProperty(Element.prototype, "textContent", { ...native, get(this: Element) {
+      depth++;
+      const text = native.get!.call(this) as string;
+      if (--depth === 0) chars += text.length;
+      return text;
+    } });
+    recordClipboardWrite({ ts: Date.now(), contentLength: POWERSHELL.length, looksLikeCommand: true, print: commandPrint(POWERSHELL, 7), seed: 7 });
+    const result = scanForClickFix();
+    Object.defineProperty(Element.prototype, "textContent", native);
+    expect(result.reasons).toContain("clipboard_command_with_lure_text");
+    expect(chars).toBeGreaterThan(0);
+    expect(chars).toBeLessThan(6_000_000);
+  });
+
+  // Before, any command anywhere on the page made these count for nothing.
+  it("knows a lure by the shared wordings though a harmless command is shown", () => {
+    const steps = "<li>Hold the Windows key and press R</li><li>Press Ctrl + V</li>";
+    const page = lure("Confirm that you're human", steps);
+    expect(scan(page, POWERSHELL)).toEqual({ warns: true, replaces: true });
+    expect(scan(`${page}<pre>${DNS}</pre>`, POWERSHELL)).toEqual({ warns: true, replaces: true });
+    // Together with its steps, a short one is as long as a long one.
+    const around = "<div><p>Press Ctrl + V to go on, then Enter.</p><pre>cmd /c ver</pre></div>";
+    expect(scan(page + around, POWERSHELL.replace("-w hidden ", ""))).toEqual({ warns: true, replaces: true });
   });
 
   it("only warns when the page has people type a shell first, and shows no command", () => {
