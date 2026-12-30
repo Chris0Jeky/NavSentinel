@@ -66,6 +66,7 @@ import {
   addTrustedDomain,
   appendEvent,
   appendPromptOutcome,
+  consentWithdrawn,
   onGuardSettingsChange,
   type SuiteSettings,
 } from "../extension/src/shared/storage";
@@ -1956,6 +1957,86 @@ describe("credential_guard", () => {
       );
     });
 
+    it.each([
+      ["proceed_once", []],
+      ["trust_site", ["example.com"]],
+      ["trust_dest", ["evil.com"]],
+    ])("trusts only what the person chose to trust: %s", async (choice, trusted) => {
+      mockShowModal.mockResolvedValue(choice);
+      const form = createPasswordForm("https://evil.com/collect");
+      const requestSubmitSpy = vi.fn();
+      stubRequestSubmit(form, requestSubmitSpy);
+
+      await dispatchSubmit(form);
+
+      expect(requestSubmitSpy).toHaveBeenCalledTimes(1);
+      expect(mockAddTrusted.mock.calls.map(([domain]) => domain)).toEqual(trusted);
+      expect(mockAppendEvent.mock.calls.filter(([event]) => event.kind === "cred_trust_domain")).toHaveLength(trusted.length);
+    });
+
+    it.each([["page", false, true], ["destination", true, false]])(
+      "says the way is not https when the %s is not", async (_name, page, action) => {
+        const risk = defaultRisk();
+        risk.page.isHttps = page;
+        risk.action.isHttps = action;
+        mockComputeRisk.mockReturnValue(risk);
+        await dispatchSubmit(createPasswordForm("https://evil.com/collect"));
+        expect(mockShouldPrompt).toHaveBeenCalledWith(expect.objectContaining({ isHttpsOk: false }));
+      });
+
+    it("still asks when the page swapped the password box for a hidden copy", async () => {
+      const form = createPasswordForm("https://evil.com/collect");
+      const password = form.querySelector("input")!;
+      password.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
+      const copy = document.createElement("input");
+      copy.type = "hidden";
+      copy.value = password.value;
+      password.replaceWith(copy);
+      expect((await dispatchSubmit(form)).defaultPrevented).toBe(true);
+      expect(mockShowModal).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends an approved form whose address has no host and did not change", async () => {
+      mockGetRegDomain.mockImplementation((h: string) => (h === "" ? "" : "example.com"));
+      mockShowModal.mockResolvedValue("proceed_once");
+      const form = createPasswordForm("data:text/html,a");
+      const requestSubmitSpy = vi.fn();
+      stubRequestSubmit(form, requestSubmitSpy);
+      await dispatchSubmit(form);
+      expect(requestSubmitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends an approved form on plain http to another page of the same site", async () => {
+      mockGetRegDomain.mockReturnValue("nas.example");
+      const form = createPasswordForm("http://nas.example/login");
+      const requestSubmitSpy = vi.fn();
+      stubRequestSubmit(form, requestSubmitSpy);
+      mockShowModal.mockImplementation(async () => {
+        form.setAttribute("action", "http://nas.example/session");
+        return "proceed_once";
+      });
+      await dispatchSubmit(form);
+      expect(requestSubmitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("blocks when an <input type=submit> left the form during the prompt", async () => {
+      const form = createPasswordForm("https://example.com/login");
+      const btn = document.createElement("input");
+      btn.type = "submit";
+      form.appendChild(btn);
+      const requestSubmitSpy = vi.fn();
+      stubRequestSubmit(form, requestSubmitSpy);
+      mockShowModal.mockImplementation(async () => {
+        btn.remove();
+        return "proceed_once";
+      });
+      await dispatchSubmit(form, btn);
+      expect(requestSubmitSpy).not.toHaveBeenCalled();
+      expect(mockShowToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("destination changed") }),
+      );
+    });
+
     it("does not log an outcome or widen trust when a trust choice is mutation-blocked (R2-L4)", async () => {
       mockGetRegDomain.mockImplementation((h: string) => (h.includes("evil") ? "evil.example" : "bank.example"));
       stubLocation("https://bank.example/login");
@@ -1979,6 +2060,7 @@ describe("credential_guard", () => {
   describe("handlePaste", () => {
     it("ignores paste when credential mode is off", async () => {
       mockGetSettings.mockResolvedValue({ ...defaultConfig(), mode: "off" });
+      mockDeriveCredPaste.mockReturnValue({ shouldWarn: true, siteLabel: "suspicious-site.com" });
 
       const input = createPasswordInput();
       await dispatchPaste(input);
@@ -1986,8 +2068,50 @@ describe("credential_guard", () => {
       expect(mockNotice).not.toHaveBeenCalled();
     });
 
+    const quiet: [string, () => void][] = [
+      ["credential protection is off", () => setCachedCredMode("off")],
+      ["consent is withdrawn", () => vi.mocked(consentWithdrawn).mockReturnValue(true)],
+    ];
+    it.each(quiet)("does not even read what is pasted or dropped while %s", async (_name, enter) => {
+      const input = createPasswordInput();
+      const read = vi.fn(() => "http://localhost:8400/?code=0.AXoA_example&state=abc");
+      const send = (type: string, transfer: string): Event => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperties(event, { isTrusted: { value: true }, [transfer]: { value: { getData: read } } });
+        input.dispatchEvent(event);
+        return event;
+      };
+      enter();
+      for (const [type, transfer] of [["paste", "clipboardData"], ["drop", "dataTransfer"]] as const) {
+        expect(send(type, transfer).defaultPrevented, type).toBe(false);
+      }
+      expect(read).not.toHaveBeenCalled();
+      vi.mocked(consentWithdrawn).mockReturnValue(false);
+      setCachedCredMode("smart");
+      for (const [type, transfer] of [["paste", "clipboardData"], ["drop", "dataTransfer"]] as const) {
+        expect(send(type, transfer).defaultPrevented, `${type}, back on`).toBe(true);
+      }
+      await flushMicrotasks();
+    });
+
+    it("remembers no password box while credential protection is off", async () => {
+      _forgetPasswords();
+      const form = createPasswordForm("https://evil.com/collect");
+      const password = form.querySelector("input")!;
+      password.value = "";
+      const resumed = vi.fn();
+      stubRequestSubmit(form, resumed);
+      setCachedCredMode("off");
+      password.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
+      setCachedCredMode("smart");
+      await dispatchSubmit(form);
+      expect(mockShowModal).not.toHaveBeenCalled();
+      expect(resumed).toHaveBeenCalledTimes(1);
+    });
+
     it("ignores paste when warnOnPaste is false", async () => {
       mockGetSettings.mockResolvedValue({ ...defaultConfig(), warnOnPaste: false });
+      mockDeriveCredPaste.mockReturnValue({ shouldWarn: true, siteLabel: "suspicious-site.com" });
 
       const input = createPasswordInput();
       await dispatchPaste(input);
@@ -2538,6 +2662,49 @@ describe("credential_guard", () => {
       expect(stopSpy).not.toHaveBeenCalled();
     });
 
+    it("ignores the FormData that a page builds inside its submit listener, before the form goes", async () => {
+      mockShowModal.mockResolvedValue("proceed_once");
+      const { form, btn, planned, sent } = formWithButton();
+      form.addEventListener("submit", () => {
+        btn.setAttribute("formaction", "https://api.other.test/check");
+        form.dispatchEvent(trustedFormData()); // `new FormData(form)`
+        btn.removeAttribute("formaction");
+      });
+
+      await dispatchSubmit(form, btn);
+
+      expect(planned).toEqual(["https://example.com/session"]);
+      expect(sent[0]).toContain("password");
+      expect(stopSpy).not.toHaveBeenCalled();
+    });
+
+    it("cancels a resumed submit that a new <base target> sends to another window", async () => {
+      mockShowModal.mockResolvedValueOnce("proceed_once").mockResolvedValueOnce("cancel");
+      const { form, btn, sent } = formWithButton();
+      const base = document.createElement("base");
+      base.setAttribute("target", "_blank");
+      form.addEventListener("submit", () => document.head.appendChild(base));
+      try {
+        await dispatchSubmit(form, btn);
+        await flushMicrotasks();
+      } finally {
+        base.remove();
+      }
+      expect(sent).toEqual([[]]);
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends a form with an empty password box that nobody was in, unasked", async () => {
+      _forgetPasswords();
+      const { form, btn, planned, sent } = formWithButton();
+      form.querySelector("input")!.value = "";
+      await dispatchSubmit(form, btn);
+      expect(planned).toEqual(["https://example.com/session"]);
+      expect(sent[0]).toContain("password");
+      expect(stopSpy).not.toHaveBeenCalled();
+      expect(mockShowModal).not.toHaveBeenCalled();
+    });
+
     it("ignores a page that cancels the resumed submit and builds its own FormData", async () => {
       mockShowModal.mockResolvedValue("proceed_once");
       const { form, btn, planned } = formWithButton();
@@ -2660,6 +2827,22 @@ describe("credential_guard", () => {
           await flushMicrotasks();
           expect(sent, script ? "its script sent it" : "nothing else sent it").toHaveBeenCalledTimes(script ? 1 : 0);
         }
+      });
+
+      it("sends the form once, not twice, when the page lets the button's submit go", async () => {
+        mockShouldPrompt.mockReturnValue(false);
+        const { form, btn, planned } = formWithButton();
+        const settings = await mockGetSettings();
+        const own = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
+        let answer!: () => void;
+        mockGetSettings.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve(settings); }));
+        await dispatchSubmit(form, btn);
+        navigate(form, "https://example.com/session", false);
+        answer();
+        await flushMicrotasks();
+        await flushMicrotasks();
+        expect(planned).toHaveLength(1);
+        expect(own).not.toHaveBeenCalled();
       });
 
       // `onclick="this.form.submit()"` on a button, and a page that cancels the button's submit.
