@@ -523,6 +523,10 @@ describe("guardFullscreen", () => {
       guardFullscreen(1000);
       expect(exit).not.toHaveBeenCalled();
       alarm.loop = true;
+      alarm.muted = true;
+      guardFullscreen(1500);
+      expect(exit, "nobody hears it").not.toHaveBeenCalled();
+      alarm.muted = false;
       guardFullscreen(2000);
       expect(exit).toHaveBeenCalledTimes(1);
     });
@@ -540,6 +544,15 @@ describe("guardFullscreen", () => {
         }
         expect(exit).toHaveBeenCalledTimes(1);
       });
+
+    it("closes no honest screen for its topic or its number alone", () => {
+      const lesson = div("<p>Lesson 4: how hackers spread a virus. Questions? (312) 555-0173</p>");
+      expect(isScarewareFullscreen(lesson, 2).scare, "it claims nothing about a computer").toBe(false);
+      // One sign of a hold is not enough to take any local number for the scam's.
+      const strong = div("<p>Virus detected. Do not close this window. (312) 555-0173</p>");
+      expect(isScarewareFullscreen(strong, 1).scare).toBe(false);
+      expect(isScarewareFullscreen(strong, 2).scare).toBe(true);
+    });
 
     it("leaves a wallboard with a hidden pointer alone", () => {
       const el = div("<p>SOC wall. Blocked today: malware 12. Windows servers patched: 98%. On call: +1 512 555 0147</p>");
